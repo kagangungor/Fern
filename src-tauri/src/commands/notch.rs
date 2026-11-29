@@ -58,7 +58,14 @@ pub async fn set_notch_hidden(window: Window, hidden: bool) {
 }
 
 #[tauri::command]
-pub async fn update_notch_rect(window: Window, rect: IntRect) {
+pub async fn update_notch_rect(
+    window: Window,
+    rect: IntRect,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+    dpr: Option<f64>,
+) {
+    crate::window_region::update_window_css_scale(&window, viewport_width, viewport_height, dpr);
     if let Ok(mut m) = crate::state::notch_rects().lock() {
         m.insert(window.label().to_string(), rect);
     }

@@ -216,21 +216,45 @@ body {
 }
 
 /* Custom Scrollbar */
-.settings-content::-webkit-scrollbar {
+.settings-content::-webkit-scrollbar,
+.settings-container *::-webkit-scrollbar {
   width: 5px;
+  height: 4px;
 }
 
-.settings-content::-webkit-scrollbar-track {
+.settings-content::-webkit-scrollbar-track,
+.settings-container *::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.settings-content::-webkit-scrollbar-thumb {
-  background: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.1));
+.settings-content::-webkit-scrollbar-thumb,
+.settings-container *::-webkit-scrollbar-thumb {
+  background: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.14));
   border-radius: 10px;
 }
 
+.settings-content::-webkit-scrollbar-thumb:hover,
+.settings-container *::-webkit-scrollbar-thumb:hover {
+  background: var(--fern-scrollbar-thumb-hover, rgba(255, 255, 255, 0.26));
+}
+
+.settings-container *::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.light-mode .settings-container *::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.light-mode .settings-container *::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.32);
+}
+
 ::-webkit-scrollbar-corner,
-.settings-content::-webkit-scrollbar-corner {
+.settings-content::-webkit-scrollbar-corner,
+.settings-container *::-webkit-scrollbar-corner {
   background: transparent !important;
 }
 
@@ -2061,7 +2085,7 @@ input:checked + .slider:before {
 .ai-cli-guide-code {
   flex: 1;
   min-width: 0;
-  padding: 6px 9px;
+  padding: 6px 9px 7px;
   border-radius: 7px;
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.07));

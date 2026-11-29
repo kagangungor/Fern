@@ -125,23 +125,40 @@ export function nextRegion(
   return { state: { key, current, held }, rects, changed: key !== state.key, nextExpiry };
 }
 
+export interface RegionViewport {
+  viewportWidth: number;
+  viewportHeight: number;
+  dpr: number;
+}
+
 /**
  * Returns a function taking the rectangles a window needs. It clips them to the window and calls `send`
  * whenever the region changes, recomputing on its own when a held region expires or the display scale
  * changes. Meant to live as long as its window.
  */
-export function createRegionSender(send: (rects: RegionRect[]) => void, holdMs = 700) {
+export function createRegionSender(send: (rects: RegionRect[], viewport: RegionViewport) => void, holdMs = 700) {
   let state: RegionState = { key: "", current: [], held: [] };
   let latest: RegionRect[] = [];
+  let lastViewportKey = "";
   let timer: ReturnType<typeof setTimeout> | null = null;
   const update = (wanted: RegionRect[]) => {
     latest = wanted;
+    const viewport: RegionViewport = {
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      dpr: window.devicePixelRatio,
+    };
+    const viewportKey = `${viewport.viewportWidth}x${viewport.viewportHeight}@${viewport.dpr}`;
     const current = wanted
-      .map((r) => clipToWindow(r, window.innerWidth, window.innerHeight))
+      .map((r) => clipToWindow(r, viewport.viewportWidth, viewport.viewportHeight))
       .filter((r): r is RegionRect => r !== null);
-    const next = nextRegion(state, current, performance.now(), holdMs, window.devicePixelRatio);
+    const next = nextRegion(state, current, performance.now(), holdMs, viewport.dpr);
     state = next.state;
-    if (next.changed && next.rects.length > 0) send(next.rects);
+    const viewportChanged = viewportKey !== lastViewportKey;
+    if ((next.changed || viewportChanged) && next.rects.length > 0) {
+      lastViewportKey = viewportKey;
+      send(next.rects, viewport);
+    }
     if (timer) clearTimeout(timer);
     timer = next.nextExpiry === null ? null : setTimeout(() => update(latest), next.nextExpiry - performance.now() + 5);
   };

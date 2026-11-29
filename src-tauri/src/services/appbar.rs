@@ -237,6 +237,16 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 let _ = SetWindowPos(hwnd, None, final_left, final_y, final_width, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
 
+            if let Ok(mut map) = crate::state::dock_window_rects().lock() {
+                map.insert(
+                    label.clone(),
+                    (
+                        tauri::PhysicalPosition::new(final_left, final_y),
+                        tauri::PhysicalSize::new(final_width.max(0) as u32, ph.max(0) as u32),
+                    ),
+                );
+            }
+
             // Re-assert topmost — same reason as register_appbar.
             re_assert_topmost(hwnd);
 

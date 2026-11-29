@@ -486,10 +486,13 @@ const Dock = memo(function Dock() {
         // Only the shown, expanded dock (no preview padding) defines the overlap footprint. The hidden
         // pill is much narrower, and testing overlap against it made the dock flicker in and out.
         const expanded = isExpanded && !isHidden && !hasPreview;
-        const key = `${next.x},${next.y},${next.width},${next.height},${expanded}`;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const dpr = window.devicePixelRatio;
+        const key = `${next.x},${next.y},${next.width},${next.height},${expanded},${vw}x${vh}@${dpr}`;
         if (key === lastSent) return;
         lastSent = key;
-        invoke('update_dock_rect', { rect: next, expanded }).catch(() => { lastSent = ""; });
+        invoke('update_dock_rect', { rect: next, expanded, viewportWidth: vw, viewportHeight: vh, dpr }).catch(() => { lastSent = ""; });
       }
       // The bar's size animates without re-rendering, this is what sees it grow.
       updateDockRegionRef.current();
@@ -1612,7 +1615,7 @@ const Dock = memo(function Dock() {
   // A menu closes on a click anywhere and a dragged icon can go anywhere, so those get the whole window,
   // as does the fly-in on startup and the toast, which has its own position.
   const sendDockRegion = useMemo(
-    () => createRegionSender((rects) => { invoke("set_window_regions", { rects }).catch(() => {}); }),
+    () => createRegionSender((rects, viewport) => { invoke("set_window_regions", { rects, ...viewport }).catch(() => {}); }),
     []
   );
   updateDockRegionRef.current = () => {

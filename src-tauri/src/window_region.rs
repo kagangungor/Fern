@@ -12,17 +12,75 @@ use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, Set
 
 use crate::types::IntRect;
 
-/// The rectangles in physical window pixels: scaled by the window's DPI scale, rounded outwards so
+/// Computes the effective `(scale_x, scale_y)` converting a webview's CSS pixels into physical
+/// window pixels.
+///
+/// Prefers `physical_window_size / viewport_css_size`, which is exact even when WebView2 zoom,
+/// Windows Accessibility Text Scale, fractional DPI rounding, or mixed-DPI monitor transitions
+/// cause `window.scale_factor()` (Win32 `GetDpiForWindow`) to diverge from CSS pixels.
+pub fn resolve_css_scale(
+    phys_size: Option<(u32, u32)>,
+    viewport: Option<(f64, f64)>,
+    dpr: Option<f64>,
+    fallback: f64,
+) -> (f64, f64) {
+    if let (Some((pw, ph)), Some((vw, vh))) = (phys_size, viewport) {
+        if pw > 0 && ph > 0 && vw > 0.0 && vh > 0.0 && vw.is_finite() && vh.is_finite() {
+            let sx = pw as f64 / vw;
+            let sy = ph as f64 / vh;
+            if (0.25..=8.0).contains(&sx) && (0.25..=8.0).contains(&sy) {
+                return (sx, sy);
+            }
+        }
+    }
+    if let Some(d) = dpr {
+        if d.is_finite() && (0.25..=8.0).contains(&d) {
+            return (d, d);
+        }
+    }
+    let s = if fallback.is_finite() && (0.25..=8.0).contains(&fallback) {
+        fallback
+    } else {
+        1.0
+    };
+    (s, s)
+}
+
+/// Resolves and caches the effective CSS->physical scale for `window`.
+pub fn update_window_css_scale(
+    window: &Window,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+    dpr: Option<f64>,
+) -> (f64, f64) {
+    let phys_size = window
+        .inner_size()
+        .or_else(|_| window.outer_size())
+        .ok()
+        .map(|s| (s.width, s.height));
+    let viewport = match (viewport_width, viewport_height) {
+        (Some(vw), Some(vh)) => Some((vw, vh)),
+        _ => None,
+    };
+    let fallback = window.scale_factor().unwrap_or(1.0);
+    let scale = resolve_css_scale(phys_size, viewport, dpr, fallback);
+    if viewport.is_some() || dpr.is_some() {
+        crate::state::set_window_css_scale(window.label(), scale);
+    }
+    scale
+}
+
+/// The rectangles in physical window pixels: scaled by `(scale_x, scale_y)`, rounded outwards so
 /// nothing drawn at a fractional edge is clipped, and with empty ones dropped.
-fn physical_rects(rects: &[IntRect], scale: f64) -> Vec<RECT> {
+fn physical_rects(rects: &[IntRect], scale_x: f64, scale_y: f64) -> Vec<RECT> {
     rects
         .iter()
         .filter(|r| r.width > 0 && r.height > 0)
         .map(|r| RECT {
-            left: (r.x as f64 * scale).floor() as i32,
-            top: (r.y as f64 * scale).floor() as i32,
-            right: ((r.x + r.width) as f64 * scale).ceil() as i32,
-            bottom: ((r.y + r.height) as f64 * scale).ceil() as i32,
+            left: (r.x as f64 * scale_x).floor() as i32,
+            top: (r.y as f64 * scale_y).floor() as i32,
+            right: ((r.x + r.width) as f64 * scale_x).ceil() as i32,
+            bottom: ((r.y + r.height) as f64 * scale_y).ceil() as i32,
         })
         .collect()
 }
@@ -33,11 +91,18 @@ fn takes_regions(label: &str) -> bool {
 
 /// Sets the calling window's region to the union of `rects`.
 #[tauri::command]
-pub fn set_window_regions(window: Window, rects: Vec<IntRect>) {
+pub fn set_window_regions(
+    window: Window,
+    rects: Vec<IntRect>,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+    dpr: Option<f64>,
+) {
     if !takes_regions(window.label()) {
         return;
     }
-    let physical = physical_rects(&rects, window.scale_factor().unwrap_or(1.0));
+    let (scale_x, scale_y) = update_window_css_scale(&window, viewport_width, viewport_height, dpr);
+    let physical = physical_rects(&rects, scale_x, scale_y);
     // An empty region would make the window vanish until the next call, with nothing to bring it back
     // if that call never comes. The frontend always has something to draw, so this is a bad request.
     if physical.is_empty() {
@@ -83,7 +148,7 @@ mod tests {
 
     #[test]
     fn scales_and_rounds_outwards() {
-        let scaled = physical_rects(&[rect(10, 0, 101, 45)], 1.25);
+        let scaled = physical_rects(&[rect(10, 0, 101, 45)], 1.25, 1.25);
         assert_eq!(scaled, vec![RECT { left: 12, top: 0, right: 139, bottom: 57 }]);
     }
 
@@ -98,6 +163,27 @@ mod tests {
 
     #[test]
     fn drops_empty_rectangles() {
-        assert!(physical_rects(&[rect(0, -100, 140, 0), rect(5, 5, 0, 10)], 2.0).is_empty());
+        assert!(physical_rects(&[rect(0, -100, 140, 0), rect(5, 5, 0, 10)], 2.0, 2.0).is_empty());
+    }
+
+    #[test]
+    fn resolve_css_scale_prefers_exact_viewport_ratio_over_stale_win32_dpi() {
+        // Simulates a 1920x1080 window whose WebView2 CSS viewport is 1536x864 (1.25x)
+        // while Win32 window.scale_factor() reports 1.0 (e.g. zoom or mixed-DPI mismatch).
+        let (sx, sy) = resolve_css_scale(Some((1920, 1080)), Some((1536.0, 864.0)), Some(1.25), 1.0);
+        assert!((sx - 1.25).abs() < 1e-6);
+        assert!((sy - 1.25).abs() < 1e-6);
+
+        // Right-edge overlay card at x=1462, w=74 in 1536px viewport must land flush at 1920px.
+        let right_card = physical_rects(&[rect(1462, 300, 74, 260)], sx, sy);
+        assert_eq!(right_card[0].right, 1920);
+    }
+
+    #[test]
+    fn resolve_css_scale_falls_back_to_dpr_then_win32_scale() {
+        assert_eq!(resolve_css_scale(None, None, Some(1.5), 1.0), (1.5, 1.5));
+        assert_eq!(resolve_css_scale(None, None, None, 1.25), (1.25, 1.25));
+        assert_eq!(resolve_css_scale(Some((0, 0)), Some((1536.0, 864.0)), Some(1.25), 1.0), (1.25, 1.25));
+        assert_eq!(resolve_css_scale(None, None, Some(f64::NAN), 0.0), (1.0, 1.0));
     }
 }

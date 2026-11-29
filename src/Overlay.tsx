@@ -1033,7 +1033,7 @@ function OverlayApp() {
   // Clip the overlay to its cards (see window_region.rs), so a stale click-through state can't make
   // this full-screen window swallow clicks. The splashes and the open mixer get the whole window.
   const sendOverlayRegion = useMemo(
-    () => createRegionSender((rects) => { invoke("set_window_regions", { rects }).catch(() => {}); }),
+    () => createRegionSender((rects, viewport) => { invoke("set_window_regions", { rects, ...viewport }).catch(() => {}); }),
     []
   );
   const needsWholeWindow = mode === 'splash' || mode === 'updating' || mixerExpanded;

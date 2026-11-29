@@ -44,6 +44,10 @@ label_map!(dock_overlap, i32);
 label_map!(notch_overlap, i32);
 label_map!(dock_window_rects, (PhysicalPosition<i32>, PhysicalSize<u32>));
 label_map!(main_window_rects, (PhysicalPosition<i32>, PhysicalSize<u32>));
+// Effective CSS-pixel -> physical-pixel scale (scale_x, scale_y) reported by each webview.
+// Preferred over Win32 GetDpiForWindow (`window.scale_factor()`) because WebView2 zoom,
+// Windows Accessibility Text Scale, or mixed-DPI transitions can diverge from Win32 DPI.
+label_map!(window_css_scales, (f64, f64));
 label_map!(dock_appbar_registered, bool);
 label_map!(main_appbar_registered, bool);
 
@@ -94,6 +98,20 @@ pub fn set_i64(map: &'static Mutex<HashMap<String, i64>>, label: &str, value: i6
     }
 }
 
+pub fn get_window_css_scale(label: &str, fallback: f64) -> (f64, f64) {
+    window_css_scales()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .unwrap_or((fallback, fallback))
+}
+
+pub fn set_window_css_scale(label: &str, scale: (f64, f64)) {
+    if let Ok(mut m) = window_css_scales().lock() {
+        m.insert(label.to_string(), scale);
+    }
+}
+
 pub fn clear_window_state(label: &str) {
     if let Ok(mut m) = dock_rects().lock() { m.remove(label); }
     if let Ok(mut m) = dock_overlap_rects().lock() { m.remove(label); }
@@ -110,6 +128,7 @@ pub fn clear_window_state(label: &str) {
     if let Ok(mut m) = notch_overlap().lock() { m.remove(label); }
     if let Ok(mut m) = dock_window_rects().lock() { m.remove(label); }
     if let Ok(mut m) = main_window_rects().lock() { m.remove(label); }
+    if let Ok(mut m) = window_css_scales().lock() { m.remove(label); }
     if let Ok(mut m) = dock_appbar_registered().lock() { m.remove(label); }
     if let Ok(mut m) = main_appbar_registered().lock() { m.remove(label); }
     if let Ok(mut m) = dock_extra_last_ignore().lock() { m.remove(label); }

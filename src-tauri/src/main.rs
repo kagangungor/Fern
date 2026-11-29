@@ -387,6 +387,7 @@ fn main() {
 
             crate::services::wire_window_events(app.handle(), &window, crate::types::WindowKind::Notch, false);
             crate::services::wire_window_events(app.handle(), &dock_win, crate::types::WindowKind::Dock, false);
+            crate::commands::spawn_dock_startup_watchdog(app.handle().clone());
 
             for label in ["main", "dock", "overlay"] {
                 if let Some(w) = app.get_webview_window(label) {

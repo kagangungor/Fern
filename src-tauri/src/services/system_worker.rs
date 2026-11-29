@@ -907,11 +907,15 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 // DWM Direct-Flip Protection: natively SW_HIDE Smart/Peek panels & HUD overlay on
                 // monitors covered by a real fullscreen window (never Start menu), and relax Fern's
                 // background polling loops while fullscreen is active.
+                // Never hide panels while startup splash is still running so Direct-Flip cannot race
+                // with `init_dock_window` / `register_appbar` on boot.
                 let df_enabled = crate::direct_flip::is_enabled(&handle_visibility);
+                let startup_ready = crate::state::SPLASH_FINISHED.load(Ordering::Relaxed)
+                    && !crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed);
                 if !df_enabled {
                     crate::direct_flip::restore_all(&handle_visibility);
                     crate::memory_saver::set_fullscreen_relaxed(false);
-                } else {
+                } else if startup_ready {
                     let kb_focus_label = crate::state::KEYBOARD_FOCUS_LABEL
                         .lock()
                         .ok()

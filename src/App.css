@@ -6,6 +6,14 @@ body {
     padding: 0;
     background: transparent;
     overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+input,
+textarea {
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 /* Never start native image drags from the notch/player UI */

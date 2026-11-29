@@ -26,7 +26,15 @@ pub async fn set_dock_dragging(dragging: bool) {
 }
 
 #[tauri::command]
-pub async fn update_dock_rect(window: Window, rect: IntRect, expanded: Option<bool>) {
+pub async fn update_dock_rect(
+    window: Window,
+    rect: IntRect,
+    expanded: Option<bool>,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+    dpr: Option<f64>,
+) {
+    crate::window_region::update_window_css_scale(&window, viewport_width, viewport_height, dpr);
     if expanded == Some(true) {
         if let Ok(mut m) = crate::state::dock_overlap_rects().lock() {
             m.insert(window.label().to_string(), rect);
@@ -72,11 +80,92 @@ pub async fn init_dock(app: AppHandle, mode: String) {
     crate::startup::settle("dock shown");
 }
 
+fn try_position_autohide_dock(dock_win: &tauri::WebviewWindow) -> bool {
+    let Ok(hwnd) = dock_win.hwnd() else { return false };
+    let ph = dock_win.outer_size().map(|s| s.height as i32).unwrap_or(0);
+    if ph <= 10 {
+        return false;
+    }
+    let Some(monitor) = crate::monitors::monitor_for_window_label(
+        dock_win.app_handle(),
+        crate::types::WindowKind::Dock,
+        dock_win.label(),
+    ) else {
+        return false;
+    };
+    let m_size = *monitor.size();
+    let m_pos = *monitor.position();
+    let final_y = m_pos.y + m_size.height as i32 - ph;
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER,
+        };
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            m_pos.x,
+            final_y,
+            m_size.width as i32,
+            ph,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+    if let Ok(mut map) = crate::state::dock_window_rects().lock() {
+        map.insert(
+            dock_win.label().to_string(),
+            (
+                tauri::PhysicalPosition::new(m_pos.x, final_y),
+                tauri::PhysicalSize::new(m_size.width, ph.max(0) as u32),
+            ),
+        );
+    }
+    true
+}
+
+pub(crate) fn should_recover_startup_dock(
+    dock_enabled: bool,
+    shutting_down: bool,
+    direct_flip_hidden: bool,
+    visible: bool,
+    outer_x: Option<i32>,
+) -> bool {
+    if !dock_enabled || shutting_down || direct_flip_hidden {
+        return false;
+    }
+    !visible || outer_x.is_some_and(|x| x <= -10000)
+}
+
+/// Backend safety-net for autostart/cold-boot races: if `fern-dock-enabled` is on and
+/// `dock` is still hidden or parked off-screen shortly after splash finishes, re-run `init_dock`.
+pub fn spawn_dock_startup_watchdog(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        wait_for_splash().await;
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let shutting_down = crate::state::SHUTTING_DOWN.load(Ordering::Relaxed);
+        let dock_enabled = get_setting_str(&app, "fern-dock-enabled")
+            .unwrap_or_else(|| "true".to_string())
+            == "true";
+        let df_hidden = crate::direct_flip::is_hidden("dock");
+        let Some(dock_win) = app.get_webview_window("dock") else { return };
+        let visible = dock_win.is_visible().unwrap_or(false);
+        let outer_x = dock_win.outer_position().ok().map(|p| p.x);
+        if should_recover_startup_dock(dock_enabled, shutting_down, df_hidden, visible, outer_x) {
+            crate::diagnostics::log(&format!(
+                "startup: dock watchdog recovering dock (visible={visible}, outer_x={outer_x:?})"
+            ));
+            let saved_mode = crate::utils::get_setting_str(&app, "fern-dock-mode")
+                .unwrap_or_else(|| "smart".to_string());
+            init_dock(app, saved_mode).await;
+        }
+    });
+}
+
 pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, mode: &str) {
     let label = dock_win.label().to_string();
 
-    // 1. Always show first — idempotent, required before any positioning
-    if !dock_win.is_visible().unwrap_or(false) {
+    // 1. Position before showing when possible so the window never flashes or gets stuck at -32000.
+    let positioned_sync = mode != "fixed" && try_position_autohide_dock(&dock_win);
+    if !positioned_sync && !dock_win.is_visible().unwrap_or(false) {
         let _ = dock_win.set_position(tauri::PhysicalPosition::new(-32000, -32000));
     }
     let _ = dock_win.show();
@@ -87,49 +176,14 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     if mode == "fixed" {
         // register_dock_appbar calls show() internally too, and handles retries
         register_dock_appbar(dock_win.clone());
-    } else {
+    } else if !positioned_sync {
         let dock_clone = dock_win.clone();
         tauri::async_runtime::spawn(async move {
             for attempt in 0..20 {
-                // Wait for monitor and window dimensions to be available.
-                // Never use a hardcoded fallback — wrong values produce off-screen placement.
-                // Extract HWND as isize before any await (raw pointer is not Send).
-                let hwnd_val = dock_clone.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-                let ph = dock_clone.outer_size().map(|s| s.height as i32).unwrap_or(0);
-                let monitor_info = crate::monitors::monitor_for_window_label(dock_clone.app_handle(), crate::types::WindowKind::Dock, dock_clone.label()).map(|m| {
-                    let s = m.size();
-                    let p = m.position();
-                    (tauri::PhysicalSize::new(s.width, s.height), tauri::PhysicalPosition::new(p.x, p.y))
-                });
-
-                if hwnd_val != 0 {
-                    if let Some((m_size, m_pos)) = monitor_info {
-                        if ph <= 10 {
-                            // outer_size() not ready yet — retry next tick
-                            if attempt < 19 {
-                                tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-                            }
-                            continue;
-                        }
-                        let final_y = m_pos.y + m_size.height as i32 - ph;
-                        unsafe {
-                            use windows::Win32::UI::WindowsAndMessaging::{
-                                SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED
-                            };
-                            use windows::Win32::Foundation::HWND;
-                            let _ = SetWindowPos(
-                                HWND(hwnd_val as *mut _), None,
-                                m_pos.x, final_y,
-                                m_size.width as i32, ph,
-                                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
-                            );
-                        }
-                        // Re-assert topmost after repositioning
-                        if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
-                        // Ensure visible after positioning
-                        let _ = dock_clone.show();
-                        break;
-                    }
+                if try_position_autohide_dock(&dock_clone) {
+                    if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
+                    let _ = dock_clone.show();
+                    break;
                 }
                 if attempt < 19 {
                     tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
@@ -179,6 +233,7 @@ pub async fn toggle_dock(app: AppHandle, enable: bool) {
                 }
             }
         }
+        crate::on_demand_windows::refresh_backdrops(&app);
     }
 }
 
@@ -269,6 +324,15 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
                                 use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED};
                                 use windows::Win32::Foundation::HWND;
                                 let _ = SetWindowPos(HWND(hwnd_val as *mut _), None, m_pos.x, final_y, m_size.width as i32, ph, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                            }
+                            if let Ok(mut map) = crate::state::dock_window_rects().lock() {
+                                map.insert(
+                                    dock_clone.label().to_string(),
+                                    (
+                                        tauri::PhysicalPosition::new(m_pos.x, final_y),
+                                        tauri::PhysicalSize::new(m_size.width, ph.max(0) as u32),
+                                    ),
+                                );
                             }
                             if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
                             break;
@@ -686,4 +750,24 @@ pub async fn pick_program(app: AppHandle) -> Result<Option<(String, String)>, St
     let path = path.into_path().map_err(|e| e.to_string())?;
     let name = format_picked_program_name(path.file_stem().and_then(|s| s.to_str()));
     Ok(Some((name, path.to_string_lossy().into_owned())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_recover_startup_dock;
+
+    #[test]
+    fn startup_watchdog_recovers_only_unexpectedly_hidden_or_offscreen_dock() {
+        // Hidden on boot while enabled -> recover
+        assert!(should_recover_startup_dock(true, false, false, false, Some(0)));
+        // Parked off-screen at -32000 while visible -> recover
+        assert!(should_recover_startup_dock(true, false, false, true, Some(-32000)));
+        // Normal visible dock on monitor (including negative left monitor coords like -1920) -> do not touch
+        assert!(!should_recover_startup_dock(true, false, false, true, Some(0)));
+        assert!(!should_recover_startup_dock(true, false, false, true, Some(-1920)));
+        // Disabled by user, shutting down, or legitimately hidden by Direct-Flip -> never recover
+        assert!(!should_recover_startup_dock(false, false, false, false, Some(0)));
+        assert!(!should_recover_startup_dock(true, true, false, false, Some(0)));
+        assert!(!should_recover_startup_dock(true, false, true, false, Some(0)));
+    }
 }

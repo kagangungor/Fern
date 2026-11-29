@@ -409,10 +409,13 @@ function App() {
           width: Math.round(right - left),
           height: Math.round(bottom - rect.y)
         };
-        const key = `${next.x},${next.y},${next.width},${next.height}`;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const dpr = window.devicePixelRatio;
+        const key = `${next.x},${next.y},${next.width},${next.height},${vw}x${vh}@${dpr}`;
         if (key === lastSent) return;
         lastSent = key;
-        invoke('update_notch_rect', { rect: next }).catch(() => { lastSent = ""; });
+        invoke('update_notch_rect', { rect: next, viewportWidth: vw, viewportHeight: vh, dpr }).catch(() => { lastSent = ""; });
       }
     };
 
@@ -2334,19 +2337,18 @@ function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.1 }}
-              style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: 1, borderRadius: 'inherit' }}
+              style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: 1, borderRadius: 'inherit', overflow: tourActive ? 'visible' : 'hidden' }}
             >
-              {/* Faster Waiting Transition Area */}
-              <AnimatePresence mode="wait">
-                {isHovered && isMusicMode && !isCalendarMode ? (
-                  <motion.div
-                    key="expanded-music"
-                    className="expanded-music-container"
-                    initial={{ opacity: 0, scale: 0.98 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                  >
+              {/* Direct conditional render (no outer AnimatePresence mode="wait") so nested
+                  AnimatePresence instances inside CompactMediaPlayer can never deadlock unmount. */}
+              {isHovered && isMusicMode && !isCalendarMode ? (
+                <motion.div
+                  key="expanded-music"
+                  className="expanded-music-container"
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                >
                     {mediaLayout === 'compact' ? (
                       <CompactMediaPlayer
                         mediaInfo={mediaInfo}
@@ -2832,12 +2834,12 @@ function App() {
                     </div>
                   </motion.div>
                 )}
-              </AnimatePresence>
 
               {/* Command Center Panel */}
               <AnimatePresence>
                 {fernMode === 'command-center' && (
                   <motion.div
+                    key="command-center"
                     className="command-center-content-minimal"
                     onClick={e => e.stopPropagation()}
                     onWheel={e => {
@@ -3237,6 +3239,7 @@ function App() {
               <AnimatePresence>
                 {productivityEnabled && isCalendarMode && (
                   <motion.div
+                    key="calendar-timer"
                     className="calendar-timer-content split-view"
                     onClick={e => e.stopPropagation()} /* Block mode switches when clicking inside */
                     initial={{ opacity: 0 }}
@@ -3276,6 +3279,7 @@ function App() {
           <AnimatePresence>
             {isMusicMode && settingsAmbienceEnabled && albumArtUrl && isHovered && !isCalendarMode && (
               <motion.div
+                key="notch-ambient-glow"
                 className="notch-ambient-glow"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}

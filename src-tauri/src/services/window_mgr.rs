@@ -525,6 +525,15 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                     );
                 }
+                if let Ok(mut map) = crate::state::dock_window_rects().lock() {
+                    map.insert(
+                        dock_clone.label().to_string(),
+                        (
+                            tauri::PhysicalPosition::new(m_x, final_y),
+                            tauri::PhysicalSize::new(m_w.max(0) as u32, ph.max(0) as u32),
+                        ),
+                    );
+                }
                 if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
                 let _ = dock_clone.show();
                 break;

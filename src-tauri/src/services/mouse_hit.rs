@@ -363,8 +363,9 @@ fn notch_x_span_for(label: &str, scale: f64) -> Option<(i32, i32)> {
     let (win_pos, _) = crate::state::main_window_rects().lock().ok().and_then(|m| m.get(label).copied())?;
     let region = crate::state::notch_rects().try_lock().ok()?;
     let r = region.get(label).copied()?;
-    let left = win_pos.x + (r.x as f64 * scale) as i32;
-    Some((left, left + (r.width as f64 * scale) as i32))
+    let (scale_x, _) = crate::state::get_window_css_scale(label, scale);
+    let left = win_pos.x + (r.x as f64 * scale_x).floor() as i32;
+    Some((left, win_pos.x + ((r.x + r.width) as f64 * scale_x).ceil() as i32))
 }
 
 fn start_mouse_worker(app_handle: AppHandle) {
@@ -414,13 +415,13 @@ fn volume_mixer_physical_rect_for(app: &AppHandle) -> Option<(i32, i32, i32, i32
     let (x, y, width, height) = (*crate::state::VOLUME_MIXER_RECT.lock().ok()?)?;
     let ov_win = app.get_webview_window("overlay")?;
     let monitor = ov_win.primary_monitor().ok().flatten()?;
-    let scale = monitor.scale_factor();
+    let (scale_x, scale_y) = crate::state::get_window_css_scale("overlay", monitor.scale_factor());
     let pos = monitor.position();
     Some((
-        pos.x + (x * scale) as i32,
-        pos.y + (y * scale) as i32,
-        (width * scale) as i32,
-        (height * scale) as i32,
+        pos.x + (x * scale_x).floor() as i32,
+        pos.y + (y * scale_y).floor() as i32,
+        (width * scale_x).ceil() as i32,
+        (height * scale_y).ceil() as i32,
     ))
 }
 
@@ -655,14 +656,15 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                             if let Ok(region) = crate::state::dock_rects().lock() {
                                 if let Some(r) = region.get("dock").copied() {
                                     let scale = dock_win.scale_factor().unwrap_or(1.0);
-                                    let pad_x = (5.0 * scale) as i32;
-                                    let pad_y_top = (8.0 * scale) as i32;
-                                    let pad_y_bottom = (5.0 * scale) as i32;
+                                    let (css_sx, css_sy) = crate::state::get_window_css_scale("dock", scale);
+                                    let pad_x = (5.0 * css_sx) as i32;
+                                    let pad_y_top = (8.0 * css_sy) as i32;
+                                    let pad_y_bottom = (5.0 * css_sy) as i32;
                                     // Hysteresis keeps the dock interactive a little past
                                     // its bounds once grabbed, so removing the edge-forced
                                     // interactivity doesn't reintroduce boundary flicker.
-                                    let hyst = if MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed) == 0 { (10.0 * scale) as i32 } else { 0 };
-                                    let (left, top, right, bottom) = css_rect_to_physical_bounds(win_pos.x, win_pos.y, r, scale);
+                                    let hyst = if MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed) == 0 { (10.0 * css_sx) as i32 } else { 0 };
+                                    let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
                                     let rx = left - pad_x - hyst;
                                     let ry = top - pad_y_top - hyst;
                                     let rw = (right - left) + (pad_x * 2) + (hyst * 2);
@@ -673,7 +675,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                     dock_span = Some((rx, rx + rw));
                                     dbg_box = Some((rx, ry, rw, rh));
                                     dbg_rect = Some(r);
-                                    dbg_scale = scale;
+                                    dbg_scale = css_sx;
                                 }
                             }
 
@@ -681,10 +683,12 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                 if let Ok(rect) = MENU_RECT.lock() {
                                     if let Some(r) = *rect {
                                         let scale = dock_win.scale_factor().unwrap_or(1.0);
-                                        let rx = win_pos.x + (r.x as f64 * scale) as i32 - (5.0 * scale) as i32;
-                                        let ry = win_pos.y + (r.y as f64 * scale) as i32 - (5.0 * scale) as i32;
-                                        let rw = (r.width as f64 * scale) as i32 + (10.0 * scale) as i32;
-                                        let rh = (r.height as f64 * scale) as i32 + (10.0 * scale) as i32;
+                                        let (css_sx, css_sy) = crate::state::get_window_css_scale("dock", scale);
+                                        let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
+                                        let rx = left - (5.0 * css_sx) as i32;
+                                        let ry = top - (5.0 * css_sy) as i32;
+                                        let rw = (right - left) + (10.0 * css_sx) as i32;
+                                        let rh = (bottom - top) + (10.0 * css_sy) as i32;
                                         if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
                                             is_click_interactive = true;
                                         }
@@ -807,21 +811,23 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                                 if let Some(r) = region.get("main").copied() {
                                     if r.width > 0 && r.height > 0 {
                                         let scale = main_win.scale_factor().unwrap_or(1.0);
-                                        let pad_x = (20.0 * scale) as i32;
-                                        let pad_y_bottom = (5.0 * scale) as i32;
+                                        let (css_sx, css_sy) = crate::state::get_window_css_scale("main", scale);
+                                        let pad_x = (20.0 * css_sx) as i32;
+                                        let pad_y_bottom = (5.0 * css_sy) as i32;
                                         // Hysteresis keeps the notch interactive a little past
                                         // its bounds once grabbed, so removing the edge-forced
                                         // interactivity doesn't reintroduce boundary flicker.
-                                        let hyst = if MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed) == 0 { (10.0 * scale) as i32 } else { 0 };
-                                        let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad_x - hyst;
-                                        let rw = (r.width as f64 * scale) as i32 + (pad_x * 2) + (hyst * 2);
-                                        let y_off = (r.y.max(0) as f64 * scale) as i32;
+                                        let hyst = if MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed) == 0 { (10.0 * css_sx) as i32 } else { 0 };
+                                        let (left, _, right, _) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
+                                        let rx = left - pad_x - hyst;
+                                        let rw = (right - left) + (pad_x * 2) + (hyst * 2);
+                                        let y_off = (r.y.max(0) as f64 * css_sy).floor() as i32;
                                         let ry_top = if r.y > 0 {
-                                            (win_pos.y + y_off - (5.0 * scale) as i32 - hyst).max(win_pos.y)
+                                            (win_pos.y + y_off - (5.0 * css_sy) as i32 - hyst).max(win_pos.y)
                                         } else {
                                             win_pos.y
                                         };
-                                        let ry_bottom = win_pos.y + y_off + (r.height as f64 * scale) as i32 + pad_y_bottom + hyst;
+                                        let ry_bottom = win_pos.y + y_off + (r.height as f64 * css_sy).ceil() as i32 + pad_y_bottom + hyst;
 
                                         // A hidden notch must not eat clicks, in smart/peek it's off screen most of the time.
                                         let notch_hidden = crate::state::get_flag(crate::state::notch_hidden(), "main");
@@ -1161,12 +1167,23 @@ fn caption_buttons_under(point: windows::Win32::Foundation::POINT) -> bool {
 
 /// Converts a CSS-pixel rect inside a window at `(win_x, win_y)` to physical screen bounds
 /// `(left, top, right, bottom)`, rounding outwards so fractional DPI edges are never clipped.
-fn css_rect_to_physical_bounds(win_x: i32, win_y: i32, r: crate::types::IntRect, scale: f64) -> (i32, i32, i32, i32) {
-    let left = win_x + (r.x as f64 * scale).floor() as i32;
-    let top = win_y + (r.y as f64 * scale).floor() as i32;
-    let right = win_x + ((r.x + r.width) as f64 * scale).ceil() as i32;
-    let bottom = win_y + ((r.y + r.height) as f64 * scale).ceil() as i32;
+fn css_rect_to_physical_bounds_xy(
+    win_x: i32,
+    win_y: i32,
+    r: crate::types::IntRect,
+    scale_x: f64,
+    scale_y: f64,
+) -> (i32, i32, i32, i32) {
+    let left = win_x + (r.x as f64 * scale_x).floor() as i32;
+    let top = win_y + (r.y as f64 * scale_y).floor() as i32;
+    let right = win_x + ((r.x + r.width) as f64 * scale_x).ceil() as i32;
+    let bottom = win_y + ((r.y + r.height) as f64 * scale_y).ceil() as i32;
     (left, top, right, bottom)
+}
+
+#[cfg(test)]
+fn css_rect_to_physical_bounds(win_x: i32, win_y: i32, r: crate::types::IntRect, scale: f64) -> (i32, i32, i32, i32) {
+    css_rect_to_physical_bounds_xy(win_x, win_y, r, scale, scale)
 }
 
 fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, now: i64, _fg_fs: bool) {
@@ -1195,12 +1212,13 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
                              cursor.y >= win_pos.y && cursor.y <= (win_pos.y + win_size.height as i32);
             if in_window {
                 if let Some(r) = crate::state::dock_rects().lock().ok().and_then(|m| m.get(&label).copied()) {
-                    let pad_x = (5.0 * scale) as i32;
-                    let pad_y_top = (8.0 * scale) as i32;
-                    let pad_y_bottom = (5.0 * scale) as i32;
+                    let (css_sx, css_sy) = crate::state::get_window_css_scale(&label, scale);
+                    let pad_x = (5.0 * css_sx) as i32;
+                    let pad_y_top = (8.0 * css_sy) as i32;
+                    let pad_y_bottom = (5.0 * css_sy) as i32;
                     let last_ignore = crate::state::get_i32(crate::state::dock_extra_last_ignore(), &label, -1);
-                    let hyst = if last_ignore == 0 { (10.0 * scale) as i32 } else { 0 };
-                    let (left, top, right, bottom) = css_rect_to_physical_bounds(win_pos.x, win_pos.y, r, scale);
+                    let hyst = if last_ignore == 0 { (10.0 * css_sx) as i32 } else { 0 };
+                    let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
                     let rx = left - pad_x - hyst;
                     let ry = top - pad_y_top - hyst;
                     let rw = (right - left) + (pad_x * 2) + (hyst * 2);
@@ -1215,10 +1233,12 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             if !is_click_interactive && MENU_IS_OPEN.load(Ordering::Relaxed) {
                 if let Ok(rect) = MENU_RECT.lock() {
                     if let Some(r) = *rect {
-                        let rx = win_pos.x + (r.x as f64 * scale) as i32 - (5.0 * scale) as i32;
-                        let ry = win_pos.y + (r.y as f64 * scale) as i32 - (5.0 * scale) as i32;
-                        let rw = (r.width as f64 * scale) as i32 + (10.0 * scale) as i32;
-                        let rh = (r.height as f64 * scale) as i32 + (10.0 * scale) as i32;
+                        let (css_sx, css_sy) = crate::state::get_window_css_scale(&label, scale);
+                        let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
+                        let rx = left - (5.0 * css_sx) as i32;
+                        let ry = top - (5.0 * css_sy) as i32;
+                        let rw = (right - left) + (10.0 * css_sx) as i32;
+                        let rh = (bottom - top) + (10.0 * css_sy) as i32;
                         if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
                             is_click_interactive = true;
                         }
@@ -1350,19 +1370,21 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
         if let Some((win_pos, _)) = main_rect_val {
             if let Some(r) = crate::state::notch_rects().lock().ok().and_then(|m| m.get(&label).copied()) {
                 if r.width > 0 && r.height > 0 {
-                    let pad_x = (20.0 * scale) as i32;
-                    let pad_y_bottom = (5.0 * scale) as i32;
+                    let (css_sx, css_sy) = crate::state::get_window_css_scale(&label, scale);
+                    let pad_x = (20.0 * css_sx) as i32;
+                    let pad_y_bottom = (5.0 * css_sy) as i32;
                     let last_ignore = crate::state::get_i32(crate::state::notch_extra_last_ignore(), &label, -1);
-                    let hyst = if last_ignore == 0 { (10.0 * scale) as i32 } else { 0 };
-                    let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad_x - hyst;
-                    let rw = (r.width as f64 * scale) as i32 + (pad_x * 2) + (hyst * 2);
-                    let y_off = (r.y.max(0) as f64 * scale) as i32;
+                    let hyst = if last_ignore == 0 { (10.0 * css_sx) as i32 } else { 0 };
+                    let (left, _, right, _) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
+                    let rx = left - pad_x - hyst;
+                    let rw = (right - left) + (pad_x * 2) + (hyst * 2);
+                    let y_off = (r.y.max(0) as f64 * css_sy).floor() as i32;
                     let ry_top = if r.y > 0 {
-                        (win_pos.y + y_off - (5.0 * scale) as i32 - hyst).max(win_pos.y)
+                        (win_pos.y + y_off - (5.0 * css_sy) as i32 - hyst).max(win_pos.y)
                     } else {
                         win_pos.y
                     };
-                    let ry_bottom = win_pos.y + y_off + (r.height as f64 * scale) as i32 + pad_y_bottom + hyst;
+                    let ry_bottom = win_pos.y + y_off + (r.height as f64 * css_sy).ceil() as i32 + pad_y_bottom + hyst;
 
                     let notch_hidden = crate::state::get_flag(crate::state::notch_hidden(), &label);
                     let hover_active = is_notch_hovered

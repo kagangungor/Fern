@@ -53,6 +53,48 @@ struct Navigation {
 
 static NAVIGATION: Mutex<Navigation> = Mutex::new(Navigation { listening: false, pending: None });
 
+fn apply_window_backdrop(window: &WebviewWindow, dark_mode: i32) {
+    let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&dark_mode as *const i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+}
+
+fn apply_backdrops_once(app: &AppHandle) {
+    let dark_mode = immersive_dark_mode_value(
+        crate::utils::get_setting_str(app, "fern-theme-mode").as_deref(),
+    );
+    for label in [SETTINGS, CALENDAR] {
+        if let Some(window) = app.get_webview_window(label) {
+            let target = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                apply_window_backdrop(&target, dark_mode);
+            });
+        }
+    }
+}
+
+/// Re-applies DWM Acrylic + dark-mode frame attributes to any open Settings/Calendar window.
+/// Needed after taskbar state broadcasts (`ABM_SETSTATE` / `WM_SETTINGCHANGE "TraySettings"`),
+/// which can cause Windows 11 DWM to drop legacy Acrylic onto a lighter solid fallback surface.
+pub fn refresh_backdrops(app: &AppHandle) {
+    apply_backdrops_once(app);
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        if !crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+            apply_backdrops_once(&handle);
+        }
+    });
+}
+
 /// Runs `f` with the window, creating the window first if needed. If a creation is already under way
 /// `f` is dropped, so it should only do what the first caller's closure does as well.
 fn with_window<F>(app: &AppHandle, label: &'static str, f: F)
@@ -82,16 +124,8 @@ where
                 );
                 // SetWindowSubclass only works on the thread that owns the window.
                 let scheduled = window.run_on_main_thread(move || {
-                    let _ = window_vibrancy::apply_acrylic(&target, Some((10, 10, 15, 20)));
+                    apply_window_backdrop(&target, dark_mode);
                     if let Ok(hwnd) = target.hwnd() {
-                        unsafe {
-                            let _ = DwmSetWindowAttribute(
-                                hwnd,
-                                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                                (&dark_mode as *const i32).cast(),
-                                std::mem::size_of::<i32>() as u32,
-                            );
-                        }
                         crate::active_look::keep_active_look(hwnd);
                     }
                     let _ = target.center();

@@ -323,7 +323,7 @@ fn provider_cli_args(provider: Provider, model: Option<&str>, has_images: bool) 
             args
         }
         Provider::OpenAI => {
-            let mut args = vec!["exec".to_string()];
+            let mut args = vec!["exec".to_string(), "--skip-git-repo-check".to_string()];
             if let Some(m) = clean_model {
                 args.push("-m".to_string());
                 args.push(m.to_string());
@@ -819,7 +819,7 @@ mod tests {
         let raw_codex = format_cmd_raw_arg(&codex_path, &provider_cli_args(Provider::OpenAI, None, false));
         assert_eq!(
             raw_codex,
-            r#"""C:\Users\John Doe\AppData\Roaming\npm\codex.cmd" exec -""#
+            r#"""C:\Users\John Doe\AppData\Roaming\npm\codex.cmd" exec --skip-git-repo-check -""#
         );
 
         let cmd = build_cli_command(Provider::Gemini, &gemini_path, None, false);

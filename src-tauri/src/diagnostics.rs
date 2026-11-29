@@ -174,8 +174,14 @@ fn window_report(app: &AppHandle) -> String {
         let pos = win.outer_position().map(|p| format!("{},{}", p.x, p.y)).unwrap_or_else(|_| "?".into());
         let size = win.outer_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_else(|_| "?".into());
         let scale = win.scale_factor().unwrap_or(0.0);
+        let css_scale = crate::state::window_css_scales()
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&label).copied())
+            .map(|(sx, sy)| format!("{sx:.3}x{sy:.3}"))
+            .unwrap_or_else(|| "unset".into());
         let visible = win.is_visible().unwrap_or(false);
-        out.push_str(&format!("  {label}: pos={pos} size={size} scale={scale} visible={visible}\n"));
+        out.push_str(&format!("  {label}: pos={pos} size={size} scale={scale} css_scale={css_scale} visible={visible}\n"));
     }
     if let Ok(m) = crate::state::dock_rects().lock() {
         for (label, r) in m.iter() {

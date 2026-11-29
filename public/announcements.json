@@ -1,26 +1,14 @@
 [
   {
-    "id": "fern-2.1.0",
+    "id": "fern-2.1.1",
     "level": "info",
     "title": {
-      "en": "Fern 2.1.0 — Performance, Reliability & Agent API v2",
-      "tr": "Fern 2.1.0 — Performans, Güvenilirlik ve Agent API v2"
+      "en": "Fern 2.1.1 — Scaling, Startup & Notch Stability Fixes",
+      "tr": "Fern 2.1.1 — Ölçekleme, Açılış ve Çentik Kararlılık Düzeltmeleri"
     },
     "body": {
-      "en": "Upgraded Quick Launcher, Notch AI Chat, and Agent API v2 integrations alongside hardened Direct-Flip fullscreen protection, automated CI & idle RAM/CPU benchmarks, and expanded bilingual settings search.",
-      "tr": "Geliştirilmiş Hızlı Başlatıcı, Çentik Yapay Zeka Sohbeti ve Agent API v2 entegrasyonları; güçlendirilmiş Direct-Flip tam ekran koruması, otomatik CI ve boşta RAM/CPU kıyaslama araçları ile genişletilmiş iki dilli ayar araması."
-    }
-  },
-  {
-    "id": "fern-2.0.0",
-    "level": "info",
-    "title": {
-      "en": "Fern 2.0.0 — Quick Launcher, Notch AI Chat & Direct-Flip Protection",
-      "tr": "Fern 2.0.0 — Hızlı Başlatıcı, Çentik Yapay Zeka Sohbeti ve Direct-Flip Koruması"
-    },
-    "body": {
-      "en": "Meet Fern's built-in Quick Launcher (apps, Everything file search, calculator, and system commands — no PowerToys needed), chat with Claude, ChatGPT, or Gemini right from the notch with screenshot attachments and local CLI support, and game with zero overhead thanks to native Fullscreen Direct-Flip Protection.",
-      "tr": "Fern'in dahili Hızlı Başlatıcısı ile tanışın (uygulamalar, Everything dosya araması, hesap makinesi ve sistem komutları — PowerToys gerektirmez), ekran görüntüsü ekleme ve yerel CLI desteğiyle doğrudan çentikten Claude, ChatGPT veya Gemini ile sohbet edin ve yerel Tam Ekran Direct-Flip Koruması sayesinde oyunlarda sıfır gecikme yaşayın."
+      "en": "Fixed Dock, Overlay, and Notch clipping/hit-test issues under custom DPI or zoom scaling, resolved Notch panel overlap and overflow, added cold-boot Dock startup recovery against Direct-Flip races, fixed Settings Acrylic tint shifts when toggling the Dock, restored Codex (ChatGPT CLI) execution outside git repos, and polished Settings scrollbars & Notch text selection.",
+      "tr": "Özel DPI/ölçekleme altındaki Dock, Bindirme ve Çentik kesilme/odak sorunları giderildi; Çentik panel çakışması ve taşması çözüldü; açılışta Dock + Direct-Flip yarışına karşı otomatik kurtarma eklendi; Dock aç/kapa sonrası Ayarlar Acrylic ton kayması, Codex (ChatGPT CLI) trusted-directory hatası, Ayarlar kaydırma çubukları ve Çentik metin seçimi düzeltildi."
     }
   }
 ]
