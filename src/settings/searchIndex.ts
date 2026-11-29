@@ -517,6 +517,22 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
     keywords: ["agent", "sounds", "ses", "efekt", "bildirim", "claude", "codex", "opencode", "ajan"],
   },
   {
+    id: "integrations-agent-mascot",
+    tab: "integrations",
+    sectionId: "integrations-agents",
+    titleKey: "notch.agent.mascot",
+    descKey: "notch.agent.mascot.desc",
+    keywords: ["fernie", "mascot", "maskot", "agent", "ajan", "notch", "çentik", "hide", "gizle", "show", "göster"],
+  },
+  {
+    id: "integrations-agent-keep-visible",
+    tab: "integrations",
+    sectionId: "integrations-agents",
+    titleKey: "notch.agent.keepVisible",
+    descKey: "notch.agent.keepVisible.desc",
+    keywords: ["agent", "ajan", "smart", "akıllı", "peek", "visible", "görünür", "top", "üstte", "hide", "gizle", "working", "çalışırken", "notch", "çentik"],
+  },
+  {
     id: "integrations-ai-provider",
     tab: "integrations",
     sectionId: "integrations-ai-chat",

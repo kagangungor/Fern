@@ -1,9 +1,9 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Once;
 
 use serde::{Deserialize, Serialize};
+use tauri::AppHandle;
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -16,16 +16,13 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetAncestor, GetMessageW,
-    GetWindowRect, IsIconic, IsWindow, PostMessageW, RegisterClassW, SetWindowPos, ShowWindow,
-    TranslateMessage, GA_ROOT, HTTRANSPARENT, HWND_MESSAGE, HWND_TOPMOST, MA_NOACTIVATE, MSG,
-    SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
-    WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, GetWindowRect, IsIconic, IsWindow,
+    RegisterClassW, SetWindowPos, ShowWindow, GA_ROOT, HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE,
+    SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const HOST_CLASS_NAME: PCWSTR = w!("FernLivePreviewHost");
-const WM_APP_PROCESS_COMMANDS: u32 = WM_APP + 1;
 /// Ellipse diameter for `CreateRoundRectRgn` matching `.preview-surface` `border-radius: 8px`.
 const CORNER_DIAMETER_PX: i32 = 16;
 
@@ -43,32 +40,6 @@ struct ThumbnailRecord {
     handle: isize,
     rect: RECT,
     opacity: u8,
-}
-
-enum HostCommand {
-    SetThumbnails {
-        dest_hwnd_val: isize,
-        targets: Vec<LiveThumbnailTarget>,
-        client_area_only: bool,
-        session_id: Option<u64>,
-    },
-    SetOpacity {
-        opacity: u8,
-        session_id: Option<u64>,
-    },
-    ClearAll {
-        session_id: Option<u64>,
-    },
-}
-
-enum HostReply {
-    Active(Result<Vec<isize>, String>),
-    Unit(Result<(), String>),
-}
-
-struct HostRequest {
-    cmd: HostCommand,
-    reply: mpsc::SyncSender<HostReply>,
 }
 
 struct HostState {
@@ -97,106 +68,10 @@ impl Default for HostState {
     }
 }
 
-struct HostDispatcher {
-    dispatcher_hwnd: isize,
-    tx: Mutex<mpsc::Sender<HostRequest>>,
-}
-
-static HOST_DISPATCHER: OnceLock<Result<HostDispatcher, String>> = OnceLock::new();
+static REGISTER_HOST_CLASS: Once = Once::new();
 
 thread_local! {
-    static HOST_RX: RefCell<Option<mpsc::Receiver<HostRequest>>> = const { RefCell::new(None) };
     static HOST_STATE: RefCell<HostState> = RefCell::new(HostState::default());
-}
-
-fn get_dispatcher() -> Result<&'static HostDispatcher, String> {
-    HOST_DISPATCHER
-        .get_or_init(spawn_host_thread)
-        .as_ref()
-        .map_err(|e| e.clone())
-}
-
-fn spawn_host_thread() -> Result<HostDispatcher, String> {
-    let (cmd_tx, cmd_rx) = mpsc::channel::<HostRequest>();
-    let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<isize, String>>(1);
-
-    std::thread::Builder::new()
-        .name("fern-live-preview-host".to_string())
-        .spawn(move || unsafe {
-            let hinstance = GetModuleHandleW(None).unwrap_or_default();
-            let wc = WNDCLASSW {
-                lpfnWndProc: Some(host_wnd_proc),
-                hInstance: hinstance.into(),
-                lpszClassName: HOST_CLASS_NAME,
-                hbrBackground: HBRUSH::default(),
-                ..Default::default()
-            };
-            let _ = RegisterClassW(&wc);
-
-            HOST_RX.with(|cell| {
-                *cell.borrow_mut() = Some(cmd_rx);
-            });
-
-            let dispatcher = match CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                HOST_CLASS_NAME,
-                w!(""),
-                WINDOW_STYLE(0),
-                0,
-                0,
-                0,
-                0,
-                Some(HWND_MESSAGE),
-                None,
-                Some(hinstance.into()),
-                None,
-            ) {
-                Ok(hwnd) => hwnd,
-                Err(e) => {
-                    let _ = ready_tx.send(Err(format!("Failed to create live preview dispatcher: {e}")));
-                    return;
-                }
-            };
-
-            let _ = ready_tx.send(Ok(dispatcher.0 as isize));
-
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        })
-        .map_err(|e| format!("Failed to spawn live preview host thread: {e}"))?;
-
-    let dispatcher_hwnd = ready_rx
-        .recv()
-        .map_err(|e| format!("Live preview host thread failed to initialize: {e}"))??;
-
-    Ok(HostDispatcher {
-        dispatcher_hwnd,
-        tx: Mutex::new(cmd_tx),
-    })
-}
-
-fn send_command(cmd: HostCommand) -> Result<HostReply, String> {
-    let dispatcher = get_dispatcher()?;
-    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-    {
-        let tx = dispatcher.tx.lock().map_err(|e| e.to_string())?;
-        tx.send(HostRequest { cmd, reply: reply_tx })
-            .map_err(|e| format!("Live preview host channel closed: {e}"))?;
-    }
-    unsafe {
-        let _ = PostMessageW(
-            Some(HWND(dispatcher.dispatcher_hwnd as *mut _)),
-            WM_APP_PROCESS_COMMANDS,
-            WPARAM(0),
-            LPARAM(0),
-        );
-    }
-    reply_rx
-        .recv()
-        .map_err(|e| format!("Live preview host did not reply: {e}"))
 }
 
 unsafe extern "system" fn host_wnd_proc(
@@ -206,56 +81,26 @@ unsafe extern "system" fn host_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
-        WM_APP_PROCESS_COMMANDS => {
-            drain_commands();
-            LRESULT(0)
-        }
         WM_ERASEBKGND => LRESULT(1),
+        // Same UI thread as the Dock window, so HTTRANSPARENT natively passes
+        // hover and click events through to the underlying WebView2 without WS_EX_LAYERED.
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
-fn drain_commands() {
-    let pending: Vec<HostRequest> = HOST_RX.with(|cell| {
-        let borrow = cell.borrow();
-        let Some(rx) = borrow.as_ref() else {
-            return Vec::new();
+fn ensure_host_class_registered() {
+    REGISTER_HOST_CLASS.call_once(|| unsafe {
+        let hinstance = GetModuleHandleW(None).unwrap_or_default();
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(host_wnd_proc),
+            hInstance: hinstance.into(),
+            lpszClassName: HOST_CLASS_NAME,
+            hbrBackground: HBRUSH::default(),
+            ..Default::default()
         };
-        let mut items = Vec::new();
-        while let Ok(req) = rx.try_recv() {
-            items.push(req);
-        }
-        items
-    });
-
-    HOST_STATE.with(|state_cell| {
-        let mut state = state_cell.borrow_mut();
-        for req in pending {
-            let reply = match req.cmd {
-                HostCommand::SetThumbnails {
-                    dest_hwnd_val,
-                    targets,
-                    client_area_only,
-                    session_id,
-                } => HostReply::Active(handle_set_thumbnails(
-                    &mut state,
-                    dest_hwnd_val,
-                    targets,
-                    client_area_only,
-                    session_id,
-                )),
-                HostCommand::SetOpacity {
-                    opacity,
-                    session_id,
-                } => HostReply::Unit(handle_set_opacity(&mut state, opacity, session_id)),
-                HostCommand::ClearAll { session_id } => {
-                    HostReply::Unit(handle_clear_all(&mut state, session_id))
-                }
-            };
-            let _ = req.reply.send(reply);
-        }
+        let _ = RegisterClassW(&wc);
     });
 }
 
@@ -267,6 +112,8 @@ fn ensure_host_window(state: &mut HostState, dest_hwnd_val: isize) -> Result<HWN
         }
         state.host_windows.remove(&dest_hwnd_val);
     }
+
+    ensure_host_class_registered();
 
     let dest_hwnd = HWND(dest_hwnd_val as *mut _);
     let host_hwnd = unsafe {
@@ -668,7 +515,8 @@ fn handle_clear_all(state: &mut HostState, session_id: Option<u64>) -> Result<()
     Ok(())
 }
 
-pub fn set_live_thumbnails(
+pub async fn set_live_thumbnails(
+    app: &AppHandle,
     dest_hwnd_val: isize,
     targets: Vec<LiveThumbnailTarget>,
     client_area_only: bool,
@@ -678,38 +526,58 @@ pub fn set_live_thumbnails(
         return Err("DWM composition is not enabled".to_string());
     }
 
-    match send_command(HostCommand::SetThumbnails {
-        dest_hwnd_val,
-        targets,
-        client_area_only,
-        session_id,
-    })? {
-        HostReply::Active(res) => res,
-        HostReply::Unit(_) => Err("Unexpected reply from live preview host".to_string()),
-    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let res = HOST_STATE.with(|cell| {
+            handle_set_thumbnails(
+                &mut cell.borrow_mut(),
+                dest_hwnd_val,
+                targets,
+                client_area_only,
+                session_id,
+            )
+        });
+        let _ = tx.send(res);
+    })
+    .map_err(|e| format!("Failed to dispatch live preview update: {e}"))?;
+
+    rx.await
+        .map_err(|e| format!("Live preview host did not reply: {e}"))?
 }
 
-pub fn set_opacity(opacity: u8, session_id: Option<u64>) -> Result<(), String> {
-    if HOST_DISPATCHER.get().is_none() {
-        return Ok(());
-    }
-    match send_command(HostCommand::SetOpacity {
-        opacity,
-        session_id,
-    })? {
-        HostReply::Unit(res) => res,
-        HostReply::Active(_) => Err("Unexpected reply from live preview host".to_string()),
-    }
+pub async fn set_opacity(
+    app: &AppHandle,
+    opacity: u8,
+    session_id: Option<u64>,
+) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let res = HOST_STATE.with(|cell| {
+            handle_set_opacity(&mut cell.borrow_mut(), opacity, session_id)
+        });
+        let _ = tx.send(res);
+    })
+    .map_err(|e| format!("Failed to dispatch live preview opacity: {e}"))?;
+
+    rx.await
+        .map_err(|e| format!("Live preview host did not reply: {e}"))?
 }
 
-pub fn clear_all_thumbnails(session_id: Option<u64>) -> Result<(), String> {
-    if HOST_DISPATCHER.get().is_none() {
-        return Ok(());
-    }
-    match send_command(HostCommand::ClearAll { session_id })? {
-        HostReply::Unit(res) => res,
-        HostReply::Active(_) => Err("Unexpected reply from live preview host".to_string()),
-    }
+pub async fn clear_all_thumbnails(
+    app: &AppHandle,
+    session_id: Option<u64>,
+) -> Result<(), String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let res = HOST_STATE.with(|cell| {
+            handle_clear_all(&mut cell.borrow_mut(), session_id)
+        });
+        let _ = tx.send(res);
+    })
+    .map_err(|e| format!("Failed to dispatch live preview clear: {e}"))?;
+
+    rx.await
+        .map_err(|e| format!("Live preview host did not reply: {e}"))?
 }
 
 #[cfg(test)]

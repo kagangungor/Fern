@@ -299,6 +299,10 @@ function SettingsApp() {
               toggleAgentApi={settings.toggleAgentApi}
               agentSoundsEnabled={settings.agentSoundsEnabled}
               toggleAgentSounds={settings.toggleAgentSounds}
+              agentMascotEnabled={settings.agentMascotEnabled}
+              toggleAgentMascot={settings.toggleAgentMascot}
+              agentKeepVisible={settings.agentKeepVisible}
+              toggleAgentKeepVisible={settings.toggleAgentKeepVisible}
               notchEdgeDelay={settings.notchEdgeDelay}
               handleNotchEdgeDelayChange={settings.handleNotchEdgeDelayChange}
             />
@@ -309,6 +313,10 @@ function SettingsApp() {
               toggleAgentApi={settings.toggleAgentApi}
               agentSoundsEnabled={settings.agentSoundsEnabled}
               toggleAgentSounds={settings.toggleAgentSounds}
+              agentMascotEnabled={settings.agentMascotEnabled}
+              toggleAgentMascot={settings.toggleAgentMascot}
+              agentKeepVisible={settings.agentKeepVisible}
+              toggleAgentKeepVisible={settings.toggleAgentKeepVisible}
             />
           )}
           {activeTab === "dock" && (

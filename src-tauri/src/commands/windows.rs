@@ -895,6 +895,7 @@ pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u
 // Live Previews
 #[tauri::command]
 pub async fn set_live_thumbnails(
+    app: AppHandle,
     window: tauri::Window,
     targets: Vec<crate::live_preview::LiveThumbnailTarget>,
     client_area_only: Option<bool>,
@@ -902,32 +903,21 @@ pub async fn set_live_thumbnails(
 ) -> Result<Vec<isize>, String> {
     let dest_hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     let client_only = client_area_only.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::live_preview::set_live_thumbnails(dest_hwnd, targets, client_only, session_id)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    crate::live_preview::set_live_thumbnails(&app, dest_hwnd, targets, client_only, session_id).await
 }
 
 #[tauri::command]
-pub async fn clear_live_thumbnails(session_id: Option<u64>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::live_preview::clear_all_thumbnails(session_id)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn clear_live_thumbnails(app: AppHandle, session_id: Option<u64>) -> Result<(), String> {
+    crate::live_preview::clear_all_thumbnails(&app, session_id).await
 }
 
 #[tauri::command]
 pub async fn set_live_thumbnails_opacity(
+    app: AppHandle,
     opacity: u8,
     session_id: Option<u64>,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::live_preview::set_opacity(opacity, session_id)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    crate::live_preview::set_opacity(&app, opacity, session_id).await
 }
 
 #[tauri::command]

@@ -85,7 +85,7 @@ img {
     color: var(--fern-text, white);
     pointer-events: auto;
     cursor: default;
-    padding: 0px 12px;
+    padding: 0;
     white-space: nowrap;
     height: 100%;
     flex-direction: column;

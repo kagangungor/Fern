@@ -1576,7 +1576,7 @@ input:checked + .slider:before {
 
 .style-tiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 120px));
   gap: 10px;
   padding: 0 14px 14px;
 }

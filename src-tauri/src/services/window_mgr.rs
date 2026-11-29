@@ -72,7 +72,7 @@ unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
 
 // "Fern" is an ordinary word, so a window is only ours if our process owns it. Other apps' windows
 // with the same title, or a program of the same name, stay in the dock.
-fn hides_own_window(window_pid: u32, own_pid: u32, title: &str) -> bool {
+pub(crate) fn hides_own_window(window_pid: u32, own_pid: u32, title: &str) -> bool {
     if window_pid != own_pid {
         return false;
     }

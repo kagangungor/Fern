@@ -99,6 +99,12 @@ export function useSettings() {
   const [agentSoundsEnabled, setAgentSoundsEnabled] = useState(
     () => localStorage.getItem("fern-agent-sounds") !== "false"
   );
+  const [agentMascotEnabled, setAgentMascotEnabled] = useState(
+    () => localStorage.getItem("fern-agent-mascot") !== "false"
+  );
+  const [agentKeepVisible, setAgentKeepVisible] = useState(
+    () => localStorage.getItem("fern-agent-keep-visible") === "true"
+  );
   const [notchEdgeDelay, setNotchEdgeDelay] = useState(
     () => localStorage.getItem("fern-notch-edge-delay") || "0"
   );
@@ -351,6 +357,8 @@ export function useSettings() {
       apply(getVal("fern-brightness-edge-enabled"), setBrightnessEdgeEnabled, readBool);
       apply(getVal("fern-agent-api"), setAgentApiEnabled, (v) => v === "true");
       apply(getVal("fern-agent-sounds"), setAgentSoundsEnabled, (v) => v !== "false");
+      apply(getVal("fern-agent-mascot"), setAgentMascotEnabled, (v) => v !== "false");
+      apply(getVal("fern-agent-keep-visible"), setAgentKeepVisible, (v) => v === "true");
       apply(getVal("fern-notch-edge-delay"), setNotchEdgeDelay, (v) => v);
       apply(getVal("fern-volume-side"), setVolumeSide, (v) => (v === "right" ? "right" : "left"));
       apply(getVal("fern-brightness-side"), setBrightnessSide, (v) => (v === "left" ? "left" : "right"));
@@ -570,6 +578,8 @@ export function useSettings() {
     "fern-brightness-edge-enabled": setBrightnessEdgeEnabled,
     "fern-agent-api": (v) => setAgentApiEnabled(v === "true" || v === true),
     "fern-agent-sounds": (v) => setAgentSoundsEnabled(v !== "false" && v !== false),
+    "fern-agent-mascot": (v) => setAgentMascotEnabled(v !== "false" && v !== false),
+    "fern-agent-keep-visible": (v) => setAgentKeepVisible(v === "true" || v === true),
     "fern-notch-edge-delay": setNotchEdgeDelay,
     "fern-volume-side": (v) => setVolumeSide(v === "right" ? "right" : "left"),
     "fern-brightness-side": (v) => setBrightnessSide(v === "left" ? "left" : "right"),
@@ -847,6 +857,18 @@ export function useSettings() {
     const next = !agentSoundsEnabled;
     setAgentSoundsEnabled(next);
     saveSetting("fern-agent-sounds", String(next));
+  };
+
+  const toggleAgentMascot = () => {
+    const next = !agentMascotEnabled;
+    setAgentMascotEnabled(next);
+    saveSetting("fern-agent-mascot", String(next));
+  };
+
+  const toggleAgentKeepVisible = () => {
+    const next = !agentKeepVisible;
+    setAgentKeepVisible(next);
+    saveSetting("fern-agent-keep-visible", String(next));
   };
 
   const handleNotchEdgeDelayChange = (val: string) => {
@@ -1559,6 +1581,10 @@ export function useSettings() {
     toggleAgentApi,
     agentSoundsEnabled,
     toggleAgentSounds,
+    agentMascotEnabled,
+    toggleAgentMascot,
+    agentKeepVisible,
+    toggleAgentKeepVisible,
     notchEdgeDelay,
     handleNotchEdgeDelayChange,
     mediaAmbienceEnabled,

@@ -321,6 +321,8 @@ function App() {
   const [notchFloatGap, setNotchFloatGap] = useState(() => Number(localStorage.getItem("fern-notch-float-gap")) || 0);
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
+  const [settingsAgentMascot, setSettingsAgentMascot] = useState(() => localStorage.getItem("fern-agent-mascot") !== "false");
+  const [settingsAgentKeepVisible, setSettingsAgentKeepVisible] = useState(() => localStorage.getItem("fern-agent-keep-visible") === "true");
   const [agentPicks, setAgentPicks] = useState<{ id: number; choices: number[] }>({ id: 0, choices: [] });
   const lastAgentKey = useRef("");
   const windowLabelRef = useRef("");
@@ -349,9 +351,12 @@ function App() {
   const connectedDevices = useConnectedDevices(windowLabel === "main");
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
+  const agentHoldsNotchVisible = isNotchWindow && !!agentActivity && (
+    settingsAgentKeepVisible || shouldAgentAutoOpen(agentActivity)
+  );
   const isHidden = !isVisible ||
     (notchMode !== 'fixed' && isFullscreen) ||
-    (!startupAnimating && !tourActive && !deviceAlertOnScreen && !(agentActivity && isNotchWindow) && (
+    (!startupAnimating && !tourActive && !deviceAlertOnScreen && !agentHoldsNotchVisible && (
       (notchMode === 'smart' && isOverlapped && interactionState === 'none') ||
       (notchMode === 'peek' && interactionState === 'none' && !eventPeek)
     ));
@@ -785,6 +790,8 @@ function App() {
       setNotchFloatGap(Number(getVal("fern-notch-float-gap", "0")) || 0);
       setTimeFormat24h(getVal("fern-time-format-24h") === "true");
       setSettingsLegacyMode(getVal("fern-legacy-mode") === "true");
+      setSettingsAgentMascot(getVal("fern-agent-mascot", "true") !== "false");
+      setSettingsAgentKeepVisible(getVal("fern-agent-keep-visible", "false") === "true");
       const scrollVolume = getVal("fern-notch-scroll-volume") === "true";
       localStorage.setItem("fern-notch-scroll-volume", String(scrollVolume));
       setSettingsScrollVolume(scrollVolume);
@@ -1026,6 +1033,8 @@ function App() {
         } catch {}
       },
       "fern-show-update-indicator": (value) => setShowUpdateIndicator(String(value) === "true"),
+      "fern-agent-mascot": (value) => setSettingsAgentMascot(value !== false && value !== "false"),
+      "fern-agent-keep-visible": (value) => setSettingsAgentKeepVisible(value === true || value === "true"),
       "fern-time-format-24h": setTimeFormat24h,
       "fern-legacy-mode": setSettingsLegacyMode,
     },
@@ -2061,7 +2070,7 @@ function App() {
 
   // Calculate width dynamically based on enabled features
   const agentNeedsYou = isNotchWindow && shouldAgentAutoOpen(agentActivity);
-  const agentWings = !!agentActivity && isNotchWindow && !isHovered && (fernMode === 'status' || isMusicMode);
+  const agentWings = settingsAgentMascot && !!agentActivity && isNotchWindow && !isHovered && (fernMode === 'status' || isMusicMode);
 
   useEffect(() => {
     if (agentNeedsYou) {
@@ -2339,6 +2348,7 @@ function App() {
               transition={{ duration: 0.1 }}
               style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', zIndex: 1, borderRadius: 'inherit', overflow: tourActive ? 'visible' : 'hidden' }}
             >
+              <div style={{ width: 'calc(100% - 24px)', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
               {/* Direct conditional render (no outer AnimatePresence mode="wait") so nested
                   AnimatePresence instances inside CompactMediaPlayer can never deadlock unmount. */}
               {isHovered && isMusicMode && !isCalendarMode ? (
@@ -3271,6 +3281,7 @@ function App() {
                 )}
               </AnimatePresence>
 
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

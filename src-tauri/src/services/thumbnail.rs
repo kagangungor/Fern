@@ -61,13 +61,29 @@ unsafe extern "system" fn focus_event_proc(
     let my_pid = std::process::id();
     let mut pid = 0u32;
     windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == my_pid { return; }
+    let is_own_process = pid == my_pid;
+    if is_own_process {
+        let mut title_buf = [0u16; 128];
+        let len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut title_buf);
+        let title = if len > 0 {
+            String::from_utf16_lossy(&title_buf[..len as usize])
+        } else {
+            String::new()
+        };
+        if crate::services::window_mgr::hides_own_window(pid, my_pid, &title) {
+            return;
+        }
+    }
 
     let hwnd_raw = hwnd.0 as isize;
     if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
         if let Ok(mut guard) = map.lock() {
             guard.insert(hwnd_raw, crate::utils::get_now_ms());
         }
+    }
+
+    if is_own_process {
+        return;
     }
 
     // Keep the focused window's thumbnail warm so a later minimized one has a cached image.

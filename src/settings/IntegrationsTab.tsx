@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   CircleDashed,
   ExternalLink,
+  Eye,
   KeyRound,
   RefreshCw,
+  Smile,
   Sparkles,
   Terminal,
   Trash2,
@@ -44,6 +46,10 @@ interface IntegrationsTabProps {
   toggleAgentApi: () => void;
   agentSoundsEnabled: boolean;
   toggleAgentSounds: () => void;
+  agentMascotEnabled: boolean;
+  toggleAgentMascot: () => void;
+  agentKeepVisible: boolean;
+  toggleAgentKeepVisible: () => void;
 }
 
 export function IntegrationsTab({
@@ -51,6 +57,10 @@ export function IntegrationsTab({
   toggleAgentApi,
   agentSoundsEnabled,
   toggleAgentSounds,
+  agentMascotEnabled,
+  toggleAgentMascot,
+  agentKeepVisible,
+  toggleAgentKeepVisible,
 }: IntegrationsTabProps) {
   const t = useT();
   const [items, setItems] = useState<IntegrationStatus[]>([]);
@@ -181,6 +191,18 @@ export function IntegrationsTab({
 
         {agentApiEnabled && (
           <>
+            <SettingRow icon={Smile} label={t("notch.agent.mascot")} desc={t("notch.agent.mascot.desc")}>
+              <label className="toggle-switch">
+                <input type="checkbox" checked={agentMascotEnabled} onChange={toggleAgentMascot} />
+                <span className="slider"></span>
+              </label>
+            </SettingRow>
+            <SettingRow icon={Eye} label={t("notch.agent.keepVisible")} desc={t("notch.agent.keepVisible.desc")}>
+              <label className="toggle-switch">
+                <input type="checkbox" checked={agentKeepVisible} onChange={toggleAgentKeepVisible} />
+                <span className="slider"></span>
+              </label>
+            </SettingRow>
             <SettingRow icon={Volume2} label={t("notch.agent.sounds")} desc={t("notch.agent.sounds.desc")}>
               <label className="toggle-switch">
                 <input type="checkbox" checked={agentSoundsEnabled} onChange={toggleAgentSounds} />
