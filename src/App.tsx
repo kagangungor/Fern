@@ -44,7 +44,7 @@ import { NotchClock, StopwatchReadout } from "./components/NotchClock";
 import { ConnectionsView } from "./components/ConnectionsView";
 import { NotchTour, TOUR_STEPS } from "./components/NotchTour";
 import { useStopwatch } from "./hooks/useStopwatch";
-import { useT } from "./i18n";
+import { dateLocale, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchAiChat } from "./components/NotchAiChat";
 import {
@@ -1393,6 +1393,7 @@ function App() {
   }, [settingsMusicModeEnabled, settingsMusicCompactNotch, mediaInfo.has_media, isPlaying, fernMode, isHovered]);
 
   // Dual clock updates at minute boundaries only when enabled
+  const clockLocale = dateLocale();
   useEffect(() => {
     if (!settingsDualClockEnabled || settingsLegacyMode) {
       setDualClock((prev) => (prev.dual === "" ? prev : { main: "", dual: "", shift: 0 }));
@@ -1403,8 +1404,8 @@ function App() {
     const sync = () => {
       const now = new Date();
       setDualClock({
-        main: formatLocalClock(now, !timeFormat24h),
-        dual: formatZoneTime(now, dualClockZone, !timeFormat24h),
+        main: formatLocalClock(now, !timeFormat24h, clockLocale),
+        dual: formatZoneTime(now, dualClockZone, !timeFormat24h, clockLocale),
         shift: zoneDayShift(now, dualClockZone),
       });
       timer = setTimeout(sync, msUntilNextMinute(now));
@@ -1414,7 +1415,7 @@ function App() {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [timeFormat24h, settingsDualClockEnabled, settingsLegacyMode, dualClockZone]);
+  }, [timeFormat24h, settingsDualClockEnabled, settingsLegacyMode, dualClockZone, clockLocale]);
 
   // Date beside the time. Re-read every 30s so it rolls over at midnight.
   useEffect(() => {
@@ -2049,8 +2050,8 @@ function App() {
   const showDate = settingsDateEnabled && !settingsLegacyMode && dateText !== "";
   const dateWidth = useMemo(() => (showDate ? measureNotchDate(dateText) : 0), [showDate, dateText]);
   const mainClockSampleWidth = useMemo(
-    () => (showDate && !showDualClock ? measureMainClock(formatLocalClock(new Date(2026, 0, 1, 22, 58), !timeFormat24h)) : 0),
-    [showDate, showDualClock, timeFormat24h]
+    () => (showDate && !showDualClock ? measureMainClock(formatLocalClock(new Date(2026, 0, 1, 22, 58), !timeFormat24h, clockLocale)) : 0),
+    [showDate, showDualClock, timeFormat24h, clockLocale]
   );
   // Room the dual clock and the date take beside the time.
   const dualClockExtra = showDualClock

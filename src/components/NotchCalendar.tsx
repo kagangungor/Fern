@@ -64,7 +64,7 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
   const [view, setViewState] = useState<View>(readView);
   const [anchor, setAnchor] = useState<Date>(today);
 
-  const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit", hour12 });
+  const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit", hourCycle: hour12 ? "h12" : "h23" });
 
   const setView = (next: View) => {
     setViewState(next);

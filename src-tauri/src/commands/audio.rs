@@ -102,10 +102,8 @@ unsafe fn friendly_process_name_uncached(path: &str) -> String {
         }
 
         let chars = std::slice::from_raw_parts(value_ptr as *const u16, value_len as usize);
-        let description = String::from_utf16_lossy(chars)
-            .trim_end_matches('\0')
-            .trim()
-            .to_string();
+        let end = chars.iter().position(|&c| c == 0).unwrap_or(chars.len());
+        let description = String::from_utf16_lossy(&chars[..end]).trim().to_string();
         if !description.is_empty() {
             return description;
         }

@@ -1902,6 +1902,7 @@ const Dock = memo(function Dock() {
 
               {!dockMixedReorder ? (
               <>
+              {pinnedItems.length > 0 && (
               <Reorder.Group
                 as="div"
                 axis="x"
@@ -2019,6 +2020,7 @@ const Dock = memo(function Dock() {
                   </Reorder.Item>
                 ))}
               </Reorder.Group>
+              )}
 
               {pinnedItems.length > 0 && unpinnedItems.length > 0 && (
                 <motion.div
@@ -2028,6 +2030,7 @@ const Dock = memo(function Dock() {
                 />
               )}
 
+              {unpinnedItems.length > 0 && (
               <Reorder.Group
                 as="div"
                 axis="x"
@@ -2143,8 +2146,10 @@ const Dock = memo(function Dock() {
                     </Reorder.Item>
                   ))}
               </Reorder.Group>
+              )}
               </>
               ) : (
+              mixedItems.length > 0 && (
               <Reorder.Group
                 as="div"
                 axis="x"
@@ -2261,6 +2266,7 @@ const Dock = memo(function Dock() {
                   </Reorder.Item>
                 ))}
               </Reorder.Group>
+              )
               )}
 
               {dockShowDesktop && (

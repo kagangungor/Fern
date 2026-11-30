@@ -1,5 +1,5 @@
 import type { DeviceArtKey } from "../devices/art";
-import { t as translate } from "../i18n";
+import { dateLocale, t as translate } from "../i18n";
 import type { BatteryDetails } from "./types";
 
 // Timer chime, synthesized with Web Audio so there's no asset. The context is made on the
@@ -110,11 +110,11 @@ export function deviceAlertStatus(art: DeviceArtKey, connected: boolean, wired =
 export const DEVICE_ALERT_MS = { connected: 4200, disconnected: 2600 };
 export const DEVICE_ALERT_QUEUE = 3;
 
-export function formatLocalClock(date: Date, hour12: boolean): string {
-  return date.toLocaleTimeString([], {
+export function formatLocalClock(date: Date, hour12: boolean, locale = dateLocale()): string {
+  return date.toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
-    hour12,
+    hourCycle: hour12 ? "h12" : "h23",
   });
 }
 

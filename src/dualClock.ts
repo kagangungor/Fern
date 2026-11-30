@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { dateLocale, t } from "./i18n";
 
 export const DEFAULT_DUAL_CLOCK_ZONE = "UTC";
 
@@ -49,10 +49,15 @@ function wallClock(date: Date, zone?: string): number {
   return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
 }
 
-export function formatZoneTime(date: Date, zone: string, hour12: boolean): string {
+export function formatZoneTime(date: Date, zone: string, hour12: boolean, locale = dateLocale()): string {
   try {
-    return formatter(`time|${zone}|${hour12}`, () =>
-      new Intl.DateTimeFormat([], { timeZone: zone, hour: "2-digit", minute: "2-digit", hour12 }),
+    return formatter(`time|${locale}|${zone}|${hour12}`, () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: zone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: hour12 ? "h12" : "h23",
+      }),
     ).format(date);
   } catch {
     return "";

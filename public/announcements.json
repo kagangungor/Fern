@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.1.2",
+    "id": "fern-2.1.3",
     "level": "info",
     "title": {
-      "en": "Fern 2.1.2 — Notch, Dock Preview & Fernie Controls",
-      "tr": "Fern 2.1.2 — Çentik, Dock Önizleme ve Fernie Kontrolleri"
+      "en": "Fern 2.1.3 — Dock Symmetry, App-Locale Clock & Audio Mixer Fix",
+      "tr": "Fern 2.1.3 — Dock Simetrisi, Uygulama Dili Saati ve Ses Karıştırıcı Düzeltmesi"
     },
     "body": {
-      "en": "Fixed privacy indicator glow clipping on the right edge of the Notch, capped Theme Style preview cards in maximized Settings, fixed clicking the Fern Settings icon in the Dock to minimize/restore properly, resolved Dock live preview click-to-focus without slowing DWM thumbnails, and added Settings toggles to hide the Fernie mascot and control Smart/Peek Notch visibility while agents are working.",
-      "tr": "Çentiğin sağ kenarındaki gizlilik göstergesi parıltı kesilmesi giderildi, tam ekran Ayarlar'da Tema Stili kartlarının aşırı büyümesi düzeltildi, Dock'taki Fern Ayarlar ikonunun tıklamayla açılıp küçülmesi ve Dock canlı pencere önizlemelerine tıklayınca pencerenin öne gelmesi çözüldü; ayrıca Fernie maskotunu gizleme ve ajan çalışırken Akıllı/Gizli çentiğin görünürlüğünü kontrol etme ayarları eklendi."
+      "en": "Fixed uneven Dock right-side spacing and Show Desktop strip alignment when no unpinned apps are running, synced Notch, Dual Clock, and Calendar time formatting with the selected app language, and fixed corrupted process names (such as Spotify) in the Audio Mixer caused by reading past the null terminator in version info.",
+      "tr": "Sabitlenmemiş açık uygulama yokken Dock sağ boşluğundaki eşitsizlik ve Masaüstünü Göster çubuğu hizalaması giderildi, Çentik, İkili Saat ve Takvim saat formatları seçili uygulama diline bağlandı ve Ses Karıştırıcı'da bazı uygulamaların (örn. Spotify) adının bozuk görünmesine yol açan sürüm bilgisi okuma hatası düzeltildi."
     }
   }
 ]
