@@ -127,7 +127,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
         }
 
         if !window.is_visible().unwrap_or(false) {
-            let _ = window.show();
+            crate::direct_flip::ensure_visible(&window, &label);
         }
     } else {
         let w = window.clone();
@@ -250,9 +250,9 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             // Re-assert topmost — same reason as register_appbar.
             re_assert_topmost(hwnd);
 
-            // Always ensure the window is visible — show() is idempotent
+            // Always ensure the window is visible (bypasses stale tao visibility cache after SW_HIDE)
             if !window.is_visible().unwrap_or(false) {
-                let _ = window.show();
+                crate::direct_flip::ensure_visible(&window, &label);
             }
         }
     } else {

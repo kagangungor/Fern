@@ -162,15 +162,20 @@ pub fn spawn_dock_startup_watchdog(app: AppHandle) {
 
 pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, mode: &str) {
     let label = dock_win.label().to_string();
+    let keep_df_hidden = crate::direct_flip::should_keep_hidden_on_init(
+        mode,
+        crate::direct_flip::is_hidden(&label),
+    );
 
     // 1. Position before showing when possible so the window never flashes or gets stuck at -32000.
     let positioned_sync = mode != "fixed" && try_position_autohide_dock(&dock_win);
-    if !positioned_sync && !dock_win.is_visible().unwrap_or(false) {
-        let _ = dock_win.set_position(tauri::PhysicalPosition::new(-32000, -32000));
+    if !keep_df_hidden {
+        if !positioned_sync && !dock_win.is_visible().unwrap_or(false) {
+            let _ = dock_win.set_position(tauri::PhysicalPosition::new(-32000, -32000));
+        }
+        crate::direct_flip::ensure_visible(&dock_win, &label);
+        if let Ok(hwnd) = dock_win.hwnd() { re_assert_topmost(hwnd); }
     }
-    let _ = dock_win.show();
-    crate::direct_flip::clear_hidden(&label);
-    if let Ok(hwnd) = dock_win.hwnd() { re_assert_topmost(hwnd); }
 
     // 2. Register as appbar (fixed) or manually position (auto-hide)
     if mode == "fixed" {
@@ -178,11 +183,14 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
         register_dock_appbar(dock_win.clone());
     } else if !positioned_sync {
         let dock_clone = dock_win.clone();
+        let label_clone = label.clone();
         tauri::async_runtime::spawn(async move {
             for attempt in 0..20 {
                 if try_position_autohide_dock(&dock_clone) {
-                    if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
-                    let _ = dock_clone.show();
+                    if !crate::direct_flip::is_hidden(&label_clone) {
+                        crate::direct_flip::ensure_visible(&dock_clone, &label_clone);
+                        if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
+                    }
                     break;
                 }
                 if attempt < 19 {
@@ -290,7 +298,9 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
     if mode == "fixed" {
         register_dock_appbar(dock_win.clone());
     } else {
-        let _ = dock_win.show();
+        if !crate::direct_flip::is_hidden(&label) {
+            crate::direct_flip::ensure_visible(&dock_win, &label);
+        }
         if let Ok(hwnd) = dock_win.hwnd() {
             let hwnd_val = hwnd.0 as isize;
             tauri::async_runtime::spawn_blocking(move || {

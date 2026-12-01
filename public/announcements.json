@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.1.3",
+    "id": "fern-2.1.4",
     "level": "info",
     "title": {
-      "en": "Fern 2.1.3 — Dock Symmetry, App-Locale Clock & Audio Mixer Fix",
-      "tr": "Fern 2.1.3 — Dock Simetrisi, Uygulama Dili Saati ve Ses Karıştırıcı Düzeltmesi"
+      "en": "Fern 2.1.4 — Direct-Flip Visibility, GPU Crash Recovery & Periodic Update Checks",
+      "tr": "Fern 2.1.4 — Direct-Flip Görünürlük, GPU Kurtarma ve Periyodik Güncelleme Kontrolü"
     },
     "body": {
-      "en": "Fixed uneven Dock right-side spacing and Show Desktop strip alignment when no unpinned apps are running, synced Notch, Dual Clock, and Calendar time formatting with the selected app language, and fixed corrupted process names (such as Spotify) in the Audio Mixer caused by reading past the null terminator in version info.",
-      "tr": "Sabitlenmemiş açık uygulama yokken Dock sağ boşluğundaki eşitsizlik ve Masaüstünü Göster çubuğu hizalaması giderildi, Çentik, İkili Saat ve Takvim saat formatları seçili uygulama diline bağlandı ve Ses Karıştırıcı'da bazı uygulamaların (örn. Spotify) adının bozuk görünmesine yol açan sürüm bilgisi okuma hatası düzeltildi."
+      "en": "Fixed Direct-Flip hidden windows staying invisible after Win32 hide or re-showing over fullscreen apps on Dock re-init, added automatic WebView2 recovery when the GPU process crashes (hiding broken surfaces immediately while waiting for driver recovery), and switched background update checks to run silently every 3 hours with jitter.",
+      "tr": "Direct-Flip ile gizlenen pencerelerin sonradan görünmez kalması ve Dock yeniden başlatılırken tam ekran uygulamaların üstüne çıkması giderildi, WebView2 GPU süreci çöktüğünde (kırık yüzeyleri anında gizleyerek) otomatik kurtarma eklendi ve arka plan güncelleme kontrolü oturum boyunca her 3 saatte bir sessizce çalışacak şekilde güncellendi."
     }
   }
 ]

@@ -370,13 +370,12 @@ fn main() {
             #[cfg(not(debug_assertions))]
             std::thread::spawn(crate::uninstall_registry::heal_uninstall_registration);
 
-            // Update check on startup (non-blocking). Always runs so the UI can
-            // show an update badge; auto-install only happens when the user
-            // enabled it and the release has aged past the rollout gate.
+            // Update check on startup (non-blocking), then silent periodic checks every 3 hours.
+            // Auto-install only happens on startup when enabled and the release has aged past the rollout gate.
             {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    updater::run_startup_check(app_handle).await;
+                    updater::run_startup_and_periodic_checks(app_handle).await;
                 });
             }
 

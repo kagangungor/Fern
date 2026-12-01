@@ -52,6 +52,34 @@ pub fn clear_hidden(label: &str) {
     }
 }
 
+/// Pure predicate deciding whether `init_dock_window` should preserve an active Direct-Flip hide
+/// instead of forcing the window visible (e.g. during the 1.5s startup safety-net retry while a
+/// fullscreen window or lock screen is active).
+pub(crate) fn should_keep_hidden_on_init(mode: &str, direct_flip_hidden: bool) -> bool {
+    mode != "fixed" && direct_flip_hidden
+}
+
+/// Ensures a window is genuinely visible at the Win32 level and removes it from the Direct-Flip
+/// hidden set.
+///
+/// Calls Tauri's `win.show()` so `tao`'s cached `WindowFlags::VISIBLE` stays in sync, then falls
+/// back to native `ShowWindow(SW_SHOWNOACTIVATE)` if Win32 still reports the window as hidden
+/// (which happens whenever `direct_flip` previously hid it via `SW_HIDE` without updating `tao`'s
+/// cached flags, making `win.show()` a no-op).
+pub fn ensure_visible(win: &WebviewWindow, label: &str) {
+    let _ = win.show();
+    if let Ok(hwnd) = win.hwnd() {
+        let visible_now = unsafe { IsWindowVisible(hwnd).as_bool() };
+        if !visible_now {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            crate::utils::re_assert_topmost(hwnd);
+        }
+    }
+    clear_hidden(label);
+}
+
 /// Pure predicate deciding whether a notch or dock window should be natively hidden.
 pub(crate) fn should_hide_panel(
     enabled: bool,
@@ -174,5 +202,13 @@ mod tests {
         assert!(!should_hide_overlay(true, true, true));
         assert!(!should_hide_overlay(true, false, false));
         assert!(!should_hide_overlay(false, true, false));
+    }
+
+    #[test]
+    fn preserves_direct_flip_hide_on_non_fixed_reinit() {
+        assert!(should_keep_hidden_on_init("smart", true));
+        assert!(should_keep_hidden_on_init("peek", true));
+        assert!(!should_keep_hidden_on_init("fixed", true));
+        assert!(!should_keep_hidden_on_init("smart", false));
     }
 }

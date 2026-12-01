@@ -8,7 +8,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{UpdaterBuilder, UpdaterExt};
 
 /// Minimum time between background update checks. Manual checks bypass this.
-const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
+const CHECK_INTERVAL_SECS: i64 = 3 * 60 * 60;
+/// Upper bound of the per-check jitter added to periodic checks so clients don't align.
+const PERIODIC_JITTER_MAX_SECS: u64 = 5 * 60;
 /// Network timeout for a single manifest request (allows TCP SYN retries on slow routes).
 const CHECK_TIMEOUT_SECS: u64 = 60;
 /// A release must be at least this old before auto-update installs it, so a
@@ -328,18 +330,50 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Startup entry point: always checks so the UI can show an update badge, and
+fn next_periodic_delay(seed: u64) -> Duration {
+    let jitter = seed % PERIODIC_JITTER_MAX_SECS;
+    Duration::from_secs(CHECK_INTERVAL_SECS as u64 + jitter)
+}
+
+/// Startup entry point: runs the startup check (with auto-install when eligible),
+/// then silently polls for new versions every `CHECK_INTERVAL_SECS` without
+/// forcing mid-session installs or showing a "checking" HUD.
+pub async fn run_startup_and_periodic_checks(app: AppHandle) {
+    run_startup_check(&app).await;
+
+    let pid = std::process::id() as u64;
+    let mut tick: u64 = 0;
+    loop {
+        tick = tick.wrapping_add(1);
+        let seed = pid.wrapping_mul(31).wrapping_add(now_secs() as u64).wrapping_add(tick);
+        tokio::time::sleep(next_periodic_delay(seed)).await;
+
+        if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+            break;
+        }
+        if UPDATE_BUSY.load(Ordering::Relaxed) {
+            continue;
+        }
+        if let Ok(result) = check(&app, false).await {
+            if result.available {
+                let _ = app.emit("update-available", &result);
+            }
+        }
+    }
+}
+
+/// Startup check: always checks so the UI can show an update badge, and
 /// auto-installs only when the user enabled it and the release has aged.
-pub async fn run_startup_check(app: AppHandle) {
-    let auto_update = crate::utils::get_setting_str(&app, "fern-auto-update").as_deref() == Some("true");
+pub async fn run_startup_check(app: &AppHandle) {
+    let auto_update = crate::utils::get_setting_str(app, "fern-auto-update").as_deref() == Some("true");
 
     if auto_update {
         let _ = app.emit("auto-update-status", serde_json::json!({ "status": "checking" }));
     }
 
-    let ready_to_install = |result: &UpdateCheckResult| prerelease_channel(&app) || release_is_old_enough(result);
+    let ready_to_install = |result: &UpdateCheckResult| prerelease_channel(app) || release_is_old_enough(result);
 
-    let result = match check(&app, false).await {
+    let result = match check(app, false).await {
         Ok(result) => result,
         Err(_) => {
             if auto_update {
@@ -358,7 +392,7 @@ pub async fn run_startup_check(app: AppHandle) {
         return;
     }
 
-    let state = read_state(&app);
+    let state = read_state(app);
     let recently_attempted = !state.last_install_version.is_empty()
         && result.version.as_deref() == Some(state.last_install_version.as_str())
         && now_secs() - state.last_install_attempt < AUTO_INSTALL_RETRY_SECS;
@@ -374,7 +408,7 @@ pub async fn run_startup_check(app: AppHandle) {
         let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
     } else if auto_update && ready_to_install(&result) {
         // On Windows this never returns: the installer exits the process.
-        if install(&app).await.is_err() {
+        if install(app).await.is_err() {
             let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
         }
     } else if auto_update {
@@ -438,7 +472,22 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{days_from_civil, is_installed_dir, parse_rfc3339_utc};
+    use super::{
+        days_from_civil, is_installed_dir, next_periodic_delay, parse_rfc3339_utc,
+        CHECK_INTERVAL_SECS, PERIODIC_JITTER_MAX_SECS,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn periodic_check_interval_is_three_hours_with_bounded_jitter() {
+        assert_eq!(CHECK_INTERVAL_SECS, 3 * 60 * 60);
+        let min = Duration::from_secs(3 * 60 * 60);
+        let max = Duration::from_secs(3 * 60 * 60 + PERIODIC_JITTER_MAX_SECS);
+        for seed in [0, 1, 42, 299, 300, 12_345, u64::MAX] {
+            let delay = next_periodic_delay(seed);
+            assert!(delay >= min && delay < max, "delay {delay:?} out of range for seed {seed}");
+        }
+    }
 
     #[test]
     fn is_installed_dir_detects_installed_vs_portable_copy() {

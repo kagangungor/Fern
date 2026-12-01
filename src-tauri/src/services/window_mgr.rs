@@ -534,8 +534,10 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                         ),
                     );
                 }
-                if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
-                let _ = dock_clone.show();
+                if !crate::direct_flip::is_hidden(dock_clone.label()) {
+                    crate::direct_flip::ensure_visible(&dock_clone, dock_clone.label());
+                    if let Ok(hwnd) = dock_clone.hwnd() { re_assert_topmost(hwnd); }
+                }
                 break;
             }
         }
@@ -765,8 +767,8 @@ pub fn start_window_style_guard(app: AppHandle) {
 static WEBVIEWS_WATCHED_AT: OnceLock<Instant> = OnceLock::new();
 static RECOVERING_FROM_WEBVIEW_FAILURE: AtomicBool = AtomicBool::new(false);
 
-/// If a webview's browser or renderer process dies, the windows stay up with dead content and keep
-/// swallowing clicks. Relaunch when that happens.
+/// If a webview's browser, renderer, or GPU process dies, the transparent windows can stay up with
+/// dead content or a broken compositor and keep swallowing clicks. Relaunch when that happens.
 pub fn watch_webview_processes(app: &AppHandle) {
     let _ = WEBVIEWS_WATCHED_AT.set(Instant::now());
     for (_, window) in app.webview_windows() {
@@ -774,15 +776,48 @@ pub fn watch_webview_processes(app: &AppHandle) {
     }
 }
 
+fn should_recover_from_process_failure(kind: i32) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    };
+    kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED.0
+        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED.0
+        || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED.0
+}
+
+fn process_failed_kind_name(kind: i32) -> &'static str {
+    match kind {
+        0 => "BROWSER_PROCESS_EXITED",
+        1 => "RENDER_PROCESS_EXITED",
+        2 => "RENDER_PROCESS_UNRESPONSIVE",
+        3 => "FRAME_RENDER_PROCESS_EXITED",
+        4 => "UTILITY_PROCESS_EXITED",
+        5 => "SANDBOX_HELPER_PROCESS_EXITED",
+        6 => "GPU_PROCESS_EXITED",
+        7 => "PPAPI_PLUGIN_PROCESS_EXITED",
+        8 => "PPAPI_BROKER_PROCESS_EXITED",
+        9 => "UNKNOWN_PROCESS_EXITED",
+        _ => "UNKNOWN",
+    }
+}
+
+fn process_failure_relaunch_delay(kind: i32) -> Duration {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED;
+    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED.0 {
+        // Give the graphics driver a bit longer to finish TDR recovery before spawning new webviews.
+        Duration::from_millis(2500)
+    } else {
+        Duration::from_millis(1500)
+    }
+}
+
 /// Also called for each on-demand window, those don't exist yet when the app starts.
 pub fn watch_webview_process(app: &AppHandle, window: &tauri::WebviewWindow) {
     let handle = app.clone();
     let _ = window.with_webview(move |webview| unsafe {
-        use webview2_com::Microsoft::Web::WebView2::Win32::{
-            COREWEBVIEW2_PROCESS_FAILED_KIND,
-            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
-            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-        };
+        use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
         use webview2_com::ProcessFailedEventHandler;
 
         let Ok(core) = webview.controller().CoreWebView2() else {
@@ -796,11 +831,13 @@ pub fn watch_webview_process(app: &AppHandle, window: &tauri::WebviewWindow) {
                 };
                 let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                 args.ProcessFailedKind(&mut kind)?;
-                crate::diagnostics::log(&format!("webview process failed: kind={}", kind.0));
-                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
-                    || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-                {
-                    recover_from_webview_failure(&handle);
+                crate::diagnostics::log(&format!(
+                    "webview process failed: kind={} ({})",
+                    kind.0,
+                    process_failed_kind_name(kind.0)
+                ));
+                if should_recover_from_process_failure(kind.0) {
+                    recover_from_webview_failure(&handle, kind.0);
                 }
                 Ok(())
             })),
@@ -809,7 +846,7 @@ pub fn watch_webview_process(app: &AppHandle, window: &tauri::WebviewWindow) {
     });
 }
 
-fn recover_from_webview_failure(handle: &AppHandle) {
+fn recover_from_webview_failure(handle: &AppHandle, kind: i32) {
     // Quitting destroys the webviews too, and every window reports the same exit, so only act once.
     if SHUTTING_DOWN.load(Ordering::Relaxed)
         || RECOVERING_FROM_WEBVIEW_FAILURE.swap(true, Ordering::SeqCst)
@@ -820,15 +857,24 @@ fn recover_from_webview_failure(handle: &AppHandle) {
     let handle = handle.clone();
     // Get out of the WebView2 callback before touching windows.
     tauri::async_runtime::spawn(async move {
+        let kind_name = process_failed_kind_name(kind);
         // A webview dying right after launch would die again after a relaunch, so give the taskbar back and exit.
         if started.is_some_and(|elapsed| elapsed < Duration::from_secs(30)) {
+            crate::diagnostics::log(&format!(
+                "webview process failed ({kind_name}) right after launch, exiting"
+            ));
             crate::commands::restore_taskbar_and_exit(&handle);
         } else {
-            crate::diagnostics::log("webview process failed, relaunching");
-            // Give the leftover webview processes a moment to let go of the profile, relaunching
-            // straight away left the new webviews without their images.
+            crate::diagnostics::log(&format!(
+                "webview process failed ({kind_name}), relaunching"
+            ));
+            // Give the leftover webview processes (and GPU driver after a TDR) a moment to settle;
+            // hide all windows right away so broken transparent surfaces can't swallow clicks while waiting.
             SHUTTING_DOWN.store(true, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_millis(1500)).await;
+            for (_, w) in handle.webview_windows() {
+                let _ = w.hide();
+            }
+            tokio::time::sleep(process_failure_relaunch_delay(kind)).await;
             crate::commands::relaunch_fern(&handle);
         }
     });
@@ -878,5 +924,28 @@ mod tests {
         assert!(!should_include_window_title(0, "Chrome_WidgetWin_1", true));
         assert!(!should_include_window_title(0, "ConsoleWindowClass", false));
         assert!(should_include_window_title(0, "ConsoleWindowClass", true));
+    }
+
+    #[test]
+    fn webview_failure_recovery_covers_browser_renderer_and_gpu_exits() {
+        assert!(should_recover_from_process_failure(0));
+        assert!(should_recover_from_process_failure(1));
+        assert!(should_recover_from_process_failure(6));
+
+        for non_fatal in [2, 3, 4, 5, 7, 8, 9, 99] {
+            assert!(
+                !should_recover_from_process_failure(non_fatal),
+                "unexpected recovery for kind={non_fatal}"
+            );
+        }
+
+        assert_eq!(process_failed_kind_name(0), "BROWSER_PROCESS_EXITED");
+        assert_eq!(process_failed_kind_name(1), "RENDER_PROCESS_EXITED");
+        assert_eq!(process_failed_kind_name(6), "GPU_PROCESS_EXITED");
+        assert_eq!(process_failed_kind_name(99), "UNKNOWN");
+
+        assert_eq!(process_failure_relaunch_delay(6), Duration::from_millis(2500));
+        assert_eq!(process_failure_relaunch_delay(0), Duration::from_millis(1500));
+        assert_eq!(process_failure_relaunch_delay(1), Duration::from_millis(1500));
     }
 }
