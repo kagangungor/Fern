@@ -287,7 +287,10 @@ fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {
 
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("overlay") { let _ = win.hide(); }
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.hide();
+        crate::memory_saver::set_window_low_memory(&win, true);
+    }
 }
 
 #[tauri::command]
@@ -295,6 +298,7 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
     let already_fullscreen = crate::state::OVERLAY_IN_SPLASH.swap(fullscreen, Ordering::Relaxed);
     if let Some(win) = app.get_webview_window("overlay") {
         if fullscreen {
+            crate::memory_saver::set_window_low_memory(&win, false);
             if already_fullscreen && win.is_visible().unwrap_or(false) {
                 return;
             }
@@ -308,6 +312,7 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
             let _ = win.show();
         } else {
             let _ = win.hide();
+            crate::memory_saver::set_window_low_memory(&win, true);
             crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
             crate::services::sync_overlays(&app);
         }
@@ -317,6 +322,53 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
 #[tauri::command]
 pub fn sync_overlay_position(app: AppHandle) {
     crate::services::sync_overlays(&app);
+}
+
+/// Shows the overlay window while cloaked in DWM for two vblank frames so WebView2 finishes
+/// composing its first transparent frame invisibly, preventing white edge flashes (#172).
+#[tauri::command]
+pub async fn show_overlay_safely(app: AppHandle) {
+    crate::services::sync_overlays(&app);
+    if crate::direct_flip::is_hidden("overlay") {
+        return;
+    }
+    let Some(win) = app.get_webview_window("overlay") else {
+        return;
+    };
+    if win.is_visible().unwrap_or(false) {
+        return;
+    }
+    crate::memory_saver::set_window_low_memory(&win, false);
+    let Ok(hwnd) = win.hwnd() else {
+        let _ = win.show();
+        return;
+    };
+    let raw_hwnd = hwnd.0 as isize;
+    let _ = tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK};
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNA};
+
+        let h = HWND(raw_hwnd as *mut _);
+        let cloak_on: u32 = 1;
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_CLOAK,
+            &cloak_on as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = ShowWindow(h, SW_SHOWNA);
+        let _ = DwmFlush();
+        let _ = DwmFlush();
+        let cloak_off: u32 = 0;
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_CLOAK,
+            &cloak_off as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+    })
+    .await;
 }
 
 #[tauri::command]

@@ -753,13 +753,17 @@ const Dock = memo(function Dock() {
         iconsRef.current[cacheKey] = icon;
         if (!isHost) iconsRef.current[path] = icon;
         setIconsTick(t => t + 1);
-      } else if (retryCount < 3 && !hwnd) {
+      } else if (!hwnd && retryCount < 3) {
         setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
+      } else if (hwnd && retryCount < 2) {
+        setTimeout(() => fetchIcon(path, name, hwnd, retryCount + 1), 1500 * (retryCount + 1));
       }
     } catch (e) {
       console.error(`Failed to fetch icon for ${path}:`, e);
-      if (retryCount < 3 && !hwnd) {
+      if (!hwnd && retryCount < 3) {
         setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
+      } else if (hwnd && retryCount < 2) {
+        setTimeout(() => fetchIcon(path, name, hwnd, retryCount + 1), 1500 * (retryCount + 1));
       }
     }
   };
@@ -954,6 +958,9 @@ const Dock = memo(function Dock() {
     setHoveredApp(null);
     setContextMenuHeight(0);
     setContextMenuWidth(0);
+    // Mark the dock interactive before React renders the menu so mouse-hit polling
+    // cannot flip the window click-through while the menu is opening (#169).
+    invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
     const dockRect = dockRef.current?.getBoundingClientRect();
     const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setContextMenu({
@@ -1070,27 +1077,29 @@ const Dock = memo(function Dock() {
     let rect = null;
 
     if (contextMenu && menuRef.current) {
-      const r = menuRef.current.getBoundingClientRect();
-      const submenuEl = activeSubmenu ? menuRef.current.querySelector('.submenu') : null;
-      const sr = submenuEl?.getBoundingClientRect();
-      if (sr && sr.width > 0 && sr.height > 0) {
-        const left = Math.min(r.left, sr.left);
-        const top = Math.min(r.top, sr.top);
-        const right = Math.max(r.right, sr.right);
-        const bottom = Math.max(r.bottom, sr.bottom);
-        rect = {
-          x: Math.round(left),
-          y: Math.round(top),
-          width: Math.round(right - left),
-          height: Math.round(bottom - top),
-        };
-      } else {
-        rect = { 
-          x: Math.round(r.x), 
-          y: Math.round(r.y), 
-          width: Math.round(r.width + (activeSubmenu ? 160 : 0)), 
-          height: Math.round(r.height) 
-        };
+      if (contextMenuHeight > 0) {
+        const r = menuRef.current.getBoundingClientRect();
+        const submenuEl = activeSubmenu ? menuRef.current.querySelector('.submenu') : null;
+        const sr = submenuEl?.getBoundingClientRect();
+        if (sr && sr.width > 0 && sr.height > 0) {
+          const left = Math.min(r.left, sr.left);
+          const top = Math.min(r.top, sr.top);
+          const right = Math.max(r.right, sr.right);
+          const bottom = Math.max(r.bottom, sr.bottom);
+          rect = {
+            x: Math.round(left),
+            y: Math.round(top),
+            width: Math.round(right - left),
+            height: Math.round(bottom - top),
+          };
+        } else {
+          rect = { 
+            x: Math.round(r.x), 
+            y: Math.round(r.y), 
+            width: Math.round(r.width + (activeSubmenu ? 160 : 0)), 
+            height: Math.round(r.height) 
+          };
+        }
       }
       open = true;
     } else if (popupOpen && popupRef.current) {
@@ -1675,7 +1684,7 @@ const Dock = memo(function Dock() {
             updateRectRef.current();
             updateDockRegionRef.current();
           }}
-          className={`dock ${isExpanded ? 'dock-expanded' : ''} ${(isImpacted || isExpanded) ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''}`}
+          className={`dock ${isExpanded ? 'dock-expanded' : ''} ${(isImpacted || isExpanded) ? 'dock-impacted' : ''} ${dockIconOnly ? 'dock-icon-only' : ''} ${isAdaptive ? 'dock-adaptive' : ''} ${floating ? 'dock-floating' : ''} ${isHidden ? 'dock-hidden' : ''}`}
           onMouseEnter={() => setIsDockHovered(true)}
           // The backend may have ended the hover without the DOM knowing, then no new mouseenter comes.
           onMouseMove={() => { if (!isDockHovered) setIsDockHovered(true); }}

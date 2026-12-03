@@ -990,7 +990,13 @@ body {
   right: -4px;
 }
 
+.dock.dock-hidden,
+.dock.dock-hidden * {
+  animation-play-state: paused !important;
+}
+
 .attention-badge.flashing {
+  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.7);
   animation: attention-bounce 1.2s infinite ease-in-out;
 }
 
@@ -1000,7 +1006,6 @@ body {
   }
   50% {
     transform: scale(1.22);
-    box-shadow: 0 2px 8px rgba(255, 59, 48, 0.7);
   }
 }
 

@@ -27,7 +27,7 @@ fn sanitize_filename(key: &str) -> String {
 }
 
 /// Reads a --flag=value argument from a command line, handles quotes.
-fn extract_arg(args: &str, key: &str) -> Option<String> {
+pub(super) fn extract_arg(args: &str, key: &str) -> Option<String> {
     let idx = args.find(key)?;
     let rest = &args[idx + key.len()..];
     let value = if let Some(stripped) = rest.strip_prefix('"') {
@@ -771,13 +771,23 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             let res = SHGetFileInfoW(windows::core::PCWSTR(path_u16.as_ptr()), Default::default(), Some(&mut shfi), std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
 
             if res != 0 && !shfi.hIcon.is_invalid() {
-                let mut base64_icon = icon_to_base64(shfi.hIcon);
+                let shfi_icon = icon_to_base64(shfi.hIcon);
                 let _ = DestroyIcon(shfi.hIcon);
-                if base64_icon.as_deref().is_some_and(is_generic_icon) {
-                    base64_icon = icon_from_exe_neighbourhood(&actual_path);
-                }
-                if let Some(ref base64) = base64_icon {
-                    if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, base64.clone()); }
+                let is_generic = shfi_icon.as_deref().is_some_and(is_generic_icon);
+                let (base64_icon, should_cache) = if is_generic {
+                    match icon_from_exe_neighbourhood(&actual_path) {
+                        Some(better) => (Some(better), true),
+                        // Keep the shell fallback uncached so the dock doesn't render a blank icon
+                        // while still allowing a real icon to replace it later (#170).
+                        None => (shfi_icon, false),
+                    }
+                } else {
+                    (shfi_icon, true)
+                };
+                if should_cache {
+                    if let Some(ref base64) = base64_icon {
+                        if let Ok(mut lock) = ICON_CACHE.get().unwrap().lock() { lock.insert(ck_clone, base64.clone()); }
+                    }
                 }
                 Some(base64_icon)
             } else { None }

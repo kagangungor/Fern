@@ -723,7 +723,7 @@ fn emit_system_accent_change() {
 
 pub fn start_window_style_guard(app: AppHandle) {
     std::thread::spawn(move || loop {
-        std::thread::sleep(crate::memory_saver::poll_interval(std::time::Duration::from_millis(300)));
+        std::thread::sleep(crate::memory_saver::poll_interval(std::time::Duration::from_millis(1000)));
         for (label, win) in app.webview_windows() {
             let is_notch = is_notch_label(&label);
             let is_dock = is_dock_label(&label);

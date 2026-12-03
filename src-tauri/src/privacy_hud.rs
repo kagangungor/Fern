@@ -282,7 +282,7 @@ pub fn start(app: AppHandle) {
         let _ = app.emit("privacy-status-changed", &last_privacy);
 
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(750));
+            std::thread::sleep(crate::memory_saver::poll_interval(std::time::Duration::from_millis(1000)));
 
             let current_privacy = check_privacy_status();
             if current_privacy != last_privacy {

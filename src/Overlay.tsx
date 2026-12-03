@@ -846,7 +846,7 @@ function OverlayApp() {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
       } else {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(() => setMode('idle'), mixerExpandedRef.current ? 700 : 650);
+        timeoutRef.current = setTimeout(() => setMode('idle'), mixerExpandedRef.current ? 400 : 260);
       }
     });
 
@@ -867,7 +867,7 @@ function OverlayApp() {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
       } else {
         if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        timeoutRef.current = setTimeout(() => setMode('idle'), 650);
+        timeoutRef.current = setTimeout(() => setMode('idle'), 260);
       }
     });
 
@@ -957,10 +957,12 @@ function OverlayApp() {
             }
           }, 400);
         } else {
-          // Position the window first, then show
-          await invoke('sync_overlay_position');
-          if (cancelled) return;
-          await appWindow.show();
+          // Position and show via DWM-cloaked reveal so WebView2 never flashes white edges (#172).
+          await invoke('show_overlay_safely').catch(async () => {
+            if (cancelled) return;
+            await invoke('sync_overlay_position');
+            if (!cancelled) await appWindow.show();
+          });
         }
       } catch (e) {
         console.error("Window management error:", e);
@@ -1037,17 +1039,22 @@ function OverlayApp() {
     []
   );
   const needsWholeWindow = mode === 'splash' || mode === 'updating' || mixerExpanded;
+  const activeSides: Side[] = useMemo(() => {
+    if (mode === 'volume') return [volumeSide];
+    if (mode === 'brightness') return [brightnessSide];
+    return volumeSide === brightnessSide ? [volumeSide] : [volumeSide, brightnessSide];
+  }, [mode, volumeSide, brightnessSide]);
   useEffect(() => {
     const update = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      sendOverlayRegion(needsWholeWindow ? [fullWindow(w, h)] : edgeCards(w, h, scale, OVERLAY_CARD_WIDTH, OVERLAY_CARD_HEIGHT, OVERLAY_CARD_PAD));
+      sendOverlayRegion(needsWholeWindow ? [fullWindow(w, h)] : edgeCards(w, h, scale, OVERLAY_CARD_WIDTH, OVERLAY_CARD_HEIGHT, OVERLAY_CARD_PAD, activeSides));
     };
     update();
     // The splash resizes this window to the whole monitor.
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [needsWholeWindow, scale, sendOverlayRegion]);
+  }, [needsWholeWindow, scale, activeSides, sendOverlayRegion]);
 
   return (
     <div className="overlay-container">

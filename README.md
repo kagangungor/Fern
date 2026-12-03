@@ -207,6 +207,7 @@ bun run tauri dev
 - [ ] **Developer & Terminal Ambient HUD** — Visual notch progress line for long-running CLI tasks (`cargo build`, `npm install`, `docker`, test suites) and active Git branch / dirty-file context when an IDE or terminal is focused
 
 #### Platform & Polish
+- [x] **Web App (PWA) Dock Launch Icon Preservation** — Launch browser-hosted web apps (`--app-id=...`) via their resolved Start Menu / Desktop / Taskbar `.lnk` shortcut in `launch_path` (with cached `shortcut_for_web_app` lookup) so Windows preserves the web app's own taskbar icon and identity instead of falling back to the browser's icon
 - [ ] **Linux Support** — Native Linux builds (AppImage & `.deb`) with X11/GTK desktop integration and hardware controls (`nmcli`, `bluetoothctl`, `pactl`, `playerctl`)
 - [ ] **Custom Installer & Automated RAM/CPU Benchmarking** — Dedicated modern installer app and repeatable memory/CPU benchmark scripts to track and minimize idle footprint
 - [ ] **Settings & UI Polish** — Inline row-level settings search (`SettingsSearchBox`)

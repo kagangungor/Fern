@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useT } from "../i18n";
 
@@ -79,6 +80,7 @@ export function AgentPanel({
   onOpen,
   onDismiss,
   onAnswer,
+  onContentHeight,
 }: {
   activity: AgentActivity;
   picks: number[];
@@ -86,20 +88,44 @@ export function AgentPanel({
   onOpen: () => void;
   onDismiss: () => void;
   onAnswer: (allow: boolean, choices?: number[]) => void;
+  onContentHeight?: (height: number) => void;
 }) {
   const t = useT();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const reportedHeight = useRef(0);
   const { ask } = activity;
   const questions = ask?.questions;
   const step = picks.length;
   const current = questions?.[step];
   const options = current?.options;
+
+  const measureContent = useCallback(() => {
+    const el = contentRef.current;
+    if (!el || !onContentHeight) return;
+    // 36px top bar offset + natural unscaled content height (including padding).
+    const height = Math.ceil(36 + el.offsetHeight);
+    if (height === reportedHeight.current) return;
+    reportedHeight.current = height;
+    onContentHeight(height);
+  }, [onContentHeight]);
+
+  useLayoutEffect(measureContent);
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el || !onContentHeight) return;
+    const observer = new ResizeObserver(measureContent);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measureContent, onContentHeight]);
+
   const choose = (i: number) => {
     const { done, next } = advanceAskPick(picks, i, questions?.length ?? 0);
     if (done) onAnswer(true, next);
     else onPick(next);
   };
   return (
-    <>
+    <div className="agent-panel-content" ref={contentRef}>
       <div className="agent-panel-head">
         <img className="agent-panel-mascot" src={`/mascot/${MASCOT[activity.state]}.svg`} alt="" draggable={false} />
         <div className="agent-panel-text">
@@ -153,6 +179,6 @@ export function AgentPanel({
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }

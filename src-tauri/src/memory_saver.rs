@@ -96,26 +96,31 @@ fn webviews_low_memory(state: RestState, media_playing: bool) -> bool {
     state.resting && (state.locked || !media_playing)
 }
 
+/// Asks a single WebView2 window to switch between low and normal memory usage target levels.
+pub fn set_window_low_memory(window: &tauri::WebviewWindow, low: bool) {
+    let _ = window.with_webview(move |webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let Ok(core) = core.cast::<ICoreWebView2_19>() else { return };
+        let level = if low {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        } else {
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+        };
+        let _ = core.SetMemoryUsageTargetLevel(level);
+    });
+}
+
 /// Asks WebView2 itself to give back what it can, which goes further than trimming from outside.
 fn set_webviews_low_memory(app: &AppHandle, low: bool) {
     use tauri::Manager;
     for (_, window) in app.webview_windows() {
-        let _ = window.with_webview(move |webview| unsafe {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
-            };
-            use windows_core::Interface;
-
-            let Ok(core) = webview.controller().CoreWebView2() else { return };
-            let Ok(core) = core.cast::<ICoreWebView2_19>() else { return };
-            let level = if low {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-            } else {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-            };
-            let _ = core.SetMemoryUsageTargetLevel(level);
-        });
+        set_window_low_memory(&window, low);
     }
 }
 

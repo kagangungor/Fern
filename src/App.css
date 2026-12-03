@@ -3033,6 +3033,11 @@ img {
     image-rendering: pixelated;
 }
 
+.fern.fern-hidden,
+.fern.fern-hidden * {
+    animation-play-state: paused !important;
+}
+
 .agent-dot {
     width: 9px;
     height: 9px;
@@ -3061,14 +3066,18 @@ img {
     height: calc(100% - 36px);
     box-sizing: border-box;
     z-index: 2;
+    overflow-y: auto;
+    scrollbar-width: none;
+    color: var(--fern-text, #fff);
+}
+
+.agent-panel-content {
     padding: 8px 16px 14px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
     gap: 12px;
-    overflow-y: auto;
-    scrollbar-width: none;
-    color: var(--fern-text, #fff);
 }
 
 .agent-panel::-webkit-scrollbar { display: none; }
@@ -3111,6 +3120,7 @@ img {
 .agent-panel-actions {
     display: flex;
     gap: 8px;
+    flex-shrink: 0;
 }
 
 .agent-btn {

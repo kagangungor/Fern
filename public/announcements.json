@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.1.4",
+    "id": "fern-2.1.5",
     "level": "info",
     "title": {
-      "en": "Fern 2.1.4 — Direct-Flip Visibility, GPU Crash Recovery & Periodic Update Checks",
-      "tr": "Fern 2.1.4 — Direct-Flip Görünürlük, GPU Kurtarma ve Periyodik Güncelleme Kontrolü"
+      "en": "Fern 2.1.5 — VRAM Leak, Overlay Flash, Dock & Efficiency Fixes",
+      "tr": "Fern 2.1.5 — VRAM Sızıntısı, Overlay Parlaması, Dock ve Verimlilik Düzeltmeleri"
     },
     "body": {
-      "en": "Fixed Direct-Flip hidden windows staying invisible after Win32 hide or re-showing over fullscreen apps on Dock re-init, added automatic WebView2 recovery when the GPU process crashes (hiding broken surfaces immediately while waiting for driver recovery), and switched background update checks to run silently every 3 hours with jitter.",
-      "tr": "Direct-Flip ile gizlenen pencerelerin sonradan görünmez kalması ve Dock yeniden başlatılırken tam ekran uygulamaların üstüne çıkması giderildi, WebView2 GPU süreci çöktüğünde (kırık yüzeyleri anında gizleyerek) otomatik kurtarma eklendi ve arka plan güncelleme kontrolü oturum boyunca her 3 saatte bir sessizce çalışacak şekilde güncellendi."
+      "en": "Fixed D3D11 VRAM leaks during window capture (#157), Dock context-menu click-through races (#169), stale app scans & generic icon caching (#170), white edge flashes and shared edge dwell timers on Volume/Brightness overlays (#172), PWA taskbar icon preservation on Dock launch, Agent panel dynamic sizing, and reduced idle CPU/RAM usage across backend workers and animations.",
+      "tr": "Pencere yakalamadaki D3D11 VRAM sızıntısı (#157), Dock sağ tık menüsü click-through yarış durumu (#169), yeni kurulan uygulamaların ve jenerik ikon önbelleğinin güncellenmemesi (#170), Ses/Parlaklık overlay'lerindeki beyaz kenar parlaması ile ortak dwell sayacı hatası (#172), PWA uygulamalarının Dock'tan kendi ikonuyla açılması, Agent paneli dinamik yüksekliği düzeltildi; arka plan CPU/RAM tüketimi azaltıldı."
     }
   }
 ]

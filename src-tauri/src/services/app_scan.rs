@@ -1,4 +1,4 @@
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::OnceLock;
 use tauri::Manager;
 use windows::Win32::Foundation::HWND;
@@ -6,6 +6,15 @@ use std::path::Path;
 use crate::types::*;
 use crate::state::*;
 use crate::utils::*;
+
+/// Timestamp (ms) of the last completed installed-app scan, used to refresh newly installed apps (#170).
+static LAST_APP_SCAN_MS: AtomicI64 = AtomicI64::new(0);
+const APP_SCAN_TTL_MS: i64 = 30_000;
+
+pub fn is_app_scan_stale() -> bool {
+    let last = LAST_APP_SCAN_MS.load(Ordering::Relaxed);
+    last == 0 || crate::utils::get_now_ms().saturating_sub(last) >= APP_SCAN_TTL_MS
+}
 
 pub fn trigger_app_scan() {
     if IS_SCANNING.load(Ordering::Relaxed) { return; }
@@ -86,21 +95,27 @@ pub fn trigger_app_scan() {
             if com_ok { CoUninitialize(); }
         }
 
-        // Scan Start Menu .lnk shortcuts (depth-limited, no .exe scanning)
-        // This catches Win32 apps that FOLDERID_AppsFolder may miss
-        let mut start_menu_dirs: Vec<String> = Vec::new();
+        // Scan Start Menu and Desktop .lnk shortcuts (depth-limited, no .exe scanning).
+        // Desktop shortcuts catch standalone/unofficial games and apps that never register in Start Menu (#170).
+        let mut shortcut_dirs: Vec<String> = Vec::new();
         if let Ok(programdata) = std::env::var("PROGRAMDATA") {
-            start_menu_dirs.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", programdata));
+            shortcut_dirs.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", programdata));
         }
         if let Ok(appdata) = std::env::var("APPDATA") {
-            start_menu_dirs.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", appdata));
+            shortcut_dirs.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", appdata));
+        }
+        if let Ok(userprofile) = std::env::var("USERPROFILE") {
+            shortcut_dirs.push(format!(r"{}\Desktop", userprofile));
+        }
+        if let Ok(public_dir) = std::env::var("PUBLIC") {
+            shortcut_dirs.push(format!(r"{}\Desktop", public_dir));
         }
 
         // Shortcut resolution uses IShellLinkW, which needs COM on this thread.
         let mut resolved_target_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut shortcut_targets: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let shortcut_com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
-        for dir in &start_menu_dirs {
+        for dir in &shortcut_dirs {
             let root = std::path::Path::new(dir);
             if root.exists() {
                 collect_shortcuts(root, &mut apps, &mut resolved_target_names, &mut shortcut_targets, 0);
@@ -120,6 +135,7 @@ pub fn trigger_app_scan() {
                 *lock = apps;
             }
         }
+        LAST_APP_SCAN_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
         IS_SCANNING.store(false, Ordering::Relaxed);
     });
 }

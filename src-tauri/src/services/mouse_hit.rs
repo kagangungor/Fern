@@ -22,8 +22,8 @@ static MH_LAST_RIGHT_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
 static MH_DOCK_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 static MH_TOPBAR_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 static MH_LEFT_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
-static MH_LEFT_ENTER_MS: AtomicI64 = AtomicI64::new(0);
-static MH_RIGHT_ENTER_MS: AtomicI64 = AtomicI64::new(0);
+static MH_VOLUME_ENTER_MS: AtomicI64 = AtomicI64::new(0);
+static MH_BRIGHTNESS_ENTER_MS: AtomicI64 = AtomicI64::new(0);
 
 fn edge_dwell_met(entered: &AtomicI64, inside: bool, now: i64, dwell_ms: i64) -> bool {
     if !inside {
@@ -481,7 +481,7 @@ fn cursor_watch_interval(since_hook_missed: Option<Duration>) -> Duration {
     const TAKEOVER: Duration = Duration::from_millis(1000);
     match since_hook_missed {
         Some(elapsed) if elapsed < TAKEOVER => Duration::from_millis(32),
-        _ => crate::memory_saver::poll_interval(Duration::from_millis(200)),
+        _ => crate::memory_saver::poll_interval(Duration::from_millis(400)),
     }
 }
 
@@ -964,9 +964,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     app_handle.primary_monitor().ok().flatten().is_some_and(|m| {
                         let ms = m.size();
                         let mp = m.position();
-                        let sc = m.scale_factor() * overlay_fern_scale;
-                        let nw = (42.0 * sc) as i32;
-                        let nh = (196.0 * sc) as i32;
+                        let (css_sx, css_sy) = crate::state::get_window_css_scale("overlay", m.scale_factor());
+                        let nw = (42.0 * css_sx * overlay_fern_scale) as i32;
+                        let nh = (196.0 * css_sy * overlay_fern_scale) as i32;
                         let nx = if right { mp.x + ms.width as i32 - nw } else { mp.x };
                         let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
                         cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
@@ -979,14 +979,15 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     && MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed) != 0
                     && over_side_card(volume_right);
 
-                let volume_enter = if volume_right { &MH_RIGHT_ENTER_MS } else { &MH_LEFT_ENTER_MS };
-                let volume_confirmed = edge_dwell_met(volume_enter, at_volume_edge, now, edge_dwell);
+                // Keep Volume and Brightness dwell timers independent so assigning both to the
+                // same edge (e.g. both "right") cannot reset Volume's dwell timestamp (#172).
+                let volume_confirmed = edge_dwell_met(&MH_VOLUME_ENTER_MS, at_volume_edge, now, edge_dwell);
                 if edge_dwell_waiting(at_volume_edge, volume_confirmed) {
                     CURSOR_RECHECK_PENDING.store(true, Ordering::Relaxed);
                 }
                 let volume_active = volume_confirmed || in_mixer || over_card;
                 if volume_active {
-                    MH_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+                    MH_LEFT_EXPIRY_MS.store(now + 200, Ordering::Relaxed);
                 }
 
                 let final_volume_hover = now < MH_LEFT_EXPIRY_MS.load(Ordering::Relaxed);
@@ -1000,19 +1001,18 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     MH_LAST_LEFT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
                 }
 
-                let brightness_enter = if brightness_right { &MH_RIGHT_ENTER_MS } else { &MH_LEFT_ENTER_MS };
                 let brightness_band = at_edge(brightness_right) && brightness_right != volume_right;
                 let over_brightness_card = !brightness_band
                     && brightness_right != volume_right
                     && MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed) != 0
                     && over_side_card(brightness_right);
-                let brightness_confirmed = edge_dwell_met(brightness_enter, brightness_band, now, edge_dwell);
+                let brightness_confirmed = edge_dwell_met(&MH_BRIGHTNESS_ENTER_MS, brightness_band, now, edge_dwell);
                 if edge_dwell_waiting(brightness_band, brightness_confirmed) {
                     CURSOR_RECHECK_PENDING.store(true, Ordering::Relaxed);
                 }
                 let brightness_active = brightness_confirmed || over_brightness_card;
                 if brightness_active {
-                    MH_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+                    MH_RIGHT_EXPIRY_MS.store(now + 200, Ordering::Relaxed);
                 }
 
                 let final_brightness_hover = now < MH_RIGHT_EXPIRY_MS.load(Ordering::Relaxed);
@@ -1049,9 +1049,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     let over_left = in_mixer || if let Ok(Some(m)) = ov_win.primary_monitor() {
                         let ms = m.size();
                         let mp = m.position();
-                        let sc = m.scale_factor() * overlay_fern_scale;
-                        let nw = (42.0 * sc) as i32;
-                        let nh = (196.0 * sc) as i32;
+                        let (css_sx, css_sy) = crate::state::get_window_css_scale("overlay", m.scale_factor());
+                        let nw = (42.0 * css_sx * overlay_fern_scale) as i32;
+                        let nh = (196.0 * css_sy * overlay_fern_scale) as i32;
                         let nx = mp.x;
                         let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
                         cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
@@ -1060,9 +1060,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     let over_right = if let Ok(Some(m)) = ov_win.primary_monitor() {
                         let ms = m.size();
                         let mp = m.position();
-                        let sc = m.scale_factor() * overlay_fern_scale;
-                        let nw = (42.0 * sc) as i32;
-                        let nh = (196.0 * sc) as i32;
+                        let (css_sx, css_sy) = crate::state::get_window_css_scale("overlay", m.scale_factor());
+                        let nw = (42.0 * css_sx * overlay_fern_scale) as i32;
+                        let nh = (196.0 * css_sy * overlay_fern_scale) as i32;
                         let nx = mp.x + ms.width as i32 - nw;
                         let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
                         cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
@@ -1473,9 +1473,9 @@ mod tests {
 
     #[test]
     fn cursor_watch_takes_over_after_the_hook_misses_a_move() {
-        assert_eq!(cursor_watch_interval(None), Duration::from_millis(200));
+        assert_eq!(cursor_watch_interval(None), Duration::from_millis(400));
         assert_eq!(cursor_watch_interval(Some(Duration::from_millis(999))), Duration::from_millis(32));
-        assert_eq!(cursor_watch_interval(Some(Duration::from_millis(1000))), Duration::from_millis(200));
+        assert_eq!(cursor_watch_interval(Some(Duration::from_millis(1000))), Duration::from_millis(400));
     }
 
     #[test]
@@ -1534,6 +1534,18 @@ mod tests {
         assert_eq!(entered.load(std::sync::atomic::Ordering::Relaxed), 0);
         // Zero dwell confirms immediately on first entry.
         assert!(edge_dwell_met(&entered, true, 2000, 0));
+    }
+
+    #[test]
+    fn volume_and_brightness_dwell_timers_are_independent_on_same_side() {
+        // Regression test for #172: when volume and brightness are both assigned to the right edge,
+        // brightness_band is false and must not reset volume's dwell timer.
+        let volume_entered = AtomicI64::new(0);
+        let brightness_entered = AtomicI64::new(0);
+        assert!(!edge_dwell_met(&volume_entered, true, 1000, 300));
+        assert!(!edge_dwell_met(&brightness_entered, false, 1000, 300));
+        assert_eq!(volume_entered.load(std::sync::atomic::Ordering::Relaxed), 1000);
+        assert!(edge_dwell_met(&volume_entered, true, 1300, 300));
     }
 
     #[test]

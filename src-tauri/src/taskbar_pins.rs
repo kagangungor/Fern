@@ -29,6 +29,94 @@ fn lnk_files() -> Vec<PathBuf> {
         .collect()
 }
 
+fn web_app_shortcut_candidates() -> Vec<PathBuf> {
+    let mut out = lnk_files();
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        dirs.push(Path::new(&appdata).join(r"Microsoft\Windows\Start Menu\Programs"));
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        dirs.push(Path::new(&profile).join("Desktop"));
+    }
+    while let Some(dir) = dirs.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        for entry in read.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+fn extract_flag_value_ci(args: &str, key_lower: &str) -> Option<String> {
+    let lower = args.to_ascii_lowercase();
+    let idx = lower.find(key_lower)?;
+    let rest = &args[idx + key_lower.len()..];
+    let value = if let Some(stripped) = rest.strip_prefix('"') {
+        stripped.split('"').next().unwrap_or("")
+    } else {
+        rest.split_whitespace().next().unwrap_or("")
+    };
+    let value = value.trim().trim_matches('"');
+    if value.is_empty() { None } else { Some(value.to_string()) }
+}
+
+/// Returns match priority for a web app shortcut's arguments:
+/// `Some(2)` when both `--app-id` and `--profile-directory` match,
+/// `Some(1)` when `--app-id` matches, or `None` when it does not match.
+fn args_match_web_app(args: &str, app_id: &str, profile: Option<&str>) -> Option<u8> {
+    let found_id = extract_flag_value_ci(args, "--app-id=")?;
+    if !found_id.eq_ignore_ascii_case(app_id) {
+        return None;
+    }
+    if let Some(expected_profile) = profile.filter(|p| !p.trim().is_empty()) {
+        if let Some(found_profile) = extract_flag_value_ci(args, "--profile-directory=") {
+            if found_profile.eq_ignore_ascii_case(expected_profile) {
+                return Some(2);
+            }
+        }
+    }
+    Some(1)
+}
+
+pub fn shortcut_for_web_app(app_id: &str, profile: Option<&str>) -> Option<String> {
+    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<(String, Option<String>), String>>> =
+        std::sync::Mutex::new(None);
+    let key = (app_id.to_ascii_lowercase(), profile.map(|p| p.to_ascii_lowercase()));
+    if let Some(hit) = CACHE.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&key).cloned())) {
+        if Path::new(&hit).exists() {
+            return Some(hit);
+        }
+    }
+    let mut fallback: Option<String> = None;
+    for lnk in web_app_shortcut_candidates() {
+        let lnk_str = lnk.to_string_lossy().to_string();
+        let Some((_, args)) = resolve_shortcut(&lnk_str) else { continue };
+        match args_match_web_app(&args, app_id, profile) {
+            Some(2) => {
+                if let Ok(mut g) = CACHE.lock() {
+                    g.get_or_insert_with(Default::default).insert(key, lnk_str.clone());
+                }
+                return Some(lnk_str);
+            }
+            Some(1) if fallback.is_none() => {
+                fallback = Some(lnk_str);
+            }
+            _ => {}
+        }
+    }
+    if let Some(ref found) = fallback {
+        if let Ok(mut g) = CACHE.lock() {
+            g.get_or_insert_with(Default::default).insert(key, found.clone());
+        }
+    }
+    fallback
+}
+
 fn taskband_favorites() -> Option<Vec<u8>> {
     let out = std::process::Command::new("reg")
         .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband", "/v", "Favorites"])
@@ -313,5 +401,15 @@ mod tests {
         assert!(!is_package_aumid("Claude_pzs8sxrjxfjjc!"));
         assert!(!is_package_aumid("Claude_pzs8sxrjxfjjc!App!Extra"));
         assert!(is_package_aumid("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"));
+    }
+
+    #[test]
+    fn matches_web_app_args_and_prefers_matching_profile() {
+        let args = r#"--profile-directory="Profile 1" --app-id=AbCdEf123"#;
+        assert_eq!(args_match_web_app(args, "abcdef123", Some("Profile 1")), Some(2));
+        assert_eq!(args_match_web_app(args, "abcdef123", Some("Default")), Some(1));
+        assert_eq!(args_match_web_app(args, "abcdef123", None), Some(1));
+        assert_eq!(args_match_web_app(args, "other_id", Some("Profile 1")), None);
+        assert_eq!(args_match_web_app("--new-window", "abcdef123", None), None);
     }
 }

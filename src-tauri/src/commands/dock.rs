@@ -9,7 +9,7 @@ use crate::types::{AppInfo, IntRect};
 use crate::utils::*;
 
 use super::icons::{
-    find_aumid_by_family, is_aumid_path, is_browser_host_process,
+    extract_arg, find_aumid_by_family, is_aumid_path, is_browser_host_process,
     package_family_from_windows_apps_path, shell_parsing_name_for_aumid,
 };
 use super::notch::wait_for_splash;
@@ -572,10 +572,25 @@ fn open_with_explorer(target: &str) {
         .spawn();
 }
 
+/// A browser started with --app-id gets the browser's taskbar identity;
+/// launching the web app's own shortcut keeps its taskbar icon and identity.
+fn web_app_shortcut(path: &str, args: Option<&str>) -> Option<String> {
+    if !is_browser_host_process(path) {
+        return None;
+    }
+    let args = args?;
+    let app_id = extract_arg(args, "--app-id=")?;
+    let profile = extract_arg(args, "--profile-directory=");
+    crate::taskbar_pins::shortcut_for_web_app(&app_id, profile.as_deref())
+}
+
 /// Opens a path, shortcut or shell app id through the shell.
 fn launch_path(path: &str, args: Option<&str>) {
     // ShellExecuteW and IShellFolder (find_aumid_by_family) require STA COM on worker threads.
     let _com = crate::utils::ComGuard::sta();
+    if let Some(lnk) = web_app_shortcut(path, args) {
+        return launch_path(&lnk, None);
+    }
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -729,9 +744,20 @@ fn import_taskbar_pins() -> Option<Vec<AppInfo>> {
 pub async fn get_installed_apps() -> Vec<AppInfo> {
     let cache = INSTALLED_APPS_CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()));
     let is_empty = if let Ok(lock) = cache.lock() { lock.is_empty() } else { true };
-    if is_empty && !IS_SCANNING.load(Ordering::Relaxed) { crate::services::trigger_app_scan(); }
+    let stale = crate::services::is_app_scan_stale();
+    if (is_empty || stale) && !IS_SCANNING.load(Ordering::Relaxed) {
+        crate::services::trigger_app_scan();
+    }
+    // Wait for completion when cache is empty, or briefly on a stale refresh so newly installed apps appear right away (#170).
+    let wait_budget = if is_empty {
+        std::time::Duration::from_secs(5)
+    } else {
+        std::time::Duration::from_millis(800)
+    };
     let start = std::time::Instant::now();
-    while IS_SCANNING.load(Ordering::Relaxed) && start.elapsed() < std::time::Duration::from_secs(5) { tokio::time::sleep(std::time::Duration::from_millis(100)).await; }
+    while IS_SCANNING.load(Ordering::Relaxed) && start.elapsed() < wait_budget {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     if let Ok(cache_lock) = cache.lock() { cache_lock.clone() } else { Vec::new() }
 }
 

@@ -184,6 +184,7 @@ fn main() {
             hide_overlay,
             set_splash_fullscreen,
             sync_overlay_position,
+            show_overlay_safely,
             get_media_info,
             update_dock_expanded_rect,
             select_media_session,

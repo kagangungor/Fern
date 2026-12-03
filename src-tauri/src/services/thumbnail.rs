@@ -6,7 +6,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, GetWindo
 use crate::types::*;
 use crate::state::*;
 use crate::utils::*;
-use super::hooks::VISIBILITY_THREAD;
+use super::hooks::{COVERS_DIRTY, VISIBILITY_THREAD};
 use super::mouse_hit::CAPTURE_RECHECK;
 
 pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
@@ -49,6 +49,7 @@ unsafe extern "system" fn focus_event_proc(
 ) {
     if hwnd.0.is_null() { return; }
     // Wake the visibility loop now so Start/Search updates the dock without waiting for the next tick.
+    COVERS_DIRTY.store(true, Ordering::Relaxed);
     if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
     // Foreground moved — e.g. Snipping Tool opened/closed or got minimised.
     CAPTURE_RECHECK.store(true, Ordering::Relaxed);
@@ -146,6 +147,9 @@ unsafe extern "system" fn thumbnail_capture_proc(
     _ms_event_time: u32,
 ) {
     if hwnd.0.is_null() { return; }
+
+    COVERS_DIRTY.store(true, Ordering::Relaxed);
+    if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
 
     // Only restore matters. On minimize start the window is mid-animation and
     // PrintWindow can grab a black frame over a good thumbnail.

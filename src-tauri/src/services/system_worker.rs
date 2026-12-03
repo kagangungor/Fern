@@ -11,7 +11,7 @@ use wmi::{COMLibrary, WMIConnection};
 use crate::types::*;
 use crate::state::*;
 use crate::utils::*;
-use super::hooks::{CURRENT_START_ON_DOCK, START_TAP_GRACE_MS, START_TAP_MS, VISIBILITY_THREAD, overlay_enabled};
+use super::hooks::{COVERS_DIRTY, CURRENT_START_ON_DOCK, START_TAP_GRACE_MS, START_TAP_MS, VISIBILITY_THREAD, overlay_enabled};
 use super::mouse_hit::{CAPTURE_LAST_SCAN_MS, CAPTURE_RECHECK, CAPTURE_UI_ACTIVE, apply_capture_ui_state, is_capture_ui_present, monitor_rect_for_hwnd, now_ms};
 
 pub static SELECTED_MEDIA_SOURCE: Mutex<Option<String>> = Mutex::new(None);
@@ -186,9 +186,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 if let Ok(hwnd1) = FindWindowA(class1, windows::core::PCSTR::null()) { let _ = ShowWindow(hwnd1, SW_HIDE); }
             };
 
+            let mut pending_cmd: Option<SystemCommand> = None;
+
             loop {
                 // Check for device change
-                if last_device_check.elapsed().as_secs() >= 2 {
+                if last_device_check.elapsed().as_secs() >= 4 {
                     last_device_check = std::time::Instant::now();
                     if let Some(ref enum_ref) = enumerator {
                         if let Ok(new_device) = enum_ref.GetDefaultAudioEndpoint(eRender, eConsole) {
@@ -208,7 +210,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 }
 
                 if manager.is_none() { manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()).ok(); }
-                while let Ok(cmd) = rx.try_recv() {
+                while let Some(cmd) = pending_cmd.take().or_else(|| rx.try_recv().ok()) {
                     // Only the volume commands need the audio endpoint, the rest must work with no output device.
                     {
                         match cmd {
@@ -278,7 +280,13 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         }
                     }
                 }
-                let media_poll_ms = if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) { 100 } else { 400 };
+                let media_poll_ms = if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) {
+                    100
+                } else if ANY_MEDIA_PLAYING.load(Ordering::Relaxed) {
+                    500
+                } else {
+                    1500
+                };
                 if last_processed_media.elapsed().as_millis() >= media_poll_ms || MEDIA_REFRESH.swap(false, Ordering::Relaxed) {
                     last_processed_media = std::time::Instant::now();
                     let mut best_info: Option<MediaInfo> = None;
@@ -443,7 +451,13 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         last_emitted_info = Some((current.title, current.artist, current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
                     }
                 }
-                std::thread::sleep(crate::memory_saver::poll_interval(std::time::Duration::from_millis(64)));
+                let base_wait_ms = if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) { 64 } else { 250 };
+                let wait_dur = crate::memory_saver::poll_interval(std::time::Duration::from_millis(base_wait_ms));
+                match rx.recv_timeout(wait_dur) {
+                    Ok(cmd) => pending_cmd = Some(cmd),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
             }
         }
     });
@@ -454,7 +468,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let wmi_con = match WMIConnection::with_namespace_path("root\\WMI", com_lib) { Ok(con) => con, Err(_) => return };
         let first = wmi_con.query::<WmiMonitorBrightness>();
         let supported = first.as_ref().map(|r| !r.is_empty()).unwrap_or(false);
-        let poll = if supported { 1500 } else { 30_000 };
+        let poll = if supported { 5000 } else { 30_000 };
         let saved_brightness = if supported { None } else {
             handle_brightness.path().app_config_dir().ok()
                 .and_then(|d| std::fs::read_to_string(d.join("last_brightness.txt")).ok())
@@ -503,6 +517,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let mut last_start_check = HWND(std::ptr::null_mut());
         let mut start_open = false;
         let mut start_focused_at = Instant::now();
+        let mut cached_covers: Vec<MonitorCover> = Vec::new();
+        let mut last_covers_scan = Instant::now() - Duration::from_secs(10);
 
         loop {
             if SHUTTING_DOWN.load(Ordering::Relaxed) {
@@ -518,6 +534,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     last_start_check = foreground;
                     start_open = crate::commands::is_start_menu_window(foreground);
                     start_focused_at = now;
+                    COVERS_DIRTY.store(true, Ordering::Relaxed);
                 }
                 let root_fg = windows::Win32::UI::WindowsAndMessaging::GetAncestor(foreground, windows::Win32::UI::WindowsAndMessaging::GA_ROOT);
                 let target_fg = if !root_fg.is_invalid() && !root_fg.0.is_null() { root_fg } else { foreground };
@@ -730,7 +747,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     if is_known_shell { cursor_monitor_origin() } else { None },
                     fg_info.map(|(screen, _, _)| (screen.left, screen.top)),
                 );
-                let covers = scan_monitor_covers(my_process_id);
+                if COVERS_DIRTY.swap(false, Ordering::Relaxed) || now.duration_since(last_covers_scan) >= Duration::from_secs(2) {
+                    cached_covers = scan_monitor_covers(my_process_id);
+                    last_covers_scan = now;
+                }
+                let covers = &cached_covers;
                 let fullscreen_monitors: Vec<(i32, i32)> = covers.iter().filter(|c| c.fullscreen).map(|c| c.origin).collect();
                 let unfocused_panel_overlap = |label: &str, is_dock: bool| -> Option<bool> {
                     let (mx, my, _, _) = monitor_of(label)?;
@@ -788,29 +809,30 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 let fullscreen_on_dock = fullscreen_on("dock") || (hide_on_start && start_on_dock);
                 crate::state::set_flag(crate::state::dock_fullscreen(), "dock", fullscreen_on_dock);
                 CURRENT_FOREGROUND_FULLSCREEN_ON_DOCK.store(fullscreen_on_dock, Ordering::Relaxed);
-                if Some(fullscreen_on_dock) != last_dock_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                let heartbeat_due = last_emit.elapsed() >= Duration::from_secs(30);
+                if Some(fullscreen_on_dock) != last_dock_fullscreen || heartbeat_due {
                     let _ = handle_visibility.emit_to("dock", "dock-fullscreen", fullscreen_on_dock);
                     last_dock_fullscreen = Some(fullscreen_on_dock);
                 }
                 let shell_surface_on_dock = !hide_on_start && start_on_dock;
-                if Some(shell_surface_on_dock) != last_dock_shell_surface || last_emit.elapsed() >= Duration::from_secs(3) {
+                if Some(shell_surface_on_dock) != last_dock_shell_surface || heartbeat_due {
                     let _ = handle_visibility.emit_to("dock", "dock-shell-surface", shell_surface_on_dock);
                     last_dock_shell_surface = Some(shell_surface_on_dock);
                 }
                 let fullscreen_on_notch = fullscreen_on("main");
                 crate::state::set_flag(crate::state::notch_fullscreen(), "main", fullscreen_on_notch);
-                if Some(fullscreen_on_notch) != last_notch_fullscreen || last_emit.elapsed() >= Duration::from_secs(3) {
+                if Some(fullscreen_on_notch) != last_notch_fullscreen || heartbeat_due {
                     let _ = handle_visibility.emit_to("main", "notch-fullscreen", fullscreen_on_notch);
                     last_notch_fullscreen = Some(fullscreen_on_notch);
                 }
 
-                if Some(effective_dock_overlap) != last_dock_overlap || last_emit.elapsed() >= Duration::from_secs(3) {
+                if Some(effective_dock_overlap) != last_dock_overlap || heartbeat_due {
                     let _ = handle_visibility.emit_to("dock", "dock-overlap", effective_dock_overlap);
                     last_dock_overlap = Some(effective_dock_overlap);
                     last_emit = Instant::now();
                 }
 
-                if Some(should_notch_overlap) != last_notch_overlap || last_emit.elapsed() >= Duration::from_secs(3) {
+                if Some(should_notch_overlap) != last_notch_overlap || heartbeat_due {
                     let _ = handle_visibility.emit_to("main", "notch-overlap", should_notch_overlap);
                     last_notch_overlap = Some(should_notch_overlap);
                 }
@@ -832,7 +854,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                             crate::state::set_flag(crate::state::notch_fullscreen(), &label, fullscreen_here);
                         }
                         let needs_update = last_secondary_dock_fullscreen.get(&label)
-                            .is_none_or(|(previous, sent_at)| *previous != fullscreen_here || sent_at.elapsed() >= Duration::from_secs(3));
+                            .is_none_or(|(previous, sent_at)| *previous != fullscreen_here || sent_at.elapsed() >= Duration::from_secs(30));
                         if needs_update {
                             let event = if is_dock { "dock-fullscreen" } else { "notch-fullscreen" };
                             let _ = handle_visibility.emit_to(label.as_str(), event, fullscreen_here);
@@ -841,7 +863,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         if is_dock {
                             let shell_here = !hide_on_start && start_on(w_hwnd);
                             let needs_shell_update = last_secondary_dock_shell_surface.get(&label)
-                                .is_none_or(|(previous, sent_at)| *previous != shell_here || sent_at.elapsed() >= Duration::from_secs(3));
+                                .is_none_or(|(previous, sent_at)| *previous != shell_here || sent_at.elapsed() >= Duration::from_secs(30));
                             if needs_shell_update {
                                 let _ = handle_visibility.emit_to(label.as_str(), "dock-shell-surface", shell_here);
                                 last_secondary_dock_shell_surface.insert(label.clone(), (shell_here, now));
@@ -880,7 +902,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     }
                     let needs_overlap_emit = changed
                         || last_secondary_overlap.get(&label)
-                            .is_none_or(|(previous, sent_at)| *previous != overlap || sent_at.elapsed() >= Duration::from_secs(3));
+                            .is_none_or(|(previous, sent_at)| *previous != overlap || sent_at.elapsed() >= Duration::from_secs(30));
                     if needs_overlap_emit {
                         let event = if is_dock { "dock-overlap" } else { "notch-overlap" };
                         let _ = handle_visibility.emit_to(label.as_str(), event, overlap);
@@ -890,7 +912,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 
                 // Maximized signal for the adaptive dock. Not tied to dock visibility so init_dock can send the current value.
                 CURRENT_FOREGROUND_MAXIMIZED.store(should_maximized, Ordering::Relaxed);
-                if Some(should_maximized) != last_dock_maximized || last_emit.elapsed() >= Duration::from_secs(3) {
+                if Some(should_maximized) != last_dock_maximized || heartbeat_due {
                     let _ = handle_visibility.emit_to("dock", "dock-maximized", should_maximized);
                     last_dock_maximized = Some(should_maximized);
                 }
@@ -1019,7 +1041,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     apply_capture_ui_state(&handle_visibility, active);
                 }
             }
-            std::thread::park_timeout(crate::memory_saver::poll_interval_idle_only(std::time::Duration::from_millis(150)));
+            std::thread::park_timeout(crate::memory_saver::poll_interval_idle_only(std::time::Duration::from_millis(250)));
         }
     });
 

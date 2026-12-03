@@ -23,6 +23,8 @@ import {
 } from "./devices/deviceAlertState";
 import { ConnectedDevicesPanel } from "./components/ConnectedDevicesPanel";
 import { useConnectedDevices } from "./hooks/useConnectedDevices";
+import { useRestState } from "./hooks/useRestState";
+import { restingInterval } from "./restingInterval";
 
 import { initTheme } from "./theme";
 import { SurfaceShape } from "./components/SurfaceShape";
@@ -153,6 +155,7 @@ function App() {
   const [scale, setScale] = useState(() => parseFloat(localStorage.getItem("fern-scale") || "1.0"));
   const [timeFormat24h, setTimeFormat24h] = useState(() => localStorage.getItem("fern-time-format-24h") === "true");
 
+  const rest = useRestState();
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [privacyState, setPrivacyState] = useState<{ mic_active: boolean; cam_active: boolean }>({ mic_active: false, cam_active: false });
   const [privacyAuraEnabled, setPrivacyAuraEnabled] = useState(() => {
@@ -324,6 +327,7 @@ function App() {
   const [settingsAgentMascot, setSettingsAgentMascot] = useState(() => localStorage.getItem("fern-agent-mascot") !== "false");
   const [settingsAgentKeepVisible, setSettingsAgentKeepVisible] = useState(() => localStorage.getItem("fern-agent-keep-visible") === "true");
   const [agentPicks, setAgentPicks] = useState<{ id: number; choices: number[] }>({ id: 0, choices: [] });
+  const [agentPanelHeight, setAgentPanelHeight] = useState<number | null>(null);
   const lastAgentKey = useRef("");
   const windowLabelRef = useRef("");
   windowLabelRef.current = windowLabel;
@@ -439,15 +443,16 @@ function App() {
     };
     rafId = requestAnimationFrame(chase);
 
-    const poll = setInterval(updateRect, 500);
+    const pollMs = restingInterval(tourActive ? 500 : 3000, rest);
+    const poll = pollMs === null ? undefined : setInterval(updateRect, pollMs);
 
     return () => {
       window.removeEventListener('resize', updateRect);
       observer.disconnect();
-      clearInterval(poll);
+      if (poll !== undefined) clearInterval(poll);
       cancelAnimationFrame(rafId);
     };
-  }, [isExpanded, isHidden, notchEnabled, notchFloatGap, windowLabel, scale, tourActive, tourStep, fernMode, ccView]);
+  }, [isExpanded, isHidden, notchEnabled, notchFloatGap, windowLabel, scale, tourActive, tourStep, fernMode, ccView, rest]);
 
   useEffect(() => {
     if (!windowLabel) return;
@@ -1552,51 +1557,77 @@ function App() {
       .then((state) => { setVolume(state.volume); setIsMuted(state.is_muted); })
       .catch(() => { });
     invoke<number>("get_brightness").then(setCurrentBrightness).catch(() => { });
-
-    // Poll battery saver state every 5s (since we can't listen for changes)
-    const interval = setInterval(() => {
-      invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
-    }, 5000);
-    return () => clearInterval(interval);
   }, []);
+
+  // Poll battery saver state every 5s only when a battery is present
+  useEffect(() => {
+    if (!hasBattery) return;
+    const ms = restingInterval(5000, rest);
+    if (ms === null) return;
+    const interval = setInterval(() => {
+      if (document.hidden) return;
+      invoke<boolean>("get_battery_saver_state").then(setBatterySaverEnabled).catch(() => { });
+    }, ms);
+    return () => clearInterval(interval);
+  }, [hasBattery, rest]);
 
   useEffect(() => {
     if (!hasBattery) return;
     invoke<BatteryDetails>("get_battery_details").then(setBatteryDetails).catch(() => {});
   }, [hasBattery, batteryLevel, isCharging, batterySaverEnabled]);
 
-  // Poll system metrics for status widgets
+  // Poll only the system metrics whose status widgets are actually enabled
+  const cpuActive = statusWidgets.left.includes("cpu") || statusWidgets.right.includes("cpu");
+  const ramActive = statusWidgets.left.includes("ram") || statusWidgets.right.includes("ram");
+  const diskActive = statusWidgets.left.includes("disk") || statusWidgets.right.includes("disk");
+  const netSpeedActive =
+    (statusWidgets.left.includes("net") || statusWidgets.right.includes("net")) &&
+    netWidgetMode !== "status";
+
   useEffect(() => {
+    if (!cpuActive && !ramActive && !diskActive && !netSpeedActive) return;
+    const ms = restingInterval(3000, rest);
+    if (ms === null) return;
     const fetchMetrics = () => {
-      invoke<number>("get_cpu_usage").then(setCpuUsage).catch((e) => console.warn("CPU:", e));
-      invoke<number>("get_ram_usage").then(setRamUsage).catch((e) => console.warn("RAM:", e));
-      invoke<number>("get_disk_space").then(setDiskSpace).catch((e) => console.warn("Disk:", e));
-      invoke<[number, number]>("get_network_speed").then(([up, down]) => {
-        setNetUpSpeed(up);
-        setNetDownSpeed(down);
-      }).catch(() => {});
+      if (document.hidden) return;
+      if (cpuActive) invoke<number>("get_cpu_usage").then(setCpuUsage).catch((e) => console.warn("CPU:", e));
+      if (ramActive) invoke<number>("get_ram_usage").then(setRamUsage).catch((e) => console.warn("RAM:", e));
+      if (diskActive) invoke<number>("get_disk_space").then(setDiskSpace).catch((e) => console.warn("Disk:", e));
+      if (netSpeedActive) {
+        invoke<[number, number]>("get_network_speed").then(([up, down]) => {
+          setNetUpSpeed(up);
+          setNetDownSpeed(down);
+        }).catch(() => {});
+      }
     };
     fetchMetrics();
-    const interval = setInterval(fetchMetrics, 3000);
-    return () => clearInterval(interval);
-  }, []);
+    const interval = setInterval(fetchMetrics, ms);
+    const onVis = () => { if (!document.hidden) fetchMetrics(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [cpuActive, ramActive, diskActive, netSpeedActive, rest]);
 
   const pingActive = statusWidgets.left.includes("ping") || statusWidgets.right.includes("ping");
   useEffect(() => {
     if (!pingActive) { setPingMs(null); return; }
+    const ms = restingInterval(5000, rest);
+    if (ms === null) return;
     const measure = () => {
       if (document.hidden) return;
       invoke<number | null>("get_ping_ms").then(setPingMs).catch(() => setPingMs(null));
     };
     measure();
-    const interval = setInterval(measure, 5000);
+    const interval = setInterval(measure, ms);
     const onVis = () => { if (!document.hidden) measure(); };
     document.addEventListener("visibilitychange", onVis);
     return () => {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [pingActive]);
+  }, [pingActive, rest]);
 
   // Listen for brightness changes
   useEffect(() => {
@@ -2083,6 +2114,9 @@ function App() {
     if (fernMode === 'agent' && (!agentActivity || agentActivity.state === 'working' || agentActivity.state === 'tool' || agentActivity.state === 'done')) {
       setFernMode('status');
     }
+    if (fernMode !== 'agent') {
+      setAgentPanelHeight(null);
+    }
   }, [fernMode, agentActivity]);
 
   const getDynamicWidth = () => {
@@ -2155,6 +2189,10 @@ function App() {
       const qs = ask?.questions;
       const step = agentPicks.id === ask?.id ? agentPicks.choices.length : 0;
       const activeQ = qs?.[step] ?? qs?.[0];
+      const maxH = activeQ ? 400 : 320;
+      if (agentPanelHeight !== null) {
+        return Math.min(maxH, Math.max(120, agentPanelHeight));
+      }
       const panelW = Math.max(328, getDynamicWidth() - 32);
       const text = activeQ ? activeQ.question : ask?.detail ?? agentActivity?.detail ?? '';
       const charsPerLine = Math.max(32, Math.floor(panelW / 7));
@@ -2180,9 +2218,9 @@ function App() {
             return Math.max(1, rows);
           })()
         : 0;
-      if (activeQ) return Math.min(400, 108 + lines * 17 + chipRows * 32);
-      const base = ask ? 172 : text ? 150 : 124;
-      return Math.min(300, base + Math.max(0, lines - 2) * 16);
+      if (activeQ) return Math.min(400, 114 + lines * 17 + chipRows * 32);
+      const base = ask ? 194 : text ? 168 : 138;
+      return Math.min(320, base + Math.max(0, lines - 1) * 16);
     }
     if (fernMode === 'device' && deviceAlert) return 76;
     if (fernMode === 'devices') return 320;
@@ -2256,7 +2294,7 @@ function App() {
       <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center' }}>
         <motion.div
           ref={fernRef}
-          className={`fern ${isHovered || fernMode === 'agent' ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${notchFloating ? 'notch-floating' : ''}`}
+          className={`fern ${isHovered || fernMode === 'agent' ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${notchFloating ? 'notch-floating' : ''} ${isHidden ? 'fern-hidden' : ''}`}
           onMouseEnter={() => setIsNotchHovered(true)}
         onMouseLeave={() => setIsNotchHovered(false)}
         onWheel={handleWheel}
@@ -2272,7 +2310,6 @@ function App() {
           borderTopRightRadius: notchTopRadius,
           borderBottomLeftRadius: isCalendarMode ? 28 : 18,
           borderBottomRightRadius: isCalendarMode ? 28 : 18,
-          filter: "blur(0px)",
           pointerEvents: 'auto'
         }}
         onClick={(e) => {
@@ -3241,6 +3278,7 @@ function App() {
                         setAgentActivity({ ...agentActivity, state: 'working', ask: undefined });
                         setFernMode('status');
                       }}
+                      onContentHeight={setAgentPanelHeight}
                     />
                   </motion.div>
                 )}

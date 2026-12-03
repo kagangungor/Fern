@@ -66,8 +66,8 @@ export function dockBand(
 }
 
 /**
- * The volume and brightness cards: a vertically centered strip at each side of the window. Both are
- * always included, so a switch between them can't race the region. `pad` covers their flares and blur.
+ * The volume and brightness cards: a vertically centered strip at the requested screen edge(s).
+ * Defaults to both edges when `sides` is omitted. `pad` covers their flares and blur.
  */
 export function edgeCards(
   windowWidth: number,
@@ -76,14 +76,19 @@ export function edgeCards(
   cardWidth: number,
   cardHeight: number,
   pad: number,
+  sides: ("left" | "right")[] = ["left", "right"],
 ): RegionRect[] {
   const width = (cardWidth + pad) * scale;
   const height = (cardHeight + pad * 2) * scale;
   const y = (windowHeight - height) / 2;
-  return [
-    { x: 0, y, width, height },
-    { x: windowWidth - width, y, width, height },
-  ];
+  const rects: RegionRect[] = [];
+  if (sides.includes("left")) {
+    rects.push({ x: 0, y, width, height });
+  }
+  if (sides.includes("right")) {
+    rects.push({ x: windowWidth - width, y, width, height });
+  }
+  return rects;
 }
 
 /** Boxes for the elements matching each selector, padded for what they paint outside themselves. */

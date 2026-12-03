@@ -35,6 +35,8 @@ pub(super) const START_TAP_GRACE_MS: i64 = 700;
 pub(super) static CURRENT_START_ON_DOCK: AtomicBool = AtomicBool::new(false);
 /// Visibility/overlap loop thread, unparked on foreground or Win tap changes.
 pub(super) static VISIBILITY_THREAD: OnceLock<std::thread::Thread> = OnceLock::new();
+/// Set by WinEvent hooks when top-level windows change so `scan_monitor_covers` only enumerates on demand.
+pub(super) static COVERS_DIRTY: AtomicBool = AtomicBool::new(true);
 /// Unassigned virtual key used as the mask key (see send_start_menu_mask).
 const MASK_VK: u16 = 0xE8;
 
@@ -309,11 +311,14 @@ unsafe extern "system" fn window_change_event_proc(
         const EVENT_OBJECT_UNCLOAKED: u32 = 0x8018;
         if event == EVENT_OBJECT_CLOAKED || event == EVENT_OBJECT_UNCLOAKED {
             CAPTURE_RECHECK.store(true, Ordering::Relaxed);
+            COVERS_DIRTY.store(true, Ordering::Relaxed);
             return;
         }
         if event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY {
             CAPTURE_RECHECK.store(true, Ordering::Relaxed);
         }
+        COVERS_DIRTY.store(true, Ordering::Relaxed);
+        if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
     }
 
     use windows::Win32::UI::WindowsAndMessaging::{

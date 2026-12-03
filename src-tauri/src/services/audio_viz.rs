@@ -181,7 +181,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                         } else if idle_since.elapsed() > std::time::Duration::from_secs(15) {
                             return Ok(());
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(if idle { 200 } else { 32 }));
+                        std::thread::sleep(std::time::Duration::from_millis(if idle { 200 } else { 50 }));
 
                         if last_device_check.elapsed().as_secs() >= 2 {
                             last_device_check = std::time::Instant::now();
@@ -292,7 +292,12 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                                             output[band_idx] = output[band_idx].clamp(0.18, 1.0);
                                             prev_values[band_idx] = output[band_idx];
                                         }
-                                        let _ = app_handle.emit("audio-visualization", AudioVisualizationData { frequencies: output.to_vec() });
+                                        let payload = AudioVisualizationData { frequencies: output.to_vec() };
+                                        for (label, _) in app_handle.webview_windows() {
+                                            if crate::state::is_notch_label(&label) {
+                                                let _ = app_handle.emit_to(label.as_str(), "audio-visualization", payload.clone());
+                                            }
+                                        }
                                         buffer_pos = 0;
                                     }
                                 }
