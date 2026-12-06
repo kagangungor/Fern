@@ -5,7 +5,7 @@ use std::sync::Once;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use windows::core::{w, BOOL, PCWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmIsCompositionEnabled, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES,
@@ -17,14 +17,26 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, GetWindowRect, IsIconic, IsWindow,
-    RegisterClassW, SetWindowPos, ShowWindow, GA_ROOT, HTTRANSPARENT, HWND_TOPMOST, MA_NOACTIVATE,
-    SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST,
-    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, GA_ROOT, HTTRANSPARENT,
+    HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+    WINDOW_EX_STYLE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const HOST_CLASS_NAME: PCWSTR = w!("FernLivePreviewHost");
 /// Ellipse diameter for `CreateRoundRectRgn` matching `.preview-surface` `border-radius: 8px`.
 const CORNER_DIAMETER_PX: i32 = 16;
+/// Full-opacity alpha for the layered host window so DWM thumbnail opacity alone
+/// controls the 120ms fade-out without attenuating live previews.
+const HOST_LAYERED_ALPHA: u8 = 255;
+
+fn host_window_ex_style() -> WINDOW_EX_STYLE {
+    WS_EX_TOOLWINDOW
+        | WS_EX_NOACTIVATE
+        | WS_EX_LAYERED
+        | WS_EX_TRANSPARENT
+        | WS_EX_TOPMOST
+}
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct LiveThumbnailTarget {
@@ -82,8 +94,9 @@ unsafe extern "system" fn host_wnd_proc(
 ) -> LRESULT {
     match msg {
         WM_ERASEBKGND => LRESULT(1),
-        // Same UI thread as the Dock window, so HTTRANSPARENT natively passes
-        // hover and click events through to the underlying WebView2 without WS_EX_LAYERED.
+        // Defense-in-depth alongside WS_EX_LAYERED | WS_EX_TRANSPARENT: WebView2's
+        // input window runs out-of-process (msedgewebview2.exe), so OS-level layered
+        // click-through is what passes hover, click, and drag-over through to the DOM.
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -104,6 +117,43 @@ fn ensure_host_class_registered() {
     });
 }
 
+fn create_host_window(owner: Option<HWND>) -> Result<HWND, String> {
+    ensure_host_class_registered();
+
+    unsafe {
+        let hinstance = GetModuleHandleW(None).unwrap_or_default();
+        let host_hwnd = CreateWindowExW(
+            host_window_ex_style(),
+            HOST_CLASS_NAME,
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            owner,
+            None,
+            Some(hinstance.into()),
+            None,
+        )
+        .map_err(|e| format!("Failed to create live preview host window: {e}"))?;
+
+        if let Err(e) = SetLayeredWindowAttributes(
+            host_hwnd,
+            COLORREF(0),
+            HOST_LAYERED_ALPHA,
+            LWA_ALPHA,
+        ) {
+            let _ = DestroyWindow(host_hwnd);
+            return Err(format!(
+                "Failed to initialize layered live preview host window: {e}"
+            ));
+        }
+
+        Ok(host_hwnd)
+    }
+}
+
 fn ensure_host_window(state: &mut HostState, dest_hwnd_val: isize) -> Result<HWND, String> {
     if let Some(&existing_val) = state.host_windows.get(&dest_hwnd_val) {
         let existing = HWND(existing_val as *mut _);
@@ -113,27 +163,8 @@ fn ensure_host_window(state: &mut HostState, dest_hwnd_val: isize) -> Result<HWN
         state.host_windows.remove(&dest_hwnd_val);
     }
 
-    ensure_host_class_registered();
-
     let dest_hwnd = HWND(dest_hwnd_val as *mut _);
-    let host_hwnd = unsafe {
-        let hinstance = GetModuleHandleW(None).unwrap_or_default();
-        CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST,
-            HOST_CLASS_NAME,
-            w!(""),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            Some(dest_hwnd),
-            None,
-            Some(hinstance.into()),
-            None,
-        )
-        .map_err(|e| format!("Failed to create live preview host window: {e}"))?
-    };
+    let host_hwnd = create_host_window(Some(dest_hwnd))?;
 
     state.host_windows.insert(dest_hwnd_val, host_hwnd.0 as isize);
     Ok(host_hwnd)
@@ -621,5 +652,46 @@ mod tests {
         // Next preview session (2) must be accepted immediately.
         assert!(should_accept_set_session(&mut active, dismissed, Some(2)));
         assert_eq!(active, 2);
+    }
+
+    #[test]
+    fn host_window_ex_style_enables_cross_process_click_through_without_activation() {
+        let style = host_window_ex_style();
+        assert_ne!(style.0 & WS_EX_LAYERED.0, 0, "WS_EX_LAYERED is required for cross-process click-through to WebView2");
+        assert_ne!(style.0 & WS_EX_TRANSPARENT.0, 0, "WS_EX_TRANSPARENT is required for hit-test passthrough");
+        assert_ne!(style.0 & WS_EX_NOACTIVATE.0, 0, "WS_EX_NOACTIVATE is required so previews never steal focus");
+        assert_ne!(style.0 & WS_EX_TOOLWINDOW.0, 0, "WS_EX_TOOLWINDOW hides the host from Alt+Tab and taskbar");
+        assert_ne!(style.0 & WS_EX_TOPMOST.0, 0, "WS_EX_TOPMOST keeps live thumbnails above the topmost dock");
+    }
+
+    #[test]
+    fn host_layered_alpha_is_fully_opaque() {
+        assert_eq!(HOST_LAYERED_ALPHA, 255);
+    }
+
+    #[test]
+    fn created_host_window_has_layered_click_through_attributes() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetLayeredWindowAttributes, GetWindowLongW, GWL_EXSTYLE, LAYERED_WINDOW_ATTRIBUTES_FLAGS,
+        };
+
+        let hwnd = create_host_window(None).expect("create_host_window should succeed");
+        unsafe {
+            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            assert_ne!(ex_style & WS_EX_LAYERED.0, 0);
+            assert_ne!(ex_style & WS_EX_TRANSPARENT.0, 0);
+            assert_ne!(ex_style & WS_EX_NOACTIVATE.0, 0);
+            assert_ne!(ex_style & WS_EX_TOOLWINDOW.0, 0);
+            assert_ne!(ex_style & WS_EX_TOPMOST.0, 0);
+
+            let mut alpha = 0u8;
+            let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags))
+                .expect("GetLayeredWindowAttributes should succeed on initialized layered host window");
+            assert_eq!(alpha, 255);
+            assert_eq!(flags, LWA_ALPHA);
+
+            let _ = DestroyWindow(hwnd);
+        }
     }
 }
