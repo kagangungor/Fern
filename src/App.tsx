@@ -246,6 +246,7 @@ function App() {
   const [settingsLegacyMode, setSettingsLegacyMode] = useState(() => localStorage.getItem("fern-legacy-mode") === "true");
   const [ccView, setCcView] = useState<'main' | 'wifi' | 'bluetooth' | 'audio' | 'devices'>('main');
   const [connectionsHeight, setConnectionsHeight] = useState(220);
+  const [calendarHeight, setCalendarHeight] = useState(292);
   const showConnections = !settingsLegacyMode && ccView !== 'main';
   const [lanStatus, setLanStatus] = useState<{ present: boolean; connected: boolean; name: string } | null>(null);
   const showLan = !settingsLegacyMode && !!lanStatus?.connected && !(wifiStatus?.enabled && wifiStatus.connected);
@@ -2226,7 +2227,12 @@ function App() {
     if (fernMode === 'devices') return 320;
     if (fernMode === 'ai') return aiSizeMode === 'chat' ? 360 : aiSizeMode === 'tall' ? 228 : 196;
     if (fernMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
-    if (fernMode === 'calendar') return settingsCalendarEnabled ? (caldav.connected ? 350 : 284) : 262;
+    if (fernMode === 'calendar') {
+      if (!settingsCalendarEnabled) return 262;
+      if (!caldav.connected) return 284;
+      const minH = showClockColumn ? 262 : 228;
+      return Math.min(356, Math.max(minH, calendarHeight));
+    }
     if (fernMode === 'command-center') {
       if (!isHovered) return 36;
       if (showConnections) return Math.min(340, Math.max(132, connectionsHeight));
@@ -3298,7 +3304,7 @@ function App() {
                   >
                     {settingsCalendarEnabled && (
                       <div className="calendar-column">
-                        <NotchCalendar caldav={caldav} hour12={!timeFormat24h} />
+                        <NotchCalendar caldav={caldav} hour12={!timeFormat24h} onContentHeight={setCalendarHeight} />
                       </div>
                     )}
 

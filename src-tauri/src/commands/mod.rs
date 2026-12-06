@@ -25,4 +25,4 @@ pub use windows::*;
 pub(crate) use icons::is_browser_pwa_aumid;
 pub(crate) use notch::{bring_window_to_front, wait_for_splash_with};
 pub(crate) use shelf::extract_shelf_text_preview;
-pub(crate) use windows::{is_start_menu_window, thumbar_command_wparam};
+pub(crate) use windows::{dismiss_start_menu_if_open, is_start_menu_window, thumbar_command_wparam};

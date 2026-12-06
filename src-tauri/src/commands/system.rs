@@ -548,9 +548,12 @@ pub async fn get_tray_app_names() -> Vec<String> {
 
 #[tauri::command]
 pub async fn trigger_tray_app(name: String, context_menu: bool) -> bool {
-    tauri::async_runtime::spawn_blocking(move || crate::tray_icons::trigger_tray_app(&name, context_menu))
-        .await
-        .unwrap_or(false)
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::commands::dismiss_start_menu_if_open();
+        crate::tray_icons::trigger_tray_app(&name, context_menu)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[cfg(test)]

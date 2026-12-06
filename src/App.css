@@ -957,7 +957,35 @@ img {
     margin-top: 8px;
     display: flex;
     flex-direction: column;
+    gap: 4px;
+}
+
+.agenda-list {
+    display: flex;
+    flex-direction: column;
     gap: 3px;
+    max-height: 76px;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fern-text, white) 28%, transparent) transparent;
+}
+
+.agenda-list::-webkit-scrollbar {
+    width: 4px;
+}
+
+.agenda-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.agenda-list::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--fern-text, white) 28%, transparent);
+    border-radius: 999px;
+}
+
+.agenda-list::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--fern-text, white) 45%, transparent);
 }
 
 .agenda-title,

@@ -89,6 +89,72 @@ pub(crate) fn is_start_menu_window(window: HWND) -> bool {
     }
 }
 
+/// Dismisses the native Windows Start/Search flyout if it currently owns foreground focus.
+/// Zero-cost no-op when Start is not open. Sends a second Escape if the first only cleared
+/// a search query inside Start.
+pub(crate) fn dismiss_start_menu_if_open() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    if !is_start_menu_open() {
+        return false;
+    }
+    send_key_tap(VK_ESCAPE, 0);
+    for _ in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        if !is_start_menu_open() {
+            return true;
+        }
+    }
+    // A populated search box inside Start consumes the first Escape to clear text.
+    if is_start_menu_open() {
+        send_key_tap(VK_ESCAPE, 0);
+        for _ in 0..15 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            if !is_start_menu_open() {
+                break;
+            }
+        }
+    }
+    true
+}
+
+fn is_shell_tray_window(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameA, GA_ROOT};
+    if hwnd.0.is_null() {
+        return false;
+    }
+    unsafe {
+        let root = GetAncestor(hwnd, GA_ROOT);
+        let target = if !root.is_invalid() && !root.0.is_null() { root } else { hwnd };
+        let mut buf = [0u8; 64];
+        let len = GetClassNameA(target, &mut buf).max(0) as usize;
+        matches!(
+            std::str::from_utf8(&buf[..len]).unwrap_or(""),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
+    }
+}
+
+pub(crate) fn should_minimize_on_focus_click(
+    target_hwnd: isize,
+    fg_hwnd: isize,
+    fg_root_owner: isize,
+    is_dock_fg: bool,
+    dismissed_start: bool,
+    fg_is_shell_surface: bool,
+    last_focused: Option<isize>,
+) -> bool {
+    let effective_fg = if is_dock_fg || (dismissed_start && (fg_hwnd == 0 || fg_is_shell_surface)) {
+        last_focused.unwrap_or(fg_hwnd)
+    } else {
+        fg_hwnd
+    };
+    if effective_fg == 0 {
+        return false;
+    }
+    effective_fg == target_hwnd
+        || (effective_fg == fg_hwnd && fg_root_owner == target_hwnd)
+}
+
 #[cfg(test)]
 mod close_window_tests {
     use super::process_outranks_us;
@@ -115,6 +181,29 @@ mod start_menu_tests {
         assert!(is_start_menu_exe(r"C:\Windows\SystemApps\Microsoft.Windows.Search_cw5n1h2txyewy\SearchApp.exe"));
         assert!(!is_start_menu_exe(r"C:\Windows\explorer.exe"));
         assert!(!is_start_menu_exe(r"C:\Windows\System32\Taskmgr.exe"));
+    }
+
+    #[test]
+    fn focus_click_minimizes_active_window_including_after_start_dismissal() {
+        use super::should_minimize_on_focus_click;
+
+        // Normal click on currently foreground window -> minimize.
+        assert!(should_minimize_on_focus_click(100, 100, 100, false, false, false, Some(100)));
+        // Owned popup/dialog in front -> minimize owner.
+        assert!(should_minimize_on_focus_click(100, 101, 100, false, false, false, Some(101)));
+        // Normal click on background window -> focus (do not minimize).
+        assert!(!should_minimize_on_focus_click(200, 100, 100, false, false, false, Some(100)));
+        // Dock has foreground -> fall back to last_focused.
+        assert!(should_minimize_on_focus_click(100, 50, 50, true, false, false, Some(100)));
+        assert!(!should_minimize_on_focus_click(200, 50, 50, true, false, false, Some(100)));
+        // Start dismissed and Windows already restored foreground to target -> minimize.
+        assert!(should_minimize_on_focus_click(100, 100, 100, false, true, false, Some(100)));
+        // Start dismissed, foreground briefly null or shell/start -> use clean last_focused.
+        assert!(should_minimize_on_focus_click(100, 0, 0, false, true, false, Some(100)));
+        assert!(should_minimize_on_focus_click(100, 999, 999, false, true, true, Some(100)));
+        assert!(!should_minimize_on_focus_click(200, 999, 999, false, true, true, Some(100)));
+        // Start dismissed, user was on another window before Start -> focus target, do not minimize.
+        assert!(!should_minimize_on_focus_click(200, 100, 100, false, true, false, Some(100)));
     }
 }
 
@@ -242,13 +331,25 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
 }
 
 unsafe fn force_set_foreground(hwnd: HWND) {
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+        SetForegroundWindow, SwitchToThisWindow,
+    };
 
     let _ = SetForegroundWindow(hwnd);
-
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, SwitchToThisWindow};
     if GetForegroundWindow() != hwnd || IsIconic(hwnd).as_bool() {
         SwitchToThisWindow(hwnd, true);
+    }
+    if GetForegroundWindow() != hwnd {
+        let mine = GetCurrentThreadId();
+        let front = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let attached = front != 0 && front != mine && AttachThreadInput(mine, front, true).as_bool();
+        let _ = SetForegroundWindow(hwnd);
+        let _ = BringWindowToTop(hwnd);
+        if attached {
+            let _ = AttachThreadInput(mine, front, false);
+        }
     }
 }
 
@@ -439,8 +540,12 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
         let hwnd = HWND(hwnd as *mut _);
         let my_pid = std::process::id();
 
+        let dismissed_start = dismiss_start_menu_if_open();
         let foreground_before = GetForegroundWindow();
-        if !foreground_before.is_invalid() && foreground_before != hwnd {
+        if !foreground_before.is_invalid()
+            && foreground_before != hwnd
+            && !is_start_menu_window(foreground_before)
+        {
             let mut before_pid = 0u32;
             GetWindowThreadProcessId(foreground_before, Some(&mut before_pid));
             if before_pid != my_pid {
@@ -464,14 +569,25 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
         } else {
             // Only minimize when this exact window (or an owned popup/dialog via GA_ROOTOWNER)
             // is in front, never when another window from the same process is active.
-            let mut fg = GetForegroundWindow();
-            if dock_hwnds.contains(&(fg.0 as isize)) {
-                if let Some(last) = last_focused_window() {
-                    fg = last;
-                }
-            }
-            let should_minimize = !fg.is_invalid()
-                && (fg == hwnd || GetAncestor(fg, GA_ROOTOWNER) == hwnd);
+            let fg = GetForegroundWindow();
+            let fg_raw = if fg.is_invalid() { 0 } else { fg.0 as isize };
+            let fg_root_owner = if fg_raw != 0 {
+                GetAncestor(fg, GA_ROOTOWNER).0 as isize
+            } else {
+                0
+            };
+            let is_dock_fg = dock_hwnds.contains(&fg_raw);
+            let fg_is_shell_surface = fg_raw != 0 && (is_start_menu_window(fg) || is_shell_tray_window(fg));
+            let last_focused = last_focused_window().map(|h| h.0 as isize);
+            let should_minimize = should_minimize_on_focus_click(
+                hwnd.0 as isize,
+                fg_raw,
+                fg_root_owner,
+                is_dock_fg,
+                dismissed_start,
+                fg_is_shell_surface,
+                last_focused,
+            );
 
             if should_minimize {
                 // Only grab a ~2ms raw pixel copy if THUMBNAIL_CACHE doesn't already have a recent
@@ -539,6 +655,7 @@ pub async fn bring_hwnd_to_front(hwnd: isize) {
             BringWindowToTop, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowPos,
             ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, WS_EX_TOPMOST,
         };
+        dismiss_start_menu_if_open();
         let hwnd = windows::Win32::Foundation::HWND(hwnd as *mut _);
         if !IsWindowVisible(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -579,9 +696,10 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
     }
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetForegroundWindow, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+            GetForegroundWindow, IsIconic, IsWindowVisible, ShowWindow,
             SW_RESTORE, SW_SHOW,
         };
+        dismiss_start_menu_if_open();
         let Some(&most_recent) = hwnds.first() else {
             return;
         };
@@ -606,7 +724,8 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
-        let fg_ok = SetForegroundWindow(hwnd).as_bool();
+        force_set_foreground(hwnd);
+        let fg_ok = GetForegroundWindow() == hwnd;
         crate::diagnostics::log(&format!("focus_app_windows: SetForegroundWindow({:?}) -> {fg_ok}", hwnd.0));
     })
     .await

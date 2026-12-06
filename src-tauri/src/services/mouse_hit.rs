@@ -310,6 +310,29 @@ pub fn request_cursor_recheck() {
     }
 }
 
+/// Marks the overlay hit-test cache as click-through immediately (used when hiding or going idle).
+pub fn mark_overlay_click_through() {
+    MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
+}
+
+fn should_ignore_overlay_cursor(
+    window_visible: bool,
+    in_splash: bool,
+    active_mode: u8,
+    over_volume: bool,
+    over_brightness: bool,
+    in_mixer: bool,
+) -> bool {
+    if !window_visible || in_splash {
+        return true;
+    }
+    match active_mode {
+        crate::state::OVERLAY_MODE_VOLUME => !(over_volume || in_mixer),
+        crate::state::OVERLAY_MODE_BRIGHTNESS => !over_brightness,
+        _ => true,
+    }
+}
+
 fn top_edge_armed(app_handle: &AppHandle, label: &str, in_band: bool, now: i64) -> bool {
     let enter = crate::state::notch_edge_enter_ms();
     let armed = crate::state::notch_edge_armed();
@@ -1038,43 +1061,50 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
             if let Some(ov_win) = app_handle.get_webview_window("overlay") {
                 if crate::direct_flip::is_hidden("overlay") {
                     // Natively hidden for DWM Direct-Flip; avoid touching Z-order or ex-style.
-                } else if fg_fs {
-                    let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
-                    if prev != 1 {
-                        if let Ok(hwnd) = ov_win.hwnd() { re_assert_topmost(hwnd); }
-                        crate::utils::set_window_click_through(&ov_win, true);
-                        MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
-                    }
                 } else {
-                    let over_left = in_mixer || if let Ok(Some(m)) = ov_win.primary_monitor() {
-                        let ms = m.size();
-                        let mp = m.position();
-                        let (css_sx, css_sy) = crate::state::get_window_css_scale("overlay", m.scale_factor());
-                        let nw = (42.0 * css_sx * overlay_fern_scale) as i32;
-                        let nh = (196.0 * css_sy * overlay_fern_scale) as i32;
-                        let nx = mp.x;
-                        let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                        cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
-                    } else { false };
+                    let ov_visible = ov_win.is_visible().unwrap_or(false);
+                    if !ov_visible || fg_fs {
+                        if MH_LAST_OV_IGNORE.swap(1, Ordering::Relaxed) != 1 {
+                            crate::utils::set_window_click_through(&ov_win, true);
+                        }
+                    } else {
+                        let over_edge = |right: bool| {
+                            if let Ok(Some(m)) = ov_win.primary_monitor() {
+                                let ms = m.size();
+                                let mp = m.position();
+                                let (css_sx, css_sy) = crate::state::get_window_css_scale("overlay", m.scale_factor());
+                                let nw = (42.0 * css_sx * overlay_fern_scale) as i32;
+                                let nh = (196.0 * css_sy * overlay_fern_scale) as i32;
+                                let nx = if right { mp.x + ms.width as i32 - nw } else { mp.x };
+                                let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
+                                cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
+                            } else {
+                                false
+                            }
+                        };
 
-                    let over_right = if let Ok(Some(m)) = ov_win.primary_monitor() {
-                        let ms = m.size();
-                        let mp = m.position();
-                        let (css_sx, css_sy) = crate::state::get_window_css_scale("overlay", m.scale_factor());
-                        let nw = (42.0 * css_sx * overlay_fern_scale) as i32;
-                        let nh = (196.0 * css_sy * overlay_fern_scale) as i32;
-                        let nx = mp.x + ms.width as i32 - nw;
-                        let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                        cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
-                    } else { false };
+                        let active_mode = crate::state::OVERLAY_ACTIVE_MODE.load(Ordering::Relaxed);
+                        let in_splash = crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed);
+                        let over_volume = active_mode == crate::state::OVERLAY_MODE_VOLUME && over_edge(volume_right);
+                        let over_brightness = active_mode == crate::state::OVERLAY_MODE_BRIGHTNESS && over_edge(brightness_right);
 
-                    let should_ignore = !(over_left || over_right);
-                    let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
-                    let new_val = if should_ignore { 1 } else { 0 };
-                    if prev != new_val {
-                        if let Ok(hwnd) = ov_win.hwnd() { re_assert_topmost(hwnd); }
-                        crate::utils::set_window_click_through(&ov_win, should_ignore);
-                        MH_LAST_OV_IGNORE.store(new_val, Ordering::Relaxed);
+                        let should_ignore = should_ignore_overlay_cursor(
+                            ov_visible,
+                            in_splash,
+                            active_mode,
+                            over_volume,
+                            over_brightness,
+                            in_mixer,
+                        );
+                        let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
+                        let new_val = if should_ignore { 1 } else { 0 };
+                        if prev != new_val {
+                            if !should_ignore {
+                                if let Ok(hwnd) = ov_win.hwnd() { re_assert_topmost(hwnd); }
+                            }
+                            crate::utils::set_window_click_through(&ov_win, should_ignore);
+                            MH_LAST_OV_IGNORE.store(new_val, Ordering::Relaxed);
+                        }
                     }
                 }
             }
@@ -1648,5 +1678,34 @@ mod tests {
         assert!(hover_waits_on_expiry(false, true));
         assert!(!hover_waits_on_expiry(true, true));
         assert!(!hover_waits_on_expiry(false, false));
+    }
+
+    #[test]
+    fn overlay_cursor_is_click_through_when_hidden_or_idle() {
+        use crate::state::{
+            OVERLAY_MODE_BRIGHTNESS, OVERLAY_MODE_IDLE, OVERLAY_MODE_SPLASH, OVERLAY_MODE_VOLUME,
+        };
+
+        assert!(should_ignore_overlay_cursor(false, false, OVERLAY_MODE_VOLUME, true, true, true));
+        assert!(should_ignore_overlay_cursor(false, false, OVERLAY_MODE_BRIGHTNESS, true, true, false));
+
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_IDLE, true, false, false));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_IDLE, false, true, false));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_IDLE, true, true, true));
+
+        assert!(should_ignore_overlay_cursor(true, true, OVERLAY_MODE_SPLASH, true, true, false));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_SPLASH, true, true, false));
+        assert!(should_ignore_overlay_cursor(true, true, OVERLAY_MODE_VOLUME, true, false, true));
+        assert!(should_ignore_overlay_cursor(true, true, OVERLAY_MODE_BRIGHTNESS, false, true, false));
+
+        assert!(!should_ignore_overlay_cursor(true, false, OVERLAY_MODE_VOLUME, true, false, false));
+        assert!(!should_ignore_overlay_cursor(true, false, OVERLAY_MODE_VOLUME, false, false, true));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_VOLUME, false, true, false));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_VOLUME, false, false, false));
+
+        assert!(!should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, false, true, false));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, true, false, false));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, false, false, true));
+        assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, false, false, false));
     }
 }

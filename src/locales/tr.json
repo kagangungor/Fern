@@ -947,5 +947,21 @@
   "launcherSettings.everythingStatus.connected": "Everything çalışıyor ve anlık dosya araması için hazır",
   "launcherSettings.everythingStatus.missing": "Everything algılanamadı — dosya araması için Everything'i başlatın",
   "launcherSettings.everythingStatus.badgeOn": "Bağlı",
-  "launcherSettings.everythingStatus.badgeOff": "Çalışmıyor"
+  "launcherSettings.everythingStatus.badgeOff": "Çalışmıyor",
+  "tasks.title": "Görevler",
+  "tasks.placeholder": "Görev ekle",
+  "tasks.due": "Bitiş tarihi",
+  "tasks.empty": "Henüz görev yok",
+  "tasks.clearDone": "Bitenleri temizle",
+  "tasks.delete": "Görevi sil",
+  "tasks.markDone": "Tamamlandı olarak işaretle",
+  "tasks.markOpen": "Tamamlanmadı olarak işaretle",
+  "events.new": "Yeni etkinlik",
+  "events.edit": "Etkinliği düzenle",
+  "events.titlePlaceholder": "Başlık",
+  "events.location": "Konum (isteğe bağlı)",
+  "events.needDate": "Bir tarih seçin.",
+  "events.save": "Kaydet",
+  "events.cancel": "İptal",
+  "events.delete": "Sil"
 }

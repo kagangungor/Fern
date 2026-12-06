@@ -56,6 +56,9 @@ unsafe extern "system" fn focus_event_proc(
     use windows::Win32::UI::WindowsAndMessaging::{IsWindow, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
 
     if !IsWindow(Some(hwnd)).as_bool() { return; }
+    if crate::commands::is_start_menu_window(hwnd) {
+        return;
+    }
     let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
     if (ex_style & WS_EX_TOOLWINDOW.0) != 0 { return; }
 

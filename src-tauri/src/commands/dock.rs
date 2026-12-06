@@ -446,7 +446,7 @@ pub fn get_drives() -> Vec<DockDrive> {
 }
 
 #[tauri::command]
-pub fn open_dock_extra(target: String) -> Result<(), String> {
+pub async fn open_dock_extra(target: String) -> Result<(), String> {
     let path = if target == "recycle" {
         "shell:RecycleBinFolder".to_string()
     } else if target.len() == 1 && target.as_bytes()[0].is_ascii_uppercase() {
@@ -454,6 +454,9 @@ pub fn open_dock_extra(target: String) -> Result<(), String> {
     } else {
         return Err(format!("unknown dock extra: {target}"));
     };
+    if crate::commands::is_start_menu_open() {
+        let _ = tauri::async_runtime::spawn_blocking(crate::commands::dismiss_start_menu_if_open).await;
+    }
     std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -466,17 +469,24 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
 
     if app_name == "search" {
         let launcher = crate::utils::get_setting_str(&app, "fern-search-launcher");
-        tauri::async_runtime::spawn_blocking(move || crate::launchers::trigger_search_launcher(app, launcher));
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::commands::dismiss_start_menu_if_open();
+            crate::launchers::trigger_search_launcher(app, launcher);
+        });
         return;
     }
 
     if app_name == "taskview" {
-        tauri::async_runtime::spawn_blocking(|| send_win_chord(windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB));
+        tauri::async_runtime::spawn_blocking(|| {
+            crate::commands::dismiss_start_menu_if_open();
+            send_win_chord(windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB);
+        });
         return;
     }
 
     if app_name == "taskmgr" {
         tauri::async_runtime::spawn_blocking(|| {
+            crate::commands::dismiss_start_menu_if_open();
             let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
             let exe = format!("{root}\\System32\\Taskmgr.exe");
             let wide_exe: Vec<u16> = exe.encode_utf16().chain(std::iter::once(0)).collect();
@@ -499,11 +509,17 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
     }
 
     if app_name == "fern-settings" {
+        if crate::commands::is_start_menu_open() {
+            let _ = tauri::async_runtime::spawn_blocking(crate::commands::dismiss_start_menu_if_open).await;
+        }
         crate::on_demand_windows::open(&app, crate::on_demand_windows::SETTINGS);
         return;
     }
 
-    tauri::async_runtime::spawn_blocking(move || launch_path(&app_name, args.as_deref()));
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::commands::dismiss_start_menu_if_open();
+        launch_path(&app_name, args.as_deref());
+    });
 }
 
 /// Starts another instance of an app. Running PWAs go through their Start Menu

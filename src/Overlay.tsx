@@ -950,15 +950,18 @@ function OverlayApp() {
         }
 
         if (mode === 'idle') {
+          invoke('set_overlay_mode', { mode: 'idle' }).catch(() => {});
           // Wait for exit animation to finish before hiding
           hideWindowTimeoutRef.current = setTimeout(async () => {
             if (!cancelled) {
-              await appWindow.hide();
+              await invoke('hide_overlay').catch(async () => {
+                if (!cancelled) await appWindow.hide();
+              });
             }
           }, 400);
         } else {
           // Position and show via DWM-cloaked reveal so WebView2 never flashes white edges (#172).
-          await invoke('show_overlay_safely').catch(async () => {
+          await invoke('show_overlay_safely', { mode }).catch(async () => {
             if (cancelled) return;
             await invoke('sync_overlay_position');
             if (!cancelled) await appWindow.show();

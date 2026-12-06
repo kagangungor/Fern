@@ -25,6 +25,7 @@ static FLYOUT_OPEN: AtomicBool = AtomicBool::new(false);
 static OPEN_COUNT: AtomicU64 = AtomicU64::new(0);
 static PREVIOUS_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 static OPENING: AtomicBool = AtomicBool::new(false);
+static TEMP_TRAY_REVEAL: Mutex<Option<(isize, i32)>> = Mutex::new(None);
 
 fn automation() -> windows::core::Result<IUIAutomation> {
     unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
@@ -55,6 +56,21 @@ fn flyout_owns_focus() -> bool {
         class_name(root).as_str(),
         "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TopLevelWindowForOverflowXamlIsland" | "NotifyIconOverflowWindow"
     )
+}
+
+fn foreground_is_overflow_flyout(flyout: HWND) -> bool {
+    let fg = unsafe { GetForegroundWindow() };
+    if fg.0.is_null() {
+        return false;
+    }
+    let root = unsafe { GetAncestor(fg, GA_ROOT) };
+    let root = if root.0.is_null() { fg } else { root };
+    fg == flyout
+        || root == flyout
+        || matches!(
+            class_name(root).as_str(),
+            "TopLevelWindowForOverflowXamlIsland" | "NotifyIconOverflowWindow"
+        )
 }
 
 fn find_overflow_window() -> Option<HWND> {
@@ -403,7 +419,9 @@ fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
         let below = ay + 10;
         let y = if below + h <= work.bottom - 8 { below } else { (ay - h - 10).max(work.top + 8) };
         let _ = SetWindowPos(flyout, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
-        let _ = SetForegroundWindow(flyout);
+        if !SetForegroundWindow(flyout).as_bool() {
+            let _ = restore_foreground(flyout);
+        }
         // Suppress any keyboard focus cue on the first item
         let _ = SendMessageA(flyout, WM_CHANGEUISTATE, windows::Win32::Foundation::WPARAM(0x00010001), windows::Win32::Foundation::LPARAM(0));
     }
@@ -424,18 +442,150 @@ impl Drop for OpeningFlag {
     }
 }
 
+fn is_current_open_session(my_open_count: u64, current_open_count: u64) -> bool {
+    my_open_count == current_open_count
+}
+
+fn record_temp_tray_reveal(
+    slot: &mut Option<(isize, i32)>,
+    tray_hwnd: isize,
+    tray_is_visible: bool,
+    original_ex: i32,
+) -> bool {
+    if slot.is_some() {
+        return false;
+    }
+    if !tray_is_visible {
+        *slot = Some((tray_hwnd, original_ex));
+        return true;
+    }
+    false
+}
+
+fn take_temp_tray_reveal_for_session(
+    slot: &mut Option<(isize, i32)>,
+    my_open_count: u64,
+    current_open_count: u64,
+) -> Option<(isize, i32)> {
+    if is_current_open_session(my_open_count, current_open_count) {
+        slot.take()
+    } else {
+        None
+    }
+}
+
+struct TempTrayRevealCleanup(u64);
+
+impl Drop for TempTrayRevealCleanup {
+    fn drop(&mut self) {
+        let mut reveal = TEMP_TRAY_REVEAL.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((raw_hwnd, original_ex)) =
+            take_temp_tray_reveal_for_session(&mut reveal, self.0, OPEN_COUNT.load(Ordering::SeqCst))
+        {
+            let tray = HWND(raw_hwnd as *mut _);
+            unsafe {
+                let _ = ShowWindow(tray, SW_HIDE);
+                SetWindowLongA(tray, GWL_EXSTYLE, original_ex);
+            }
+        }
+    }
+}
+
+fn wait_flyout_hidden(flyout: HWND, max_steps: usize) -> bool {
+    for _ in 0..max_steps {
+        if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    !unsafe { IsWindowVisible(flyout) }.as_bool()
+}
+
+/// Reliably dismisses a visible system tray overflow flyout regardless of whether it currently
+/// owns foreground focus, without ever sending blind VK_ESCAPE to an unrelated app window.
+fn close_overflow_flyout(flyout: HWND) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+
+    // 1. Fast path: flyout or taskbar already owns focus (never send Escape to a NULL foreground).
+    if !unsafe { GetForegroundWindow() }.0.is_null() && flyout_owns_focus() {
+        send_keys(&[(VK_ESCAPE, false), (VK_ESCAPE, true)]);
+        if wait_flyout_hidden(flyout, 12) {
+            return;
+        }
+    }
+
+    if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+        return;
+    }
+
+    // 2. Focus is elsewhere (e.g. Start menu or a desktop app): bring focus to flyout first,
+    //    then send Escape only once the overflow flyout actually owns focus.
+    if restore_foreground(flyout) {
+        for _ in 0..5 {
+            if foreground_is_overflow_flyout(flyout) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if foreground_is_overflow_flyout(flyout) {
+            send_keys(&[(VK_ESCAPE, false), (VK_ESCAPE, true)]);
+            if wait_flyout_hidden(flyout, 15) {
+                return;
+            }
+        }
+    }
+
+    if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+        return;
+    }
+
+    // 3. Fallback: toggle the native hidden-icons chevron via UI Automation.
+    let wait_start = std::time::Instant::now();
+    let guard = loop {
+        if let Ok(g) = AUTOMATION_LOCK.try_lock() {
+            break Some(g);
+        }
+        if wait_start.elapsed().as_millis() > 400 {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    };
+    if let Some(_guard) = guard {
+        if let (Ok(tray), Ok(auto)) = (find_window(c"Shell_TrayWnd"), automation()) {
+            if let Some(button) = find_show_hidden_icons_button(&auto, tray) {
+                if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+                    return;
+                }
+                if invoke_element(&button) && wait_flyout_hidden(flyout, 15) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // 4. Hard guarantee: never leave the overflow window stuck visible on screen.
+    if unsafe { IsWindowVisible(flyout) }.as_bool() {
+        unsafe {
+            let _ = ShowWindow(flyout, SW_HIDE);
+        }
+        crate::diagnostics::log("tray: forced SW_HIDE on unfocused overflow flyout");
+    }
+}
+
 pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
     let _com = crate::utils::ComGuard::mta();
 
     crate::diagnostics::log(&format!("tray: open requested, anchor={anchor:?}, flyout_open={}", FLYOUT_OPEN.load(Ordering::SeqCst)));
     if let Some(flyout) = find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
-        use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
-        send_keys(&[(VK_ESCAPE, false), (VK_ESCAPE, true)]);
+        let close_open_count = OPEN_COUNT.load(Ordering::SeqCst);
+        close_overflow_flyout(flyout);
         dismiss_taskbar_tooltips();
-        leave_taskbar_focus(flyout, OPEN_COUNT.load(Ordering::SeqCst));
-        FLYOUT_OPEN.store(false, Ordering::SeqCst);
-        if let Some(ref a) = app {
-            let _ = a.emit("tray-flyout-state", false);
+        leave_taskbar_focus(flyout, close_open_count);
+        if is_current_open_session(close_open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
+            FLYOUT_OPEN.store(false, Ordering::SeqCst);
+            if let Some(ref a) = app {
+                let _ = a.emit("tray-flyout-state", false);
+            }
         }
         return;
     }
@@ -443,10 +593,15 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
         crate::diagnostics::log("tray: another open is still running");
         return;
     }
-    let _opening = OpeningFlag;
-    OPEN_COUNT.fetch_add(1, Ordering::SeqCst);
+    let mut opening = Some(OpeningFlag);
+    let my_open_count = OPEN_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
+    let _reveal_cleanup = TempTrayRevealCleanup(my_open_count);
+    let _ = crate::commands::dismiss_start_menu_if_open();
     let previous = unsafe { GetForegroundWindow() };
-    let usable = !previous.0.is_null() && !taskbar_has_focus() && find_overflow_window() != Some(previous);
+    let usable = !previous.0.is_null()
+        && !taskbar_has_focus()
+        && find_overflow_window() != Some(previous)
+        && !crate::commands::is_start_menu_window(previous);
     PREVIOUS_FOREGROUND.store(if usable { previous.0 as isize } else { 0 }, Ordering::SeqCst);
 
     let waiting = std::time::Instant::now();
@@ -469,14 +624,22 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
         return;
     };
 
-    let hidden = !unsafe { IsWindowVisible(tray) }.as_bool();
-    let original_ex = unsafe { GetWindowLongA(tray, GWL_EXSTYLE) };
-    if hidden {
-        unsafe {
-            SetWindowLongA(tray, GWL_EXSTYLE, original_ex | WS_EX_LAYERED.0 as i32);
-            let _ = SetLayeredWindowAttributes(tray, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
-            let _ = ShowWindow(tray, SW_SHOWNA);
+    let revealed_now = {
+        let mut reveal = TEMP_TRAY_REVEAL.lock().unwrap_or_else(|e| e.into_inner());
+        let tray_is_visible = unsafe { IsWindowVisible(tray) }.as_bool();
+        let original_ex = unsafe { GetWindowLongA(tray, GWL_EXSTYLE) };
+        if record_temp_tray_reveal(&mut reveal, tray.0 as isize, tray_is_visible, original_ex) {
+            unsafe {
+                SetWindowLongA(tray, GWL_EXSTYLE, original_ex | WS_EX_LAYERED.0 as i32);
+                let _ = SetLayeredWindowAttributes(tray, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
+                let _ = ShowWindow(tray, SW_SHOWNA);
+            }
+            true
+        } else {
+            false
         }
+    };
+    if revealed_now {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 
@@ -535,9 +698,13 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
             let _ = a.emit("tray-flyout-state", true);
         }
         crate::diagnostics::log("tray: flyout opened and placed");
+        opening.take();
         std::thread::sleep(std::time::Duration::from_millis(150));
         let mut last_fg = String::new();
         for _ in 0..2400 {
+            if !is_current_open_session(my_open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
+                break;
+            }
             let fg = foreground_description();
             if fg != last_fg {
                 crate::diagnostics::log(&format!("tray: flyout open, foreground is now {fg}"));
@@ -556,20 +723,15 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        FLYOUT_OPEN.store(false, Ordering::SeqCst);
-        if let Some(ref a) = app {
-            let _ = a.emit("tray-flyout-state", false);
-        }
-        dismiss_taskbar_tooltips();
-        if let Some(flyout) = find_overflow_window() {
-            leave_taskbar_focus(flyout, OPEN_COUNT.load(Ordering::SeqCst));
-        }
-    }
-
-    if hidden {
-        unsafe {
-            let _ = ShowWindow(tray, SW_HIDE);
-            SetWindowLongA(tray, GWL_EXSTYLE, original_ex);
+        if is_current_open_session(my_open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
+            FLYOUT_OPEN.store(false, Ordering::SeqCst);
+            if let Some(ref a) = app {
+                let _ = a.emit("tray-flyout-state", false);
+            }
+            dismiss_taskbar_tooltips();
+            if let Some(flyout) = find_overflow_window() {
+                leave_taskbar_focus(flyout, my_open_count);
+            }
         }
     }
 }
@@ -812,5 +974,41 @@ mod tests {
         assert!(!is_bridge_tray_icon("StartButton"));
         assert!(!is_bridge_tray_icon("SystemTrayIcon"));
         assert!(!is_bridge_tray_icon(""));
+    }
+
+    #[test]
+    fn tray_session_ownership_prevents_stale_cleanup() {
+        assert!(is_current_open_session(3, 3));
+        assert!(!is_current_open_session(3, 4));
+        assert!(!is_current_open_session(0, 1));
+    }
+
+    #[test]
+    fn temp_tray_reveal_handoff_preserves_original_ex_and_restores_once() {
+        let mut slot = None;
+
+        // Visible native taskbar does not record a temporary reveal.
+        assert!(!record_temp_tray_reveal(&mut slot, 0x1000, true, 0x0008));
+        assert_eq!(slot, None);
+
+        // Session 1 reveals a hidden taskbar and records its original exstyle.
+        assert!(record_temp_tray_reveal(&mut slot, 0x1000, false, 0x0008));
+        assert_eq!(slot, Some((0x1000, 0x0008)));
+
+        // Session 2 inherits the active temporary reveal without overwriting original_ex.
+        assert!(!record_temp_tray_reveal(&mut slot, 0x1000, true, 0x0008_0008));
+        assert_eq!(slot, Some((0x1000, 0x0008)));
+
+        // Stale Session 1 skips cleanup when Session 2 is current.
+        assert_eq!(take_temp_tray_reveal_for_session(&mut slot, 1, 2), None);
+        assert_eq!(slot, Some((0x1000, 0x0008)));
+
+        // Current Session 2 takes and clears the reveal so it restores SW_HIDE + original_ex once.
+        assert_eq!(
+            take_temp_tray_reveal_for_session(&mut slot, 2, 2),
+            Some((0x1000, 0x0008))
+        );
+        assert_eq!(slot, None);
+        assert_eq!(take_temp_tray_reveal_for_session(&mut slot, 2, 2), None);
     }
 }

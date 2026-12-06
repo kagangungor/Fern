@@ -947,5 +947,21 @@
   "launcherSettings.everythingStatus.connected": "Everything is running and ready for instant file search",
   "launcherSettings.everythingStatus.missing": "Everything was not detected — start Everything to enable file search",
   "launcherSettings.everythingStatus.badgeOn": "Connected",
-  "launcherSettings.everythingStatus.badgeOff": "Not running"
+  "launcherSettings.everythingStatus.badgeOff": "Not running",
+  "tasks.title": "Tasks",
+  "tasks.placeholder": "Add a task",
+  "tasks.due": "Due date",
+  "tasks.empty": "No tasks yet",
+  "tasks.clearDone": "Clear done",
+  "tasks.delete": "Delete task",
+  "tasks.markDone": "Mark done",
+  "tasks.markOpen": "Mark not done",
+  "events.new": "New event",
+  "events.edit": "Edit event",
+  "events.titlePlaceholder": "Title",
+  "events.location": "Location (optional)",
+  "events.needDate": "Pick a date.",
+  "events.save": "Save",
+  "events.cancel": "Cancel",
+  "events.delete": "Delete"
 }

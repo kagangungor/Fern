@@ -206,6 +206,16 @@ pub(crate) fn bring_window_to_front(app: &AppHandle, label: &str) {
 
 #[tauri::command]
 pub fn open_settings_window(app: AppHandle, page: Option<String>) {
+    if crate::commands::is_start_menu_open() {
+        tauri::async_runtime::spawn(async move {
+            let _ = tauri::async_runtime::spawn_blocking(crate::commands::dismiss_start_menu_if_open).await;
+            match page {
+                Some(page) => crate::on_demand_windows::open_settings_page(&app, page),
+                None => crate::on_demand_windows::open(&app, crate::on_demand_windows::SETTINGS),
+            }
+        });
+        return;
+    }
     match page {
         Some(page) => crate::on_demand_windows::open_settings_page(&app, page),
         None => crate::on_demand_windows::open(&app, crate::on_demand_windows::SETTINGS),
@@ -225,6 +235,13 @@ pub fn take_settings_page() -> Option<String> {
 
 #[tauri::command]
 pub fn open_calendar_window(app: AppHandle) {
+    if crate::commands::is_start_menu_open() {
+        tauri::async_runtime::spawn(async move {
+            let _ = tauri::async_runtime::spawn_blocking(crate::commands::dismiss_start_menu_if_open).await;
+            crate::on_demand_windows::open(&app, crate::on_demand_windows::CALENDAR);
+        });
+        return;
+    }
     crate::on_demand_windows::open(&app, crate::on_demand_windows::CALENDAR);
 }
 
@@ -285,17 +302,84 @@ fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {
     Some((centre_x, bottom))
 }
 
+static OVERLAY_WIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PostFlushAction {
+    NoOp,
+    HideAndUncloak,
+    Uncloak,
+}
+
+fn post_flush_overlay_action(current_gen: u64, show_gen: u64, active_mode: u8) -> PostFlushAction {
+    if current_gen != show_gen {
+        PostFlushAction::NoOp
+    } else if active_mode == crate::state::OVERLAY_MODE_IDLE {
+        PostFlushAction::HideAndUncloak
+    } else {
+        PostFlushAction::Uncloak
+    }
+}
+
+fn ensure_overlay_hidden_native(win: &tauri::WebviewWindow) {
+    crate::utils::set_window_click_through(win, true);
+    crate::services::mark_overlay_click_through();
+    {
+        let _guard = OVERLAY_WIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = win.hide();
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+                use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, ShowWindow, SW_HIDE};
+                if IsWindowVisible(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+                let cloak_off: u32 = 0;
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAK,
+                    &cloak_off as *const u32 as *const _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+    crate::direct_flip::clear_hidden("overlay");
+    crate::memory_saver::set_window_low_memory(win, true);
+}
+
+#[tauri::command]
+pub fn set_overlay_mode(app: AppHandle, mode: String) {
+    let parsed = crate::state::parse_overlay_mode(&mode);
+    crate::state::OVERLAY_ACTIVE_MODE.store(parsed, Ordering::SeqCst);
+    if parsed == crate::state::OVERLAY_MODE_IDLE {
+        if let Some(win) = app.get_webview_window("overlay") {
+            crate::utils::set_window_click_through(&win, true);
+        }
+        crate::services::mark_overlay_click_through();
+    }
+    crate::services::request_cursor_recheck();
+}
+
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
+    crate::state::OVERLAY_SHOW_GEN.fetch_add(1, Ordering::SeqCst);
+    crate::state::OVERLAY_ACTIVE_MODE.store(crate::state::OVERLAY_MODE_IDLE, Ordering::SeqCst);
     if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.hide();
-        crate::memory_saver::set_window_low_memory(&win, true);
+        ensure_overlay_hidden_native(&win);
     }
+    crate::services::request_cursor_recheck();
 }
 
 #[tauri::command]
 pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
     let already_fullscreen = crate::state::OVERLAY_IN_SPLASH.swap(fullscreen, Ordering::Relaxed);
+    if fullscreen {
+        crate::state::OVERLAY_ACTIVE_MODE.store(crate::state::OVERLAY_MODE_SPLASH, Ordering::SeqCst);
+    } else {
+        crate::state::OVERLAY_SHOW_GEN.fetch_add(1, Ordering::SeqCst);
+        crate::state::OVERLAY_ACTIVE_MODE.store(crate::state::OVERLAY_MODE_IDLE, Ordering::SeqCst);
+    }
     if let Some(win) = app.get_webview_window("overlay") {
         if fullscreen {
             crate::memory_saver::set_window_low_memory(&win, false);
@@ -311,11 +395,13 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
             }
             let _ = win.show();
         } else {
-            let _ = win.hide();
-            crate::memory_saver::set_window_low_memory(&win, true);
+            ensure_overlay_hidden_native(&win);
             crate::state::SPLASH_FINISHED.store(true, Ordering::Relaxed);
             crate::services::sync_overlays(&app);
         }
+    }
+    if !fullscreen {
+        crate::services::request_cursor_recheck();
     }
 }
 
@@ -327,7 +413,14 @@ pub fn sync_overlay_position(app: AppHandle) {
 /// Shows the overlay window while cloaked in DWM for two vblank frames so WebView2 finishes
 /// composing its first transparent frame invisibly, preventing white edge flashes (#172).
 #[tauri::command]
-pub async fn show_overlay_safely(app: AppHandle) {
+pub async fn show_overlay_safely(app: AppHandle, mode: Option<String>) {
+    if let Some(ref m) = mode {
+        let parsed = crate::state::parse_overlay_mode(m);
+        crate::state::OVERLAY_ACTIVE_MODE.store(parsed, Ordering::SeqCst);
+        if parsed == crate::state::OVERLAY_MODE_IDLE {
+            return;
+        }
+    }
     crate::services::sync_overlays(&app);
     if crate::direct_flip::is_hidden("overlay") {
         return;
@@ -336,39 +429,77 @@ pub async fn show_overlay_safely(app: AppHandle) {
         return;
     };
     if win.is_visible().unwrap_or(false) {
+        crate::services::request_cursor_recheck();
         return;
     }
     crate::memory_saver::set_window_low_memory(&win, false);
     let Ok(hwnd) = win.hwnd() else {
         let _ = win.show();
+        crate::services::request_cursor_recheck();
         return;
     };
+    let show_gen = crate::state::OVERLAY_SHOW_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let raw_hwnd = hwnd.0 as isize;
     let _ = tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK};
-        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNA};
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNA};
 
         let h = HWND(raw_hwnd as *mut _);
-        let cloak_on: u32 = 1;
-        let _ = DwmSetWindowAttribute(
-            h,
-            DWMWA_CLOAK,
-            &cloak_on as *const u32 as *const _,
-            std::mem::size_of::<u32>() as u32,
-        );
-        let _ = ShowWindow(h, SW_SHOWNA);
+        let should_flush = {
+            let _guard = OVERLAY_WIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            if crate::state::OVERLAY_SHOW_GEN.load(Ordering::SeqCst) != show_gen
+                || crate::state::OVERLAY_ACTIVE_MODE.load(Ordering::SeqCst)
+                    == crate::state::OVERLAY_MODE_IDLE
+            {
+                false
+            } else {
+                let cloak_on: u32 = 1;
+                let _ = DwmSetWindowAttribute(
+                    h,
+                    DWMWA_CLOAK,
+                    &cloak_on as *const u32 as *const _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+                let _ = ShowWindow(h, SW_SHOWNA);
+                true
+            }
+        };
+        if !should_flush {
+            return;
+        }
         let _ = DwmFlush();
         let _ = DwmFlush();
-        let cloak_off: u32 = 0;
-        let _ = DwmSetWindowAttribute(
-            h,
-            DWMWA_CLOAK,
-            &cloak_off as *const u32 as *const _,
-            std::mem::size_of::<u32>() as u32,
-        );
+        let _guard = OVERLAY_WIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        match post_flush_overlay_action(
+            crate::state::OVERLAY_SHOW_GEN.load(Ordering::SeqCst),
+            show_gen,
+            crate::state::OVERLAY_ACTIVE_MODE.load(Ordering::SeqCst),
+        ) {
+            PostFlushAction::NoOp => {}
+            PostFlushAction::HideAndUncloak => {
+                let _ = ShowWindow(h, SW_HIDE);
+                let cloak_off: u32 = 0;
+                let _ = DwmSetWindowAttribute(
+                    h,
+                    DWMWA_CLOAK,
+                    &cloak_off as *const u32 as *const _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+            PostFlushAction::Uncloak => {
+                let cloak_off: u32 = 0;
+                let _ = DwmSetWindowAttribute(
+                    h,
+                    DWMWA_CLOAK,
+                    &cloak_off as *const u32 as *const _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
     })
     .await;
+    crate::services::request_cursor_recheck();
 }
 
 #[tauri::command]
@@ -417,4 +548,72 @@ pub fn pointer_over_notch(window: Window) -> bool {
     let top = win_pos.y + (r.y.max(0) as f64 * scale) as i32;
     let bottom = top + (r.height as f64 * scale) as i32;
     pt.x >= left && pt.x <= right && pt.y >= top && pt.y <= bottom
+}
+
+#[cfg(test)]
+mod overlay_reveal_tests {
+    use super::*;
+    use crate::state::{
+        OVERLAY_MODE_BRIGHTNESS, OVERLAY_MODE_IDLE, OVERLAY_MODE_SPLASH, OVERLAY_MODE_VOLUME,
+    };
+
+    #[test]
+    fn post_flush_overlay_action_uncloaks_normal_reveal() {
+        assert_eq!(
+            post_flush_overlay_action(1, 1, OVERLAY_MODE_VOLUME),
+            PostFlushAction::Uncloak
+        );
+        assert_eq!(
+            post_flush_overlay_action(2, 2, OVERLAY_MODE_BRIGHTNESS),
+            PostFlushAction::Uncloak
+        );
+    }
+
+    #[test]
+    fn post_flush_overlay_action_hides_and_uncloaks_when_idle_during_flush() {
+        assert_eq!(
+            post_flush_overlay_action(1, 1, OVERLAY_MODE_IDLE),
+            PostFlushAction::HideAndUncloak
+        );
+    }
+
+    #[test]
+    fn post_flush_overlay_action_keeps_active_reveal_across_fast_mode_switch_and_retoggle() {
+        // Fast volume -> brightness during DwmFlush() keeps the same show_gen and uncloaks.
+        let show_gen = 5;
+        let current_gen_after_brightness = show_gen;
+        assert_eq!(
+            post_flush_overlay_action(current_gen_after_brightness, show_gen, OVERLAY_MODE_BRIGHTNESS),
+            PostFlushAction::Uncloak
+        );
+
+        // Fast volume -> idle -> volume during DwmFlush() keeps the same show_gen and uncloaks.
+        let current_gen_after_retoggle = show_gen;
+        assert_eq!(
+            post_flush_overlay_action(current_gen_after_retoggle, show_gen, OVERLAY_MODE_VOLUME),
+            PostFlushAction::Uncloak
+        );
+    }
+
+    #[test]
+    fn post_flush_overlay_action_noops_when_superseded_by_newer_hide_or_show() {
+        // Superseded by hide_overlay (gen bumped, mode idle)
+        assert_eq!(
+            post_flush_overlay_action(2, 1, OVERLAY_MODE_IDLE),
+            PostFlushAction::NoOp
+        );
+        // Superseded by hide_overlay -> show_overlay_safely (gen bumped twice, new reveal active)
+        assert_eq!(
+            post_flush_overlay_action(3, 1, OVERLAY_MODE_VOLUME),
+            PostFlushAction::NoOp
+        );
+        assert_eq!(
+            post_flush_overlay_action(3, 1, OVERLAY_MODE_BRIGHTNESS),
+            PostFlushAction::NoOp
+        );
+        assert_eq!(
+            post_flush_overlay_action(3, 1, OVERLAY_MODE_SPLASH),
+            PostFlushAction::NoOp
+        );
+    }
 }

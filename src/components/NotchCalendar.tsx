@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
 import { dateLocale, startOfWeek, useT, weekdayNames } from "../i18n";
@@ -54,15 +54,31 @@ function colorVar(e: CalEvent): React.CSSProperties {
 interface Props {
   caldav: CaldavState;
   hour12: boolean;
+  onContentHeight?: (height: number) => void;
 }
 
-export function NotchCalendar({ caldav, hour12 }: Props) {
+export function NotchCalendar({ caldav, hour12, onContentHeight }: Props) {
   const t = useT();
   const weekStart = useWeekStart();
   const connected = caldav.connected;
   const today = startOfDay(new Date());
   const [view, setViewState] = useState<View>(readView);
   const [anchor, setAnchor] = useState<Date>(today);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!onContentHeight) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      // 36px main-row + 1px margin-top + 12px top padding + 14px bottom padding + 1px buffer = 64px
+      onContentHeight(Math.ceil(64 + el.offsetHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onContentHeight, connected, view, anchor, caldav.events]);
 
   const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit", hourCycle: hour12 ? "h12" : "h23" });
 
@@ -108,19 +124,17 @@ export function NotchCalendar({ caldav, hour12 }: Props) {
   const showToday = activeView !== "agenda" && !sameDay(anchor, today);
 
   return (
-    <div className={`calendar-container${connected ? " with-agenda" : ""}`}>
+    <div ref={containerRef} className={`calendar-container${connected ? " with-agenda" : ""}`}>
       <div className="calendar-header">
         <span className="month-year">{title}</span>
         <span className="cal-nav-group">
-          {connected && (
-            <button className="cal-open" onClick={() => invoke("open_calendar_window").catch(() => {})} title={t("calendar.openFull")} aria-label={t("calendar.openFull")}>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M15 3h6v6" />
-                <path d="M10 14L21 3" />
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              </svg>
-            </button>
-          )}
+          <button className="cal-open" onClick={() => invoke("open_calendar_window").catch(() => {})} title={t("calendar.openFull")} aria-label={t("calendar.openFull")}>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 3h6v6" />
+              <path d="M10 14L21 3" />
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+            </svg>
+          </button>
           {showToday && (
             <button className="cal-today" onClick={() => setAnchor(today)}>
               {t("calendar.today")}
@@ -246,18 +260,18 @@ function SelectedDay({ day, events, time, onOpen }: TimeProps & { day: Date; eve
       <button className="agenda-title" onClick={onOpen}>
         {label} <span aria-hidden>&#8250;</span>
       </button>
-      {list.length === 0 && <div className="agenda-empty">{t("calendar.noEvents")}</div>}
-      {list.slice(0, 3).map((e, i) => (
-        <div key={`${e.uid}-${e.start}-${i}`} className="agenda-item" style={colorVar(e)} title={e.location ? `${e.title} · ${e.location}` : e.title}>
-          <span className="agenda-dot" />
-          <span className="agenda-time">{e.allDay ? t("calendar.allDay") : time(e.start)}</span>
-          <span className="agenda-name">{e.title}</span>
+      {list.length === 0 ? (
+        <div className="agenda-empty">{t("calendar.noEvents")}</div>
+      ) : (
+        <div className="agenda-list">
+          {list.map((e, i) => (
+            <div key={`${e.uid}-${e.start}-${i}`} className="agenda-item" style={colorVar(e)} title={e.location ? `${e.title} · ${e.location}` : e.title}>
+              <span className="agenda-dot" />
+              <span className="agenda-time">{e.allDay ? t("calendar.allDay") : time(e.start)}</span>
+              <span className="agenda-name">{e.title}</span>
+            </div>
+          ))}
         </div>
-      ))}
-      {list.length > 3 && (
-        <button className="agenda-more" onClick={onOpen}>
-          {t("calendar.more", { count: list.length - 3 })}
-        </button>
       )}
     </div>
   );

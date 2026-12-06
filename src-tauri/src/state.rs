@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicI64}, Mutex, OnceLock};
+use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicI64}, Mutex, OnceLock};
 use std::sync::mpsc::Sender;
 use std::collections::HashMap;
 use crate::types::{SystemCommand, IntRect, AppInfo, MediaInfo};
@@ -178,6 +178,23 @@ pub static ANY_MEDIA_PLAYING: AtomicBool = AtomicBool::new(false);
 pub static LAST_START_TOGGLE_MS: AtomicI64 = AtomicI64::new(0);
 pub static OVERLAY_IN_SPLASH: AtomicBool = AtomicBool::new(false);
 pub static SPLASH_FINISHED: AtomicBool = AtomicBool::new(false);
+
+pub const OVERLAY_MODE_IDLE: u8 = 0;
+pub const OVERLAY_MODE_VOLUME: u8 = 1;
+pub const OVERLAY_MODE_BRIGHTNESS: u8 = 2;
+pub const OVERLAY_MODE_SPLASH: u8 = 3;
+
+pub static OVERLAY_ACTIVE_MODE: AtomicU8 = AtomicU8::new(OVERLAY_MODE_IDLE);
+pub static OVERLAY_SHOW_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn parse_overlay_mode(mode: &str) -> u8 {
+    match mode {
+        "volume" => OVERLAY_MODE_VOLUME,
+        "brightness" => OVERLAY_MODE_BRIGHTNESS,
+        "splash" | "updating" => OVERLAY_MODE_SPLASH,
+        _ => OVERLAY_MODE_IDLE,
+    }
+}
 pub static CURRENT_FOREGROUND_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub static CURRENT_FOREGROUND_FULLSCREEN_ON_DOCK: AtomicBool = AtomicBool::new(false);
 pub static CURRENT_FOREGROUND_MAXIMIZED: AtomicBool = AtomicBool::new(false);
@@ -217,4 +234,20 @@ pub static SETTINGS_CACHE: OnceLock<Mutex<HashMap<String, serde_json::Value>>> =
 pub fn dock_overlap_rect(label: &str) -> Option<IntRect> {
     dock_overlap_rects().lock().ok().and_then(|m| m.get(label).copied())
         .or_else(|| dock_rects().lock().ok().and_then(|m| m.get(label).copied()))
+}
+
+#[cfg(test)]
+mod overlay_mode_tests {
+    use super::*;
+
+    #[test]
+    fn parse_overlay_mode_maps_known_modes_and_defaults_to_idle() {
+        assert_eq!(parse_overlay_mode("idle"), OVERLAY_MODE_IDLE);
+        assert_eq!(parse_overlay_mode("volume"), OVERLAY_MODE_VOLUME);
+        assert_eq!(parse_overlay_mode("brightness"), OVERLAY_MODE_BRIGHTNESS);
+        assert_eq!(parse_overlay_mode("splash"), OVERLAY_MODE_SPLASH);
+        assert_eq!(parse_overlay_mode("updating"), OVERLAY_MODE_SPLASH);
+        assert_eq!(parse_overlay_mode("unknown"), OVERLAY_MODE_IDLE);
+        assert_eq!(parse_overlay_mode(""), OVERLAY_MODE_IDLE);
+    }
 }
