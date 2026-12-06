@@ -30,7 +30,7 @@
 
 | Area | What Fern gives you |
 | --- | --- |
-| **Notch & Media** | Spring-animated island with **Live Synchronized Lyrics** (click any line to seek), album-art theming, multi-session switching, a drag-to-arrange **Control Center**, Calendar (`Day / Week / Month / Agenda` + read-only `.ics` & CalDAV sync), Timer, Stopwatch, Dual Clock, and a persistent File Shelf. |
+| **Notch & Media** | Spring-animated island with **Live Synchronized Lyrics** (click any line to seek), album-art theming, multi-session switching, a drag-to-arrange **Control Center**, Calendar (`Day / Week / Month / Agenda`, local events & Tasks/To-Do panel, plus `.ics` & CalDAV sync), Timer, Stopwatch, Dual Clock, and a persistent File Shelf. |
 | **Quick Launcher** | Built-in, PowerToys-free Spotlight search (`Alt+Space`) for apps, running windows, files (with optional Everything IPC integration), live math calculations, web/URL search, and bilingual Fern & system quick commands. |
 | **Notch AI Chat & Agents** | Chat with **Claude**, **ChatGPT**, or **Gemini** (via encrypted API keys or local Claude/Codex/Gemini CLIs) right from the notch with screenshot/image attachments, stoppable streaming, and automatic fallback. **Fernie** also tracks background **Claude Code** & AI agent workflows with audio cues and inline **Allow / Deny** prompts. |
 | **Hardware & Audio** | Live **split battery levels** (left bud, right bud, case) for AirPods, Beats, Google Fast Pair earbuds, and Samsung Galaxy Buds, plus USB & 3.5mm jack alerts with custom vector art. Scroll any running **Dock icon** to adjust that app's volume in real time with a floating mini-HUD. |
@@ -85,7 +85,7 @@ Scroll or swipe on the notch to cycle through panels (customizable order in **Se
 | **Control Center** | Wi-Fi, Bluetooth, Do Not Disturb, Battery Saver, volume (with output switcher & per-app mixer), and brightness. Drag tiles, buttons, and sliders into your own layout. |
 | **Status** | Configurable left/right widgets: weather, battery (auto-hidden on desktops), CPU, RAM, disk, and network speed/status. |
 | **Connected Devices** | Live battery readouts and dynamic SVG cards for Bluetooth earbuds (individual left/right/case levels), headsets, and USB peripherals. |
-| **Calendar** | Day, week, month, and agenda views synced from `.ics` / `webcal://` links or CalDAV (credentials stored in Windows Credential Manager), plus timer, stopwatch, and Pomodoro. |
+| **Calendar** | Day, week, month, and agenda views with built-in local events, a Tasks/To-Do panel, and optional `.ics` / `webcal://` or CalDAV sync (credentials stored in Windows Credential Manager), plus timer, stopwatch, and Pomodoro. |
 | **Shelf** | Drop files or text onto the notch to keep them handy and drag them into any app later. |
 | **AI Chat** | Ask Claude, ChatGPT, or Gemini directly from the notch (using DPAPI/keyring-encrypted API keys or local Claude, Codex, and Gemini CLIs), attach screenshots or images, and stream responses with isolated per-provider history. |
 | **Agent Companion** | Fernie mascot status card with tool details, click-to-focus window jumping, and **Allow / Deny** buttons for interactive prompts. |

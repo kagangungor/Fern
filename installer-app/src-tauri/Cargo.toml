@@ -1,6 +1,6 @@
 [package]
 name = "fern-installer"
-version = "2.1.5"
+version = "2.2.0"
 description = "Fern installer"
 authors = ["Kağan Güngör"]
 edition = "2021"
