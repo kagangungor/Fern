@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.1.5",
+    "id": "fern-2.2.0",
     "level": "info",
     "title": {
-      "en": "Fern 2.1.5 — VRAM Leak, Overlay Flash, Dock & Efficiency Fixes",
-      "tr": "Fern 2.1.5 — VRAM Sızıntısı, Overlay Parlaması, Dock ve Verimlilik Düzeltmeleri"
+      "en": "Fern 2.2.0 — Local Calendar Events, Tasks Panel & Shell Stability Fixes",
+      "tr": "Fern 2.2.0 — Yerel Takvim Etkinlikleri, Görevler Paneli ve Kararlılık Düzeltmeleri"
     },
     "body": {
-      "en": "Fixed D3D11 VRAM leaks during window capture, Dock context-menu click-through races, stale app scans & generic icon caching, white edge flashes and shared edge dwell timers on Volume/Brightness overlays, PWA taskbar icon preservation on Dock launch, Agent panel dynamic sizing, and reduced idle CPU/RAM usage across backend workers and animations.",
-      "tr": "Pencere yakalamadaki D3D11 VRAM sızıntısı, Dock sağ tık menüsü click-through yarış durumu, yeni kurulan uygulamaların ve jenerik ikon önbelleğinin güncellenmemesi, Ses/Parlaklık overlay'lerindeki beyaz kenar parlaması ile ortak dwell sayacı hatası, PWA uygulamalarının Dock'tan kendi ikonuyla açılması, Agent paneli dinamik yüksekliği düzeltildi; arka plan CPU/RAM tüketimi azaltıldı."
+      "en": "Added built-in local calendar events (create, edit, and delete without connecting a CalDAV/ICS account), a Tasks/To-Do panel with due dates inside the Calendar window, an offline-ready & maximizable Calendar window with refreshed light/dark styling, and dynamic-height scrollable agendas in the Notch Calendar. Also fixed DWM live preview click-through over WebView2, Volume/Brightness overlay reveal races & edge click-blocking, automatic Windows Start menu dismissal on Dock/Tray actions, and reliable Tray overflow flyout closing.",
+      "tr": "CalDAV/ICS hesabı gerektirmeden doğrudan etkinlik oluşturma, düzenleme ve silme sağlayan yerel takvim etkinlikleri, Takvim penceresine bitiş tarihli Görevler (To-Do) paneli, çevrimdışı açılabilen ve büyütülebilen yenilenmiş Takvim penceresi ile Çentik Takviminde dinamik yükseklikli kaydırılabilir ajanda eklendi. Ayrıca DWM canlı önizleme click-through sorunu, Ses/Parlaklık overlay yarış durumları ve kenar tıklama engeli, Dock/Tray eylemlerinde Windows Başlat menüsünün otomatik kapatılması ve sistem tepsisi overflow penceresinin güvenilir kapanması düzeltildi."
     }
   }
 ]
