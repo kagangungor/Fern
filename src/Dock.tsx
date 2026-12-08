@@ -355,6 +355,7 @@ const Dock = memo(function Dock() {
   const dragHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragHoverAppKeyRef = useRef<string | null>(null);
   const [trayOpen, setTrayOpen] = useState(false);
+  const [dockTrayHold, setDockTrayHold] = useState(false);
   const [clickedShortcut, setClickedShortcut] = useState<string | null>(null);
   const [pressedApp, setPressedApp] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -391,7 +392,7 @@ const Dock = memo(function Dock() {
 
   const isCurrentlyHovered = isDockHovered || isEdgeHovered;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
-  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen;
+  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen || dockTrayHold;
   
   const previewTimerRef = useRef<any>(null);
   const isPreviewHoveredRef = useRef(false);
@@ -642,6 +643,10 @@ const Dock = memo(function Dock() {
       }
     });
 
+    const unlistenDockTrayHold = thisWindow.listen<boolean>("dock-tray-hold", (event) => {
+      setDockTrayHold(event.payload);
+    });
+
     const unlistenMaximized = thisWindow.listen<boolean>("dock-maximized", (event) => {
       setIsMaximized(event.payload);
     });
@@ -655,6 +660,7 @@ const Dock = memo(function Dock() {
       unlistenShellSurface.then(f => f());
       unlistenMonitors.then(f => f());
       unlistenTray.then(f => f());
+      unlistenDockTrayHold.then(f => f());
     };
   }, []);
 

@@ -257,7 +257,7 @@ pub fn open_tray_at_cursor(app: AppHandle) {
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut cursor = POINT::default();
     let anchor = unsafe { GetCursorPos(&mut cursor) }.ok().map(|_| (cursor.x, cursor.y - 4));
-    std::thread::spawn(move || crate::tray_icons::open_native_tray(Some(app), anchor));
+    std::thread::spawn(move || crate::tray_icons::open_native_tray(Some(app), anchor, None));
 }
 
 #[tauri::command]
@@ -266,18 +266,21 @@ pub fn show_desktop() {
 }
 
 #[tauri::command]
-pub fn open_tray_from_button(app: AppHandle, dx: f64, dy: f64) {
+pub fn open_tray_from_button(window: Window, app: AppHandle, dx: f64, dy: f64) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut cursor = POINT::default();
     let anchor = unsafe { GetCursorPos(&mut cursor) }.ok().map(|_| (cursor.x + dx.round() as i32, cursor.y + dy.round() as i32 - 8));
-    std::thread::spawn(move || crate::tray_icons::open_native_tray(Some(app), anchor));
+    let source_dock_label = window.label().to_string();
+    std::thread::spawn(move || {
+        crate::tray_icons::open_native_tray(Some(app), anchor, Some(source_dock_label));
+    });
 }
 
 #[tauri::command]
 pub fn open_tray_window(app: AppHandle) {
     let anchor = notch_anchor(&app);
-    std::thread::spawn(move || crate::tray_icons::open_native_tray(Some(app), anchor));
+    std::thread::spawn(move || crate::tray_icons::open_native_tray(Some(app), anchor, None));
 }
 
 fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {

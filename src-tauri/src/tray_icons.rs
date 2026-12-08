@@ -29,6 +29,7 @@ static TEMP_TRAY_REVEAL: Mutex<Option<(isize, i32)>> = Mutex::new(None);
 static ACTIVE_FLYOUT_HWND: AtomicIsize = AtomicIsize::new(0);
 static ACTIVE_FLYOUT_ANCHOR: Mutex<Option<(u64, (i32, i32))>> = Mutex::new(None);
 static REANCHORING_FLYOUT: AtomicBool = AtomicBool::new(false);
+static HELD_DOCK_LABEL: Mutex<Option<(u64, String)>> = Mutex::new(None);
 
 fn automation() -> windows::core::Result<IUIAutomation> {
     unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
@@ -450,6 +451,57 @@ impl Drop for ActiveFlyoutAnchorCleanup {
     }
 }
 
+/// Records the dock window label held open by `my_open_count`.
+/// Returns any previously held dock label that should immediately be released.
+fn record_held_dock(
+    slot: &mut Option<(u64, String)>,
+    my_open_count: u64,
+    source_dock_label: Option<String>,
+) -> Option<String> {
+    let prev = slot.take().map(|(_, label)| label);
+    match source_dock_label {
+        Some(label) => {
+            let displaced = prev.filter(|old| old != &label);
+            *slot = Some((my_open_count, label));
+            displaced
+        }
+        None => prev,
+    }
+}
+
+fn take_held_dock_for_session(
+    slot: &mut Option<(u64, String)>,
+    my_open_count: u64,
+    current_open_count: u64,
+) -> Option<String> {
+    if is_current_open_session(my_open_count, current_open_count) {
+        slot.take().map(|(_, label)| label)
+    } else {
+        None
+    }
+}
+
+fn release_held_dock_for_session(app: Option<&AppHandle>, session_count: u64) {
+    let label = {
+        let mut guard = HELD_DOCK_LABEL.lock().unwrap_or_else(|e| e.into_inner());
+        take_held_dock_for_session(&mut guard, session_count, OPEN_COUNT.load(Ordering::SeqCst))
+    };
+    if let (Some(a), Some(lbl)) = (app, label) {
+        let _ = a.emit_to(lbl.as_str(), "dock-tray-hold", false);
+    }
+}
+
+struct DockTrayHoldCleanup {
+    open_count: u64,
+    app: Option<AppHandle>,
+}
+
+impl Drop for DockTrayHoldCleanup {
+    fn drop(&mut self) {
+        release_held_dock_for_session(self.app.as_ref(), self.open_count);
+    }
+}
+
 struct ReanchorGuard;
 
 impl Drop for ReanchorGuard {
@@ -705,7 +757,11 @@ fn close_overflow_flyout(flyout: HWND) {
     }
 }
 
-pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
+pub fn open_native_tray(
+    app: Option<AppHandle>,
+    anchor: Option<(i32, i32)>,
+    source_dock_label: Option<String>,
+) {
     let _com = crate::utils::ComGuard::mta();
 
     crate::diagnostics::log(&format!("tray: open requested, anchor={anchor:?}, flyout_open={}", FLYOUT_OPEN.load(Ordering::SeqCst)));
@@ -727,6 +783,7 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
             if let Some(ref a) = app {
                 let _ = a.emit("tray-flyout-state", false);
             }
+            release_held_dock_for_session(app.as_ref(), close_open_count);
         }
         return;
     }
@@ -738,6 +795,22 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
     let my_open_count = OPEN_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
     let _reveal_cleanup = TempTrayRevealCleanup(my_open_count);
     let _anchor_cleanup = ActiveFlyoutAnchorCleanup(my_open_count);
+    let _dock_hold_cleanup = DockTrayHoldCleanup {
+        open_count: my_open_count,
+        app: app.clone(),
+    };
+    let displaced = {
+        let mut guard = HELD_DOCK_LABEL.lock().unwrap_or_else(|e| e.into_inner());
+        record_held_dock(&mut guard, my_open_count, source_dock_label.clone())
+    };
+    if let Some(ref a) = app {
+        if let Some(old_label) = displaced {
+            let _ = a.emit_to(old_label.as_str(), "dock-tray-hold", false);
+        }
+        if let Some(ref lbl) = source_dock_label {
+            let _ = a.emit_to(lbl.as_str(), "dock-tray-hold", true);
+        }
+    }
     let resolved_anchor = anchor.unwrap_or_else(|| {
         let mut c = POINT::default();
         unsafe {
@@ -911,6 +984,7 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
             if let Some(ref a) = app {
                 let _ = a.emit("tray-flyout-state", false);
             }
+            release_held_dock_for_session(app.as_ref(), my_open_count);
             dismiss_taskbar_tooltips();
             if let Some(flyout) = find_overflow_window() {
                 leave_taskbar_focus(flyout, my_open_count);
@@ -1245,6 +1319,43 @@ mod tests {
         assert_eq!(slot, Some((2, (942, 1029))));
         // Owning session 2 clears it.
         assert!(clear_active_flyout_anchor_for_session(&mut slot, 2, 2));
+        assert_eq!(slot, None);
+    }
+
+    #[test]
+    fn held_dock_session_handoff_isolates_source_dock_and_releases_once() {
+        let mut slot: Option<(u64, String)> = None;
+
+        // Opening from Notch/Win+B (None) does not hold any dock.
+        assert_eq!(record_held_dock(&mut slot, 1, None), None);
+        assert_eq!(slot, None);
+
+        // Opening from primary dock records hold and returns no displaced label.
+        assert_eq!(record_held_dock(&mut slot, 2, Some("dock".into())), None);
+        assert_eq!(slot, Some((2, "dock".into())));
+
+        // Stale session 1 cannot release session 2's hold.
+        assert_eq!(take_held_dock_for_session(&mut slot, 1, 2), None);
+        assert_eq!(slot, Some((2, "dock".into())));
+
+        // Opening from a second monitor's dock displaces and returns the previous dock to release.
+        assert_eq!(
+            record_held_dock(&mut slot, 3, Some("dock-mon2".into())),
+            Some("dock".into())
+        );
+        assert_eq!(slot, Some((3, "dock-mon2".into())));
+
+        // Current session 3 releases its hold once.
+        assert_eq!(
+            take_held_dock_for_session(&mut slot, 3, 3),
+            Some("dock-mon2".into())
+        );
+        assert_eq!(slot, None);
+        assert_eq!(take_held_dock_for_session(&mut slot, 3, 3), None);
+
+        // Opening from Notch while a dock was held displaces and releases that dock.
+        let _ = record_held_dock(&mut slot, 4, Some("dock".into()));
+        assert_eq!(record_held_dock(&mut slot, 5, None), Some("dock".into()));
         assert_eq!(slot, None);
     }
 }
