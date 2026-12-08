@@ -732,18 +732,23 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     );
                     let at_bottom_edge = cursor.y >= (dock_mon_y + dock_mon_h - (8.0 * scale) as i32) &&
                                          cursor.x >= dock_mon_x && cursor.x <= (dock_mon_x + dock_mon_w) && over_dock_span;
+                    let blocked_by_popup = (is_click_interactive || at_bottom_edge)
+                        && dock_win.hwnd().ok().is_some_and(|h| foreign_popup_over_window(h, cursor));
+                    if blocked_by_popup {
+                        is_click_interactive = false;
+                    }
 
                     if dock_fg_fs {
                         MH_DOCK_EXPIRY_MS.store(0, Ordering::Relaxed);
                     }
-                    if dock_edge_hover_allowed(dock_fg_fs, at_bottom_edge, in_dock_hover) {
+                    if dock_edge_hover_allowed(dock_fg_fs, at_bottom_edge && !blocked_by_popup, in_dock_hover && !blocked_by_popup) {
                         is_hovered = true;
                         MH_DOCK_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
                     }
 
                     // Approaching along the bottom edge keeps the dock interactive
                     // while near its horizontal span, so the reveal can't be clicked
-                    if at_bottom_edge && !dock_fg_fs {
+                    if at_bottom_edge && !dock_fg_fs && !blocked_by_popup {
                         handoff_other_dock_windows(app_handle, "dock");
                         if let Some((span_left, span_right)) = dock_span {
                             let edge_pad = (60.0 * scale) as i32;
@@ -772,7 +777,7 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         dbg_scale, dbg_box, is_click_interactive, MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed),
                     ));
 
-                    let should_ignore = dock_fg_fs || (!is_click_interactive
+                    let should_ignore = dock_fg_fs || blocked_by_popup || (!is_click_interactive
                         && !MENU_IS_OPEN.load(Ordering::Relaxed)
                         && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
                     if dock_hover_went_stale(should_ignore, in_dock_hover) {
@@ -782,7 +787,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                     let prev_ignore = MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed);
                     let new_ignore = if should_ignore { 1 } else { 0 };
                     if prev_ignore != new_ignore {
-                        if let Ok(hwnd) = dock_win.hwnd() { re_assert_topmost(hwnd); }
+                        if should_reassert_topmost_on_ignore_change(should_ignore, blocked_by_popup) {
+                            if let Ok(hwnd) = dock_win.hwnd() { re_assert_topmost(hwnd); }
+                        }
                         crate::utils::set_window_click_through(&dock_win, should_ignore);
                         MH_LAST_DOCK_IGNORE.store(new_ignore, Ordering::Relaxed);
                     }
@@ -892,6 +899,14 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                             MH_TOPBAR_EXPIRY_MS.store(0, Ordering::Relaxed);
                         }
 
+                        let blocked_by_popup = (is_click_interactive || in_top_band)
+                            && main_win.hwnd().ok().is_some_and(|h| foreign_popup_over_window(h, cursor));
+                        if blocked_by_popup {
+                            is_click_interactive = false;
+                            is_notch_hovered = false;
+                            MH_TOPBAR_EXPIRY_MS.store(0, Ordering::Relaxed);
+                        }
+
                         if at_top_edge && !notch_fs && is_notch_hovered {
                             handoff_other_notch_windows(app_handle, "main");
                         }
@@ -926,7 +941,9 @@ unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Fou
                         let prev_ignore = MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed);
                         let new_ignore = if final_ignore { 1 } else { 0 };
                         if prev_ignore != new_ignore {
-                            if let Ok(hwnd) = main_win.hwnd() { re_assert_topmost(hwnd); }
+                            if should_reassert_topmost_on_ignore_change(final_ignore, blocked_by_popup) {
+                                if let Ok(hwnd) = main_win.hwnd() { re_assert_topmost(hwnd); }
+                            }
                             crate::utils::set_window_click_through(&main_win, final_ignore);
                             MH_LAST_MAIN_IGNORE.store(new_ignore, Ordering::Relaxed);
                         }
@@ -1194,6 +1211,178 @@ fn caption_buttons_under(point: windows::Win32::Foundation::POINT) -> bool {
     probe.over_buttons
 }
 
+fn is_known_transient_menu_class(class: &str) -> bool {
+    matches!(
+        class,
+        "#32768"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "NotifyIconOverflowWindow"
+            | "Xaml_WindowedPopupClass"
+            | "PopupWindowSiteBridge"
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn is_blocking_foreign_popup(
+    is_own_process: bool,
+    is_visible: bool,
+    is_iconic: bool,
+    is_cloaked: bool,
+    is_start_menu: bool,
+    style: u32,
+    ex_style: u32,
+    class: &str,
+    contains_cursor: bool,
+) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{WS_CAPTION, WS_EX_TOPMOST, WS_EX_TRANSPARENT};
+    if is_own_process || !is_visible || is_iconic || is_cloaked || is_start_menu || !contains_cursor {
+        return false;
+    }
+    if (ex_style & WS_EX_TRANSPARENT.0) != 0 {
+        return false;
+    }
+    if matches!(
+        class,
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    ) {
+        return false;
+    }
+    if is_known_transient_menu_class(class) {
+        return true;
+    }
+    (ex_style & WS_EX_TOPMOST.0) != 0 && (style & WS_CAPTION.0) == 0
+}
+
+fn should_reassert_topmost_on_ignore_change(should_ignore: bool, blocked_by_popup: bool) -> bool {
+    !should_ignore && !blocked_by_popup
+}
+
+struct ForeignPopupProbe {
+    target_hwnd: HWND,
+    point: windows::Win32::Foundation::POINT,
+    own_pid: u32,
+    found: bool,
+}
+
+unsafe fn window_is_blocking_foreign_popup(
+    hwnd: HWND,
+    point: windows::Win32::Foundation::POINT,
+    own_pid: u32,
+) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    };
+
+    let is_visible = IsWindowVisible(hwnd).as_bool();
+    let is_iconic = IsIconic(hwnd).as_bool();
+    if !is_visible || is_iconic {
+        return false;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid == own_pid {
+        return false;
+    }
+    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    if (ex_style & WS_EX_TRANSPARENT.0) != 0 {
+        return false;
+    }
+    let mut wr = RECT::default();
+    if GetWindowRect(hwnd, &mut wr).is_err() {
+        return false;
+    }
+    let contains_cursor =
+        point.x >= wr.left && point.x < wr.right && point.y >= wr.top && point.y < wr.bottom;
+    if !contains_cursor {
+        return false;
+    }
+    let mut class_buf = [0u16; 96];
+    let len = GetClassNameW(hwnd, &mut class_buf).max(0) as usize;
+    let class = String::from_utf16_lossy(&class_buf[..len]);
+    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    let candidate = is_known_transient_menu_class(&class)
+        || ((ex_style & WS_EX_TOPMOST.0) != 0 && (style & WS_CAPTION.0) == 0);
+    if !candidate {
+        return false;
+    }
+    let mut cloaked = 0u32;
+    let is_cloaked = DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_CLOAKED,
+        &mut cloaked as *mut _ as *mut _,
+        std::mem::size_of::<u32>() as u32,
+    )
+    .is_ok()
+        && cloaked != 0;
+    if is_cloaked {
+        return false;
+    }
+    let is_start_menu = !is_known_transient_menu_class(&class)
+        && crate::commands::is_start_menu_window(hwnd);
+    is_blocking_foreign_popup(
+        false,
+        is_visible,
+        is_iconic,
+        is_cloaked,
+        is_start_menu,
+        style,
+        ex_style,
+        &class,
+        contains_cursor,
+    )
+}
+
+unsafe extern "system" fn foreign_popup_probe_proc(
+    hwnd: HWND,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::core::BOOL {
+    let probe = &mut *(lparam.0 as *mut ForeignPopupProbe);
+    if hwnd == probe.target_hwnd {
+        return false.into();
+    }
+    if window_is_blocking_foreign_popup(hwnd, probe.point, probe.own_pid) {
+        probe.found = true;
+        return false.into();
+    }
+    true.into()
+}
+
+/// True when a foreign topmost popup/context menu sits above `target_hwnd` at `point`,
+/// or a visible Win32 `#32768` popup menu covers `point`.
+fn foreign_popup_over_window(target_hwnd: HWND, point: windows::Win32::Foundation::POINT) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowA};
+    let own_pid = std::process::id();
+    let mut probe = ForeignPopupProbe {
+        target_hwnd,
+        point,
+        own_pid,
+        found: false,
+    };
+    unsafe {
+        let _ = EnumWindows(
+            Some(foreign_popup_probe_proc),
+            windows::Win32::Foundation::LPARAM(&mut probe as *mut _ as isize),
+        );
+        if probe.found {
+            return true;
+        }
+        if let Ok(menu_hwnd) = FindWindowA(
+            windows::core::PCSTR(c"#32768".as_ptr() as *const u8),
+            windows::core::PCSTR::null(),
+        ) {
+            if !menu_hwnd.0.is_null()
+                && window_is_blocking_foreign_popup(menu_hwnd, point, own_pid)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 
 /// Converts a CSS-pixel rect inside a window at `(win_x, win_y)` to physical screen bounds
 /// `(left, top, right, bottom)`, rounding outwards so fractional DPI edges are never clipped.
@@ -1292,13 +1481,19 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             crate::state::set_i64(crate::state::dock_extra_expiry_ms(), &label, 0);
         }
 
+        let blocked_by_popup = (is_click_interactive || at_bottom_edge)
+            && foreign_popup_over_window(hwnd, cursor);
+        if blocked_by_popup {
+            is_click_interactive = false;
+        }
+
         let mut is_hovered = false;
-        if !dock_fs && (at_bottom_edge || in_dock_hover) {
+        if dock_edge_hover_allowed(dock_fs, at_bottom_edge && !blocked_by_popup, in_dock_hover && !blocked_by_popup) {
             is_hovered = true;
             crate::state::set_i64(crate::state::dock_extra_expiry_ms(), &label, now + 500);
         }
 
-        if at_bottom_edge && !dock_fs {
+        if at_bottom_edge && !dock_fs && !blocked_by_popup {
             handoff_other_dock_windows(app_handle, &label);
             if let Some((span_left, span_right)) = dock_span {
                 let edge_pad = (60.0 * scale) as i32;
@@ -1320,7 +1515,7 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
             crate::state::set_i32(crate::state::dock_extra_last_edge_hover(), &label, new_hover);
         }
 
-        let should_ignore = dock_fs || (!is_click_interactive
+        let should_ignore = dock_fs || blocked_by_popup || (!is_click_interactive
             && !MENU_IS_OPEN.load(Ordering::Relaxed)
             && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
         if dock_hover_went_stale(should_ignore, in_dock_hover) {
@@ -1330,7 +1525,9 @@ fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: windows::Win32::F
         let prev_ignore = crate::state::get_i32(crate::state::dock_extra_last_ignore(), &label, -1);
         let new_ignore = if should_ignore { 1 } else { 0 };
         if prev_ignore != new_ignore {
-            re_assert_topmost(hwnd);
+            if should_reassert_topmost_on_ignore_change(should_ignore, blocked_by_popup) {
+                re_assert_topmost(hwnd);
+            }
             crate::utils::set_window_click_through(&dock_win, should_ignore);
             crate::state::set_i32(crate::state::dock_extra_last_ignore(), &label, new_ignore);
         }
@@ -1447,6 +1644,14 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
             crate::state::set_i64(crate::state::notch_extra_expiry_ms(), &label, 0);
         }
 
+        let blocked_by_popup = (is_click_interactive || in_top_band)
+            && foreign_popup_over_window(hwnd, cursor);
+        if blocked_by_popup {
+            is_click_interactive = false;
+            is_notch_hovered = false;
+            crate::state::set_i64(crate::state::notch_extra_expiry_ms(), &label, 0);
+        }
+
         if at_top_edge && !notch_fs && is_notch_hovered {
             handoff_other_notch_windows(app_handle, &label);
         }
@@ -1474,7 +1679,9 @@ fn hit_test_extra_notch_windows(app_handle: &AppHandle, cursor: windows::Win32::
         let prev_ignore = crate::state::get_i32(crate::state::notch_extra_last_ignore(), &label, -1);
         let new_ignore = if final_ignore { 1 } else { 0 };
         if prev_ignore != new_ignore {
-            re_assert_topmost(hwnd);
+            if should_reassert_topmost_on_ignore_change(final_ignore, blocked_by_popup) {
+                re_assert_topmost(hwnd);
+            }
             crate::utils::set_window_click_through(&main_win, final_ignore);
             crate::state::set_i32(crate::state::notch_extra_last_ignore(), &label, new_ignore);
         }
@@ -1707,5 +1914,87 @@ mod tests {
         assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, true, false, false));
         assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, false, false, true));
         assert!(should_ignore_overlay_cursor(true, false, OVERLAY_MODE_BRIGHTNESS, false, false, false));
+    }
+
+    #[test]
+    fn blocking_foreign_popup_matches_menus_and_borderless_topmost_popups_only() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WS_CAPTION, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        };
+
+        // Win32 native context menu (#32768) blocks Dock/Notch under cursor.
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "#32768", true
+        ));
+        // Even if a #32768 menu lacks WS_EX_TOPMOST flag in a mock check, known transient class blocks.
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, 0, "#32768", true
+        ));
+        // Windows 11 / 10 Hidden Icons overflow flyout and XAML popups block.
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "TopLevelWindowForOverflowXamlIsland", true
+        ));
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "NotifyIconOverflowWindow", true
+        ));
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "Xaml_WindowedPopupClass", true
+        ));
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "PopupWindowSiteBridge", true
+        ));
+        // Custom borderless topmost popup (e.g. Electron/Chromium/Qt/WPF tray context menu) blocks.
+        assert!(is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "Chrome_WidgetWin_2", true
+        ));
+
+        // Own process (Fern's Dock menu, live preview, notch, overlay) never blocks.
+        assert!(!is_blocking_foreign_popup(
+            true, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "#32768", true
+        ));
+        // Click-through overlay (WS_EX_TRANSPARENT) never blocks.
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0 | WS_EX_TRANSPARENT.0, "Chrome_WidgetWin_2", true
+        ));
+        // Hidden, minimized, cloaked, or cursor outside rect never block.
+        assert!(!is_blocking_foreign_popup(
+            false, false, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "#32768", true
+        ));
+        assert!(!is_blocking_foreign_popup(
+            false, true, true, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "#32768", true
+        ));
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, true, false, WS_POPUP.0, WS_EX_TOPMOST.0, "#32768", true
+        ));
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "#32768", false
+        ));
+        // Windows Start Menu must NEVER block Dock interaction (2026-12-06 spec).
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, true, WS_POPUP.0, WS_EX_TOPMOST.0, "Windows.UI.Core.CoreWindow", true
+        ));
+        // Captioned Always-on-Top normal app (e.g. Task Manager) must NEVER block Dock.
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, false, WS_CAPTION.0, WS_EX_TOPMOST.0, "TaskManagerWindow", true
+        ));
+        // Normal non-topmost app window never blocks.
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, 0, "Chrome_WidgetWin_1", true
+        ));
+        // Desktop / native taskbar shell windows never block.
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "Shell_TrayWnd", true
+        ));
+        assert!(!is_blocking_foreign_popup(
+            false, true, false, false, false, WS_POPUP.0, WS_EX_TOPMOST.0, "Progman", true
+        ));
+    }
+
+    #[test]
+    fn reassert_topmost_runs_only_when_becoming_interactive_and_unblocked() {
+        assert!(should_reassert_topmost_on_ignore_change(false, false));
+        assert!(!should_reassert_topmost_on_ignore_change(true, false));
+        assert!(!should_reassert_topmost_on_ignore_change(false, true));
+        assert!(!should_reassert_topmost_on_ignore_change(true, true));
     }
 }
