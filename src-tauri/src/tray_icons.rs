@@ -15,8 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowA, FindWindowExA, GetAncestor, GetClassNameA, GetCursorPos, GetForegroundWindow,
     GetShellWindow, GetWindowLongA, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
     SendMessageA, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongA, SetWindowPos, ShowWindow,
-    GA_ROOT, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOWNA, WM_CHANGEUISTATE, WS_EX_LAYERED,
+    GA_ROOT, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, WM_CHANGEUISTATE, WS_EX_LAYERED,
 };
 use windows::core::{Interface, BOOL};
 
@@ -26,6 +26,9 @@ static OPEN_COUNT: AtomicU64 = AtomicU64::new(0);
 static PREVIOUS_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 static OPENING: AtomicBool = AtomicBool::new(false);
 static TEMP_TRAY_REVEAL: Mutex<Option<(isize, i32)>> = Mutex::new(None);
+static ACTIVE_FLYOUT_HWND: AtomicIsize = AtomicIsize::new(0);
+static ACTIVE_FLYOUT_ANCHOR: Mutex<Option<(u64, (i32, i32))>> = Mutex::new(None);
+static REANCHORING_FLYOUT: AtomicBool = AtomicBool::new(false);
 
 fn automation() -> windows::core::Result<IUIAutomation> {
     unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
@@ -45,17 +48,30 @@ fn foreground_description() -> String {
     format!("{} (pid {pid})", class_name(fg))
 }
 
+fn is_flyout_focus_class(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "TopLevelWindowForOverflowXamlIsland"
+            | "NotifyIconOverflowWindow"
+    )
+}
+
 fn flyout_owns_focus() -> bool {
     let fg = unsafe { GetForegroundWindow() };
     if fg.0.is_null() {
-        return true;
+        return false;
     }
     let root = unsafe { GetAncestor(fg, GA_ROOT) };
     let root = if root.0.is_null() { fg } else { root };
-    matches!(
-        class_name(root).as_str(),
-        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "TopLevelWindowForOverflowXamlIsland" | "NotifyIconOverflowWindow"
-    )
+    is_flyout_focus_class(class_name(root).as_str())
+}
+
+fn visible_win32_menu_exists() -> bool {
+    find_window(c"#32768")
+        .ok()
+        .is_some_and(|h| !h.0.is_null() && unsafe { IsWindowVisible(h) }.as_bool())
 }
 
 fn foreground_is_overflow_flyout(flyout: HWND) -> bool {
@@ -390,6 +406,125 @@ fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
     false
 }
 
+fn compute_flyout_origin(anchor: (i32, i32), size: (i32, i32), work: RECT) -> (i32, i32) {
+    let (ax, ay) = anchor;
+    let (w, h) = size;
+    let x = (ax - w / 2).clamp(work.left + 8, (work.right - w - 8).max(work.left + 8));
+    let below = ay + 10;
+    let y = if below + h <= work.bottom - 8 {
+        below
+    } else {
+        (ay - h - 10).max(work.top + 8)
+    };
+    (x, y)
+}
+
+fn flyout_needs_reanchor(current_left: i32, current_top: i32, target_x: i32, target_y: i32) -> bool {
+    (current_left - target_x).abs() > 2 || (current_top - target_y).abs() > 2
+}
+
+fn clear_active_flyout_anchor_for_session(
+    slot: &mut Option<(u64, (i32, i32))>,
+    my_open_count: u64,
+    current_open_count: u64,
+) -> bool {
+    if is_current_open_session(my_open_count, current_open_count) {
+        slot.take().is_some()
+    } else {
+        false
+    }
+}
+
+struct ActiveFlyoutAnchorCleanup(u64);
+
+impl Drop for ActiveFlyoutAnchorCleanup {
+    fn drop(&mut self) {
+        let mut guard = ACTIVE_FLYOUT_ANCHOR.lock().unwrap_or_else(|e| e.into_inner());
+        if clear_active_flyout_anchor_for_session(
+            &mut guard,
+            self.0,
+            OPEN_COUNT.load(Ordering::SeqCst),
+        ) {
+            ACTIVE_FLYOUT_HWND.store(0, Ordering::SeqCst);
+        }
+    }
+}
+
+struct ReanchorGuard;
+
+impl Drop for ReanchorGuard {
+    fn drop(&mut self) {
+        REANCHORING_FLYOUT.store(false, Ordering::SeqCst);
+    }
+}
+
+fn set_active_flyout_anchor(flyout: HWND, open_count: u64, anchor: (i32, i32)) {
+    if is_current_open_session(open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
+        if let Ok(mut guard) = ACTIVE_FLYOUT_ANCHOR.lock() {
+            *guard = Some((open_count, anchor));
+        }
+        ACTIVE_FLYOUT_HWND.store(flyout.0 as isize, Ordering::SeqCst);
+    }
+}
+
+fn reanchor_flyout_if_drifted(flyout: HWND) {
+    if REANCHORING_FLYOUT.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _guard = ReanchorGuard;
+    unsafe {
+        if !IsWindow(Some(flyout)).as_bool() || !IsWindowVisible(flyout).as_bool() {
+            return;
+        }
+        let anchor = {
+            let Ok(guard) = ACTIVE_FLYOUT_ANCHOR.try_lock() else { return };
+            match *guard {
+                Some((_, a)) => a,
+                None => return,
+            }
+        };
+        let mut rect = RECT::default();
+        if GetWindowRect(flyout, &mut rect).is_err() {
+            return;
+        }
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if w <= 50 || h <= 20 {
+            return;
+        }
+        let point = POINT { x: anchor.0, y: anchor.1 };
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let _ = GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let (target_x, target_y) = compute_flyout_origin(anchor, (w, h), mi.rcWork);
+        if flyout_needs_reanchor(rect.left, rect.top, target_x, target_y) {
+            let _ = SetWindowPos(
+                flyout,
+                None,
+                target_x,
+                target_y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS,
+            );
+        }
+    }
+}
+
+/// Event-driven WinEvent hook entry point: snaps the overflow flyout back to its Fern anchor
+/// immediately if Windows Explorer repositions or resizes it (e.g. after `NIM_DELETE`).
+pub fn handle_flyout_location_change(hwnd: HWND) {
+    if !FLYOUT_OPEN.load(Ordering::Relaxed) {
+        return;
+    }
+    let active = ACTIVE_FLYOUT_HWND.load(Ordering::Relaxed);
+    if active == 0 || active != hwnd.0 as isize {
+        return;
+    }
+    reanchor_flyout_if_drifted(hwnd);
+}
+
 fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
     unsafe {
         let mut cursor = POINT::default();
@@ -415,9 +550,7 @@ fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
             (280, 220)
         };
 
-        let x = (ax - w / 2).clamp(work.left + 8, (work.right - w - 8).max(work.left + 8));
-        let below = ay + 10;
-        let y = if below + h <= work.bottom - 8 { below } else { (ay - h - 10).max(work.top + 8) };
+        let (x, y) = compute_flyout_origin((ax, ay), (w, h), work);
         let _ = SetWindowPos(flyout, Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
         if !SetForegroundWindow(flyout).as_bool() {
             let _ = restore_foreground(flyout);
@@ -583,6 +716,14 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
         leave_taskbar_focus(flyout, close_open_count);
         if is_current_open_session(close_open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
             FLYOUT_OPEN.store(false, Ordering::SeqCst);
+            let mut guard = ACTIVE_FLYOUT_ANCHOR.lock().unwrap_or_else(|e| e.into_inner());
+            if clear_active_flyout_anchor_for_session(
+                &mut guard,
+                close_open_count,
+                OPEN_COUNT.load(Ordering::SeqCst),
+            ) {
+                ACTIVE_FLYOUT_HWND.store(0, Ordering::SeqCst);
+            }
             if let Some(ref a) = app {
                 let _ = a.emit("tray-flyout-state", false);
             }
@@ -596,6 +737,14 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
     let mut opening = Some(OpeningFlag);
     let my_open_count = OPEN_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
     let _reveal_cleanup = TempTrayRevealCleanup(my_open_count);
+    let _anchor_cleanup = ActiveFlyoutAnchorCleanup(my_open_count);
+    let resolved_anchor = anchor.unwrap_or_else(|| {
+        let mut c = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut c);
+        }
+        (c.x, c.y - 4)
+    });
     let _ = crate::commands::dismiss_start_menu_if_open();
     let previous = unsafe { GetForegroundWindow() };
     let usable = !previous.0.is_null()
@@ -659,7 +808,7 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
                     }
                     if let Some(flyout) = find_overflow_window() {
                         if unsafe { IsWindowVisible(flyout) }.as_bool() {
-                            place_flyout(flyout, anchor);
+                            place_flyout(flyout, Some(resolved_anchor));
                             break;
                         }
                     }
@@ -671,7 +820,7 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
                 for _ in 0..60 {
                     if let Some(flyout) = find_overflow_window() {
                         if unsafe { IsWindowVisible(flyout) }.as_bool() {
-                            place_flyout(flyout, anchor);
+                            place_flyout(flyout, Some(resolved_anchor));
                             opened = true;
                             break;
                         }
@@ -685,7 +834,7 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
     }
 
     if !opened {
-        opened = open_with_shortcut(anchor);
+        opened = open_with_shortcut(Some(resolved_anchor));
         crate::diagnostics::log(&format!("tray: open_with_shortcut opened={opened}"));
     }
 
@@ -693,6 +842,9 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
     drop(_guard);
 
     if opened {
+        if let Some(flyout) = find_overflow_window() {
+            set_active_flyout_anchor(flyout, my_open_count, resolved_anchor);
+        }
         FLYOUT_OPEN.store(true, Ordering::SeqCst);
         if let Some(ref a) = app {
             let _ = a.emit("tray-flyout-state", true);
@@ -712,13 +864,44 @@ pub fn open_native_tray(app: Option<AppHandle>, anchor: Option<(i32, i32)>) {
             }
             match find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
                 Some(flyout) => unsafe {
-                    if flyout_owns_focus() {
-                        let _ = SetWindowPos(flyout, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    if ACTIVE_FLYOUT_HWND.load(Ordering::Relaxed) != flyout.0 as isize {
+                        set_active_flyout_anchor(flyout, my_open_count, resolved_anchor);
+                    }
+                    reanchor_flyout_if_drifted(flyout);
+                    if foreground_is_overflow_flyout(flyout) && !visible_win32_menu_exists() {
+                        let _ = SetWindowPos(
+                            flyout,
+                            Some(HWND_TOPMOST),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
                     }
                 },
                 None => {
-                    crate::diagnostics::log("tray: flyout closed");
-                    break;
+                    // Confirm closure across a brief 2x30ms window so a 1-frame Explorer XAML
+                    // rebuild on NIM_DELETE does not prematurely tear down the session.
+                    let mut reappeared = false;
+                    for _ in 0..2 {
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        if !is_current_open_session(my_open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
+                            break;
+                        }
+                        if let Some(flyout) = find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
+                            if ACTIVE_FLYOUT_HWND.load(Ordering::Relaxed) != flyout.0 as isize {
+                                set_active_flyout_anchor(flyout, my_open_count, resolved_anchor);
+                            }
+                            reanchor_flyout_if_drifted(flyout);
+                            reappeared = true;
+                            break;
+                        }
+                    }
+                    if !reappeared {
+                        crate::diagnostics::log("tray: flyout closed");
+                        break;
+                    }
                 }
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1010,5 +1193,58 @@ mod tests {
         );
         assert_eq!(slot, None);
         assert_eq!(take_temp_tray_reveal_for_session(&mut slot, 2, 2), None);
+    }
+
+    #[test]
+    fn compute_flyout_origin_reanchors_flush_above_dock_when_height_shrinks() {
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let anchor = (942, 1029);
+
+        // Initial 2-row overflow (280x140): opens above dock, centered on anchor.x.
+        assert_eq!(compute_flyout_origin(anchor, (280, 140), work), (802, 879));
+
+        // After quitting an app (NIM_DELETE), overflow shrinks to 1-row (160x56):
+        // must re-center on anchor.x and sit flush above anchor.y (no floating gap).
+        assert_eq!(compute_flyout_origin(anchor, (160, 56), work), (862, 963));
+
+        // Top anchor (from Notch): opens below anchor.y.
+        let top_anchor = (960, 44);
+        assert_eq!(compute_flyout_origin(top_anchor, (240, 120), work), (840, 54));
+
+        // Clamps inside monitor work area near screen edges.
+        assert_eq!(compute_flyout_origin((20, 1029), (240, 100), work), (8, 919));
+        assert_eq!(compute_flyout_origin((1910, 1029), (240, 100), work), (1672, 919));
+    }
+
+    #[test]
+    fn flyout_needs_reanchor_ignores_sub_2px_jitter_and_catches_corner_teleport() {
+        assert!(!flyout_needs_reanchor(862, 963, 862, 963));
+        assert!(!flyout_needs_reanchor(864, 961, 862, 963));
+        assert!(flyout_needs_reanchor(865, 963, 862, 963));
+        // Explorer teleporting to Windows bottom-right corner (~1700, 960).
+        assert!(flyout_needs_reanchor(1700, 960, 862, 963));
+    }
+
+    #[test]
+    fn flyout_focus_class_rejects_empty_and_unrelated_windows() {
+        assert!(is_flyout_focus_class("TopLevelWindowForOverflowXamlIsland"));
+        assert!(is_flyout_focus_class("NotifyIconOverflowWindow"));
+        assert!(is_flyout_focus_class("Shell_TrayWnd"));
+        assert!(is_flyout_focus_class("Shell_SecondaryTrayWnd"));
+        assert!(!is_flyout_focus_class(""));
+        assert!(!is_flyout_focus_class("#32768"));
+        assert!(!is_flyout_focus_class("Gemini.AppLauncher.MessageWindow"));
+        assert!(!is_flyout_focus_class("Chrome_WidgetWin_1"));
+    }
+
+    #[test]
+    fn active_flyout_anchor_cleanup_respects_session_ownership() {
+        let mut slot = Some((2u64, (942, 1029)));
+        // Stale session 1 must not clear session 2's anchor.
+        assert!(!clear_active_flyout_anchor_for_session(&mut slot, 1, 2));
+        assert_eq!(slot, Some((2, (942, 1029))));
+        // Owning session 2 clears it.
+        assert!(clear_active_flyout_anchor_for_session(&mut slot, 2, 2));
+        assert_eq!(slot, None);
     }
 }

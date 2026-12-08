@@ -360,13 +360,21 @@ unsafe extern "system" fn window_change_event_proc(
 
 unsafe extern "system" fn taskbar_event_proc(
     _h_win_event_hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
-    _event: u32,
+    event: u32,
     hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
+    id_object: i32,
+    id_child: i32,
     _dw_event_thread: u32,
     _dwms_event_time: u32,
 ) {
+    use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW};
+    if id_object == 0
+        && id_child == 0
+        && (event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_SHOW)
+    {
+        crate::tray_icons::handle_flyout_location_change(hwnd);
+    }
+
     if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
         let mut class_name = [0u8; 256];
         let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
