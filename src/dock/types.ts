@@ -56,6 +56,7 @@ export interface DockPreviewTooltipProps {
   app: AppInfo;
   previews: { hwnd: number; title: string; image: string }[];
   capturePending?: boolean;
+  zoom?: number;
   onClosePreview: (e: React.MouseEvent, hwnd: number) => void;
   onSelectPreview: (hwnd: number) => void;
   renderMedia: (app: AppInfo) => React.ReactNode;

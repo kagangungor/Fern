@@ -10,6 +10,11 @@ export function isBrowserHost(path: string) {
   return HOST_PROCESSES.some(host => p.includes(host));
 }
 
+export function profileDirectory(args?: string): string | undefined {
+  const m = args?.match(/--profile-directory=(?:"([^"]+)"|(\S+))/);
+  return m ? (m[1] ?? m[2]) : undefined;
+}
+
 // Stable identity for a dock item.
 export function appIdentity(p: string, executable?: string, name?: string) {
   if (!p) return "";

@@ -729,6 +729,35 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     is_desktop_focused = false;
                 }
 
+                // Maximized-owner protection: keep Smart Dock and Notch hidden when a popup or
+                // dialog opens over a maximized owner window on the same monitor, without hiding
+                // Smart Dock while the hidden-icons overflow flyout is active.
+                if !hwnd.is_invalid() && !is_known_shell && !should_overlap {
+                    let dock_overflow_active = is_overflow_flyout_active(hwnd);
+                    let owner_monitor = if dock_overflow_active {
+                        None
+                    } else {
+                        maximized_owner_monitor(hwnd)
+                    };
+                    if should_inherit_maximized_owner(
+                        !hwnd.is_invalid(),
+                        is_known_shell,
+                        should_overlap,
+                        dock_overflow_active,
+                        owner_monitor.is_some(),
+                    ) {
+                        if let Some((owner_screen, owner_rect)) = owner_monitor {
+                            should_overlap = true;
+                            should_notch_overlap = true;
+                            if let Some((_, _, covers)) = fg_info.as_mut() {
+                                *covers = true;
+                            } else {
+                                fg_info = Some((owner_screen, owner_rect, true));
+                            }
+                        }
+                    }
+                }
+
                 // Overlap only counts on the monitor the foreground window is on, unless another
                 // monitor has a maximized/fullscreen/covering window in front on its z-order.
                 let monitor_of = |label: &str| {
@@ -1003,6 +1032,32 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         crate::direct_flip::sync_window(&ov_win, "overlay", should_hide);
                     }
 
+                    let any_panel_still_visible = handle_visibility
+                        .webview_windows()
+                        .into_iter()
+                        .any(|(label, win)| {
+                            (is_dock_label(&label) || is_notch_label(&label))
+                                && win.hwnd().ok().is_some_and(|h| IsWindowVisible(h).as_bool())
+                        });
+                    let pause_hooks_enabled = crate::direct_flip::is_pause_hooks_enabled(&handle_visibility);
+                    let shutting_down = crate::state::SHUTTING_DOWN.load(Ordering::Relaxed);
+                    let pause_kb = crate::direct_flip::should_pause_keyboard_hook(
+                        df_enabled,
+                        pause_hooks_enabled,
+                        current_is_fs && !shutting_down,
+                        kb_focus_label.is_some(),
+                        dock_busy,
+                    );
+                    let pause_mouse = crate::direct_flip::should_pause_mouse_hook(
+                        df_enabled,
+                        pause_hooks_enabled,
+                        current_is_fs && !shutting_down,
+                        kb_focus_label.is_some(),
+                        dock_busy,
+                        any_panel_still_visible,
+                    );
+                    crate::direct_flip::sync_input_hooks(&handle_visibility, pause_kb, pause_mouse);
+
                     crate::memory_saver::set_fullscreen_relaxed(any_real_fullscreen);
                 }
 
@@ -1258,6 +1313,140 @@ fn rect_overlaps_notch(
     fg_rect.left < n_right - 4 && fg_rect.right > n_left + 4 && fg_rect.top < trigger_y - 4
 }
 
+fn is_overflow_flyout_class(class: &str) -> bool {
+    matches!(
+        class,
+        "TopLevelWindowForOverflowXamlIsland" | "NotifyIconOverflowWindow"
+    )
+}
+
+fn is_overflow_flyout_active(hwnd: HWND) -> bool {
+    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowA, GetAncestor, GetClassNameA, GA_ROOT,
+    };
+
+    const OVERFLOW_CLASSES: [&std::ffi::CStr; 2] = [
+        c"TopLevelWindowForOverflowXamlIsland",
+        c"NotifyIconOverflowWindow",
+    ];
+
+    unsafe {
+        if !hwnd.is_invalid() {
+            let root = GetAncestor(hwnd, GA_ROOT);
+            let target = if !root.is_invalid() && !root.0.is_null() {
+                root
+            } else {
+                hwnd
+            };
+            let mut buf = [0u8; 64];
+            let len = GetClassNameA(target, &mut buf).max(0) as usize;
+            if let Ok(class) = std::str::from_utf8(&buf[..len]) {
+                if is_overflow_flyout_class(class) {
+                    return true;
+                }
+            }
+        }
+
+        OVERFLOW_CLASSES.iter().any(|class| {
+            FindWindowA(
+                windows::core::PCSTR(class.as_ptr() as *const u8),
+                windows::core::PCSTR::null(),
+            )
+            .ok()
+            .is_some_and(|w| {
+                if w.is_invalid() || !IsWindowVisible(w).as_bool() {
+                    return false;
+                }
+                let mut cloaked = 0u32;
+                !(DwmGetWindowAttribute(
+                    w,
+                    DWMWA_CLOAKED,
+                    &mut cloaked as *mut _ as *mut _,
+                    std::mem::size_of::<u32>() as u32,
+                )
+                .is_ok()
+                    && cloaked != 0)
+            })
+        })
+    }
+}
+
+fn should_inherit_maximized_owner(
+    has_hwnd: bool,
+    is_known_shell: bool,
+    should_overlap: bool,
+    dock_overflow_active: bool,
+    has_maximized_owner: bool,
+) -> bool {
+    has_hwnd && !is_known_shell && !should_overlap && !dock_overflow_active && has_maximized_owner
+}
+
+/// Walks `GW_OWNER` up to 8 hops to find a visible, non-minimized, maximized owner on the
+/// same monitor as `hwnd`, returning `(owner_monitor_rect, owner_window_rect)`.
+fn maximized_owner_monitor(
+    hwnd: HWND,
+) -> Option<(
+    windows::Win32::Foundation::RECT,
+    windows::Win32::Foundation::RECT,
+)> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindow, GetWindowRect, IsIconic, IsZoomed, GW_OWNER,
+    };
+
+    if hwnd.is_invalid() {
+        return None;
+    }
+    let hwnd_mon = monitor_rect_for_hwnd(hwnd)?;
+    let mut current = hwnd;
+    unsafe {
+        for _ in 0..8 {
+            let Ok(owner) = GetWindow(current, GW_OWNER) else {
+                break;
+            };
+            if owner.is_invalid() || owner == current {
+                break;
+            }
+            let mut cloaked = 0u32;
+            let is_cloaked = DwmGetWindowAttribute(
+                owner,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut _ as *mut _,
+                std::mem::size_of::<u32>() as u32,
+            )
+            .is_ok()
+                && cloaked != 0;
+            if !is_cloaked
+                && IsWindowVisible(owner).as_bool()
+                && !IsIconic(owner).as_bool()
+                && IsZoomed(owner).as_bool()
+                && monitor_rect_for_hwnd(owner) == Some(hwnd_mon)
+            {
+                let h_monitor = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                let mut owner_rect = RECT::default();
+                if !h_monitor.is_invalid()
+                    && GetMonitorInfoA(h_monitor, &mut mi).as_bool()
+                    && GetWindowRect(owner, &mut owner_rect).is_ok()
+                    && rect_intersects_monitor(owner_rect, mi.rcMonitor)
+                {
+                    return Some((mi.rcMonitor, owner_rect));
+                }
+            }
+            current = owner;
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1471,5 +1660,28 @@ mod tests {
             RECT { left: 1923, top: 0, right: 3840, bottom: 1080 },
             screen
         ));
+    }
+
+    #[test]
+    fn maximized_owner_inheritance_respects_shell_and_dock_overflow_guards() {
+        use super::{is_overflow_flyout_class, should_inherit_maximized_owner};
+
+        // Popup/dialog owned by a maximized window on the same monitor inherits overlap.
+        assert!(should_inherit_maximized_owner(true, false, false, false, true));
+
+        // Any guard condition blocks inheritance.
+        assert!(!should_inherit_maximized_owner(false, false, false, false, true));
+        assert!(!should_inherit_maximized_owner(true, true, false, false, true));
+        assert!(!should_inherit_maximized_owner(true, false, true, false, true));
+        assert!(!should_inherit_maximized_owner(true, false, false, true, true));
+        assert!(!should_inherit_maximized_owner(true, false, false, false, false));
+
+        // Both Windows 11 XAML and Windows 10 legacy overflow flyout classes are recognized.
+        assert!(is_overflow_flyout_class("TopLevelWindowForOverflowXamlIsland"));
+        assert!(is_overflow_flyout_class("NotifyIconOverflowWindow"));
+        assert!(!is_overflow_flyout_class("#32768"));
+        assert!(!is_overflow_flyout_class("Chrome_WidgetWin_1"));
+        assert!(!is_overflow_flyout_class("Shell_TrayWnd"));
+        assert!(!is_overflow_flyout_class(""));
     }
 }

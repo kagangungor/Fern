@@ -179,9 +179,9 @@ pub async fn init_notch_window(app: &AppHandle, main_win: tauri::WebviewWindow, 
 #[tauri::command]
 pub fn hide_native_osd() {
     unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, ShowWindow, SW_HIDE};
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, ShowWindowAsync, SW_HIDE};
         let class1 = windows::core::PCSTR(c"NativeHWNDHost".as_ptr() as *const u8);
-        if let Ok(hwnd) = FindWindowA(class1, windows::core::PCSTR::null()) { let _ = ShowWindow(hwnd, SW_HIDE); }
+        if let Ok(hwnd) = FindWindowA(class1, windows::core::PCSTR::null()) { let _ = ShowWindowAsync(hwnd, SW_HIDE); }
     }
 }
 

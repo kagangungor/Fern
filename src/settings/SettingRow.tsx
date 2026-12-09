@@ -8,6 +8,7 @@ export function SettingRow({
   danger,
   divider = true,
   stacked,
+  nested,
   onClick,
   children,
 }: SettingRowProps) {
@@ -16,6 +17,7 @@ export function SettingRow({
     action ? "action" : "",
     danger ? "danger" : "",
     stacked ? "stacked" : "",
+    nested ? "nested" : "",
   ]
     .filter(Boolean)
     .join(" ");

@@ -253,7 +253,9 @@ pub fn send_win_chord(key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_
 }
 
 #[tauri::command]
-pub async fn get_active_windows() -> Vec<AppInfo> {
+pub async fn get_active_windows(app: AppHandle) -> Vec<AppInfo> {
+    let split_profiles = crate::utils::get_setting_str(&app, "fern-dock-split-profiles").as_deref() == Some("true")
+        || crate::utils::setting_flag("fern-dock-split-profiles");
     tauri::async_runtime::spawn_blocking(move || {
         use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
         // COM is needed here, each window's AppUserModelID comes from the shell property store.
@@ -262,6 +264,18 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
         let mut apps: Vec<AppInfo> = Vec::new();
         unsafe {
             let _ = EnumWindows(Some(enum_windows_proc), LPARAM(&mut apps as *mut Vec<AppInfo> as isize));
+        }
+
+        if split_profiles {
+            for app in &mut apps {
+                if let Some(profile) = app
+                    .hwnd
+                    .and_then(|h| super::icons::browser_window_profile(HWND(h as *mut _), &app.path))
+                {
+                    app.name = profile.name;
+                    app.args = profile.directory.map(|dir| format!("--profile-directory=\"{dir}\""));
+                }
+            }
         }
 
         let mut grouped: HashMap<String, AppInfo> = HashMap::new();

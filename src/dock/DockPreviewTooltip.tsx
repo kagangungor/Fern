@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { motion, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -18,6 +18,7 @@ export function DockPreviewTooltip({
   app,
   previews,
   capturePending = false,
+  zoom = 1,
   onClosePreview,
   onSelectPreview,
   renderMedia,
@@ -76,6 +77,11 @@ export function DockPreviewTooltip({
     sessionIdRef.current = ++nextLivePreviewSessionId;
   }
   const surfaceRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const tipRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  const syncFallbackRef = useRef<(() => void) | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const [fallbackLiveHwnds, setFallbackLiveHwnds] = useState<Set<number>>(() => new Set());
   const hasFallbackLiveRef = useRef(false);
   hasFallbackLiveRef.current = fallbackLiveHwnds.size > 0;
@@ -90,6 +96,10 @@ export function DockPreviewTooltip({
   useEffect(() => {
     const sid = sessionIdRef.current;
     return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
       invoke('clear_live_thumbnails', { sessionId: sid }).catch(() => {});
     };
   }, []);
@@ -127,10 +137,47 @@ export function DockPreviewTooltip({
   const previewMediaNode = renderPreviewMedia ? renderPreviewMedia(app) : null;
   const hasPreviewMedia = Boolean(previewMediaNode);
 
+  const effectiveZoom = zoom || 1;
+  const maxItemsWidth = Math.max(240, (window.innerWidth - 16) / effectiveZoom - 28);
+  const gaps = 12 * Math.max(0, previews.length - 1);
+  const fit = previews.length > 0 ? Math.min(1, (maxItemsWidth - gaps) / (220 * previews.length)) : 1;
+  const minCardWidth = showCommActions ? 170 : 130;
+  const itemWidth = Math.round(Math.max(minCardWidth, 220 * fit));
+
+  const lastAppKeyRef = useRef(`${app.path}:${app.name}`);
+
+  useLayoutEffect(() => {
+    const appKey = `${app.path}:${app.name}`;
+    if (lastAppKeyRef.current !== appKey) {
+      lastAppKeyRef.current = appKey;
+      if (shift !== 0) {
+        setShift(0);
+        return;
+      }
+    }
+    const el = tipRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const margin = 8;
+    let delta = 0;
+    if (rect.left < margin) {
+      delta = margin - rect.left;
+    } else if (rect.right > window.innerWidth - margin) {
+      delta = window.innerWidth - margin - rect.right;
+    }
+    if (Math.abs(delta) > 0.5) {
+      setShift((s) => s + delta / effectiveZoom);
+    }
+  }, [app.path, app.name, previews.length, itemWidth, effectiveZoom, shift]);
+
   useEffect(() => {
-    if (!isPresent) return;
+    if (!isPresent) {
+      syncFallbackRef.current = null;
+      return;
+    }
     const sid = sessionIdRef.current;
     if (!missingKey) {
+      syncFallbackRef.current = null;
       setFallbackLiveHwnds(new Set());
       invoke('clear_live_thumbnails', { sessionId: sid }).catch(() => {});
       return;
@@ -141,31 +188,50 @@ export function DockPreviewTooltip({
     const syncFallback = async () => {
       if (cancelled) return;
       const dpr = window.devicePixelRatio || 1;
+      const container = listRef.current?.getBoundingClientRect();
       const targets: { hwnd: number; x: number; y: number; width: number; height: number }[] = [];
       for (const hwnd of missingHwnds) {
         const el = surfaceRefs.current.get(hwnd);
         if (!el) continue;
         const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          targets.push({
-            hwnd,
-            x: Math.round(r.left * dpr),
-            y: Math.round(r.top * dpr),
-            width: Math.round(r.width * dpr),
-            height: Math.round(r.height * dpr),
-          });
+        if (r.width <= 0 || r.height <= 0) continue;
+        let left = r.left;
+        let right = r.right;
+        if (container) {
+          if (r.right <= container.left + 2 || r.left >= container.right - 2) continue;
+          left = Math.max(left, container.left);
+          right = Math.min(right, container.right);
+          if (right - left < 8) continue;
         }
+        targets.push({
+          hwnd,
+          x: Math.round(left * dpr),
+          y: Math.round(r.top * dpr),
+          width: Math.round((right - left) * dpr),
+          height: Math.round(r.height * dpr),
+        });
       }
-      if (targets.length === 0) return;
+      if (targets.length === 0) {
+        if (!cancelled) {
+          setFallbackLiveHwnds((prev) => (prev.size === 0 ? prev : new Set()));
+        }
+        invoke('clear_live_thumbnails', { sessionId: sid }).catch(() => {});
+        return;
+      }
       try {
         const active = await invoke<number[]>('set_live_thumbnails', {
           targets,
           clientAreaOnly: false,
           sessionId: sid,
         });
-        if (!cancelled && active) setFallbackLiveHwnds(new Set(active));
+        if (!cancelled && active) {
+          setFallbackLiveHwnds((prev) =>
+            prev.size === active.length && active.every((h) => prev.has(h)) ? prev : new Set(active)
+          );
+        }
       } catch {}
     };
+    syncFallbackRef.current = syncFallback;
     const rafId = requestAnimationFrame(() => {
       syncFallback();
       t1 = setTimeout(syncFallback, 80);
@@ -173,15 +239,20 @@ export function DockPreviewTooltip({
     });
     return () => {
       cancelled = true;
+      if (syncFallbackRef.current === syncFallback) {
+        syncFallbackRef.current = null;
+      }
       cancelAnimationFrame(rafId);
       if (t1) clearTimeout(t1);
       if (t2) clearTimeout(t2);
     };
-  }, [missingKey, showCommActions, hasPreviewMedia, isPresent]);
+  }, [missingKey, showCommActions, hasPreviewMedia, isPresent, itemWidth, shift]);
 
   return (
     <motion.div
+      ref={tipRef}
       className={`preview-tooltip ${previews.length > 1 ? 'multi' : ''}`}
+      style={{ left: `calc(50% + ${shift}px)` }}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -191,11 +262,32 @@ export function DockPreviewTooltip({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      <div className="preview-items">
+      <div
+        ref={listRef}
+        className="preview-items"
+        style={{ maxWidth: maxItemsWidth }}
+        onWheel={(e) => {
+          if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth) {
+            e.stopPropagation();
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.preventDefault();
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }
+        }}
+        onScroll={() => {
+          if (scrollRafRef.current !== null) return;
+          scrollRafRef.current = requestAnimationFrame(() => {
+            scrollRafRef.current = null;
+            syncFallbackRef.current?.();
+          });
+        }}
+      >
         {previews.map((prev, idx) => (
             <div
               key={prev.hwnd}
               className="preview-item"
+              style={{ width: itemWidth }}
               onClick={() => {
                 invoke('clear_live_thumbnails').catch(() => {});
                 onSelectPreview(prev.hwnd);

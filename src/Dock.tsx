@@ -26,6 +26,7 @@ import {
 import type { AppInfo, AppMediaSession, RecycleBinStatus, DockDrive } from './dock/types';
 import {
   isBrowserHost,
+  profileDirectory,
   appIdentity,
   packageFamilyFromAumid,
   packageFamilyFromWindowsAppsPath,
@@ -55,6 +56,7 @@ import { RenamePopup } from './dock/RenamePopup';
 
 export {
   isBrowserHost,
+  profileDirectory,
   appIdentity,
   packageFamilyFromAumid,
   packageFamilyFromWindowsAppsPath,
@@ -474,15 +476,16 @@ const Dock = memo(function Dock() {
       if (dockRef.current) {
         const rect = dockRef.current.getBoundingClientRect();
         const hasPreview = !!previewData;
-        const left = Math.floor(rect.left);
-        const top = Math.floor(rect.top);
-        const right = Math.ceil(rect.right);
+        const tip = hasPreview ? document.querySelector('.preview-tooltip')?.getBoundingClientRect() : null;
+        const left = Math.floor(Math.min(rect.left - (hasPreview ? 500 : 0), tip?.left ?? rect.left));
+        const right = Math.ceil(Math.max(rect.right + (hasPreview ? 500 : 0), tip?.right ?? rect.right));
+        const top = Math.floor(Math.min(rect.top - (hasPreview ? 320 : 0), tip?.top ?? rect.top));
         const bottom = Math.ceil(rect.bottom);
         const next = {
-          x: left - (hasPreview ? 500 : 0),
-          y: top - (hasPreview ? 320 : 0),
-          width: (right - left) + (hasPreview ? 1000 : 0),
-          height: (bottom - top) + (hasPreview ? 320 : 0)
+          x: left,
+          y: top,
+          width: right - left,
+          height: bottom - top
         };
         // Only the shown, expanded dock (no preview padding) defines the overlap footprint. The hidden
         // pill is much narrower, and testing overlap against it made the dock flicker in and out.
@@ -591,7 +594,7 @@ const Dock = memo(function Dock() {
 
       const pinned = await invoke<AppInfo[]>('load_pinned_apps');
       setPinnedApps(pinned.map(a => ({ ...a, is_pinned: true })));
-      pinned.forEach(app => fetchIcon(app.path));
+      pinned.forEach(app => fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined));
 
       // Warm the installed apps cache so the add-app popup opens with data.
       invoke<AppInfo[]>('get_installed_apps').catch(() => {});
@@ -664,6 +667,8 @@ const Dock = memo(function Dock() {
     };
   }, []);
 
+  const pollWindowsRef = useRef<() => void>(() => {});
+
   useSettingsSync(
     {
       "fern-dock-mode": refreshDockMode,
@@ -691,6 +696,20 @@ const Dock = memo(function Dock() {
       "fern-dock-show-end-task": (v) => setShowEndTask(v !== false && v !== "false"),
       "fern-dock-menu-items": (v) => setMenuItems(parseMenuItems(v)),
       "fern-dock-names": (v) => setDockNames(parseDockNames(v)),
+      "fern-dock-split-profiles": () => {
+        for (const key of Object.keys(iconsRef.current)) {
+          if (isBrowserHost(key)) {
+            delete iconsRef.current[key];
+          }
+        }
+        setIconsTick(t => t + 1);
+        pinnedApps.forEach(app => {
+          if (isBrowserHost(app.path)) {
+            fetchIcon(app.path, app.name);
+          }
+        });
+        pollWindowsRef.current();
+      },
       "fern-scale": setScale,
     }
   );
@@ -716,6 +735,7 @@ const Dock = memo(function Dock() {
       running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
     };
 
+    pollWindowsRef.current = poll;
     poll();
     invoke<number[]>("get_attention_windows").then(setAttentionHwnds).catch(() => {});
 
@@ -779,7 +799,7 @@ const Dock = memo(function Dock() {
       await invoke('clear_icon_cache');
       iconsRef.current = {};
       setIconsTick(t => t + 1);
-      pinnedApps.forEach(app => fetchIcon(app.path));
+      pinnedApps.forEach(app => fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined));
     } catch (e) {
       console.error("Failed to clear icon cache:", e);
     }
@@ -1133,10 +1153,14 @@ const Dock = memo(function Dock() {
     const matchedRunningKeys = new Set<string>();
 
     const findRunningApp = (p: AppInfo) => {
+      const pinProfile = profileDirectory(p.args) ?? 'Default';
+      const sameProfile = (a: AppInfo) =>
+        !isBrowserHost(a.path) || (profileDirectory(a.args) ?? pinProfile) === pinProfile;
+
       // 1. Try exact match by identity
       const id = appIdentity(p.path, p.executable, p.name);
       let running = runningMap.get(id);
-      if (running) {
+      if (running && sameProfile(running)) {
         matchedRunningKeys.add(appIdentity(running.path, running.executable, running.name));
         return running;
       }
@@ -1144,7 +1168,7 @@ const Dock = memo(function Dock() {
       // 2. Try match by path (without executable)
       const pathId = appIdentity(p.path);
       running = runningMap.get(pathId);
-      if (running) {
+      if (running && sameProfile(running)) {
         matchedRunningKeys.add(appIdentity(running.path, running.executable, running.name));
         return running;
       }
@@ -1159,6 +1183,7 @@ const Dock = memo(function Dock() {
           !matchedRunningKeys.has(itemKey(a))
           && !isIdentifier(a.path)
           && !areDistinctExeInstalls(p.path, a.path)
+          && sameProfile(a)
           && a.executable?.toLowerCase() === targetExe
         );
         if (found) {
@@ -1174,6 +1199,7 @@ const Dock = memo(function Dock() {
           if (matchedRunningKeys.has(itemKey(a))) return false;
           if (isIdentifier(a.path)) return false;
           if (areDistinctExeInstalls(p.path, a.path)) return false;
+          if (!sameProfile(a)) return false;
           const runExe = a.executable?.toLowerCase() || a.path.split('/').pop()?.split('\\').pop()?.toLowerCase() || "";
           return runExe === pinFilename || runExe === `${pinFilename}.exe` || `${runExe}.exe` === pinFilename;
         });
@@ -1658,7 +1684,12 @@ const Dock = memo(function Dock() {
     ];
     // The same area the backend's hit test gives an open preview.
     if (previewData && bar) {
-      wanted.push({ x: bar.x - 500, y: bar.y - 320, width: bar.width + 1000, height: bar.height + 320 });
+      const tip = document.querySelector('.preview-tooltip')?.getBoundingClientRect();
+      const left = Math.floor(Math.min(bar.left - 500, tip?.left ?? bar.left));
+      const right = Math.ceil(Math.max(bar.right + 500, tip?.right ?? bar.right));
+      const top = Math.floor(Math.min(bar.top - 320, tip?.top ?? bar.top));
+      const bottom = Math.ceil(Math.max(bar.bottom, tip?.bottom ?? bar.bottom));
+      wanted.push({ x: left, y: top, width: right - left, height: bottom - top });
     }
     sendDockRegion(wanted);
   };
@@ -1995,6 +2026,7 @@ const Dock = memo(function Dock() {
                       app={app}
                       previews={previewData.previews}
                       capturePending={previewData.capturePending}
+                      zoom={scale}
                       onClosePreview={handleClosePreview}
                       onSelectPreview={handleSelectPreview}
                       renderMedia={renderAppIcon}
@@ -2123,6 +2155,7 @@ const Dock = memo(function Dock() {
                         app={app}
                         previews={previewData.previews}
                         capturePending={previewData.capturePending}
+                        zoom={scale}
                         onClosePreview={handleClosePreview}
                         onSelectPreview={handleSelectPreview}
                         renderMedia={renderAppIcon}
@@ -2242,6 +2275,7 @@ const Dock = memo(function Dock() {
                       app={app}
                       previews={previewData.previews}
                       capturePending={previewData.capturePending}
+                      zoom={scale}
                       onClosePreview={handleClosePreview}
                       onSelectPreview={handleSelectPreview}
                       renderMedia={renderAppIcon}

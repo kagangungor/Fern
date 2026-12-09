@@ -154,6 +154,9 @@ export function useSettings() {
   const [directFlipProtection, setDirectFlipProtection] = useState(
     () => localStorage.getItem("fern-direct-flip-protection") !== "false"
   );
+  const [directFlipPauseHooks, setDirectFlipPauseHooks] = useState(
+    () => localStorage.getItem("fern-direct-flip-pause-hooks") === "true"
+  );
   const [webviewDisableGpu, setWebviewDisableGpu] = useState(
     () => localStorage.getItem("fern-webview-disable-gpu") === "true"
   );
@@ -349,6 +352,7 @@ export function useSettings() {
       apply(getVal("fern-time-format-24h"), setTimeFormat24h, readBool);
       apply(getVal("fern-memory-saver"), setMemorySaver, readBool);
       apply(getVal("fern-direct-flip-protection"), setDirectFlipProtection, readBool);
+      apply(getVal("fern-direct-flip-pause-hooks"), setDirectFlipPauseHooks, readBool);
       apply(getVal("fern-webview-disable-gpu"), setWebviewDisableGpu, readBool);
       apply(getVal("fern-show-update-indicator"), setShowUpdateIndicator, readBool);
       apply(getVal("fern-auto-update"), setAutoUpdate, readBool);
@@ -566,6 +570,7 @@ export function useSettings() {
     "fern-week-start": (v: string) => setWeekStart((v as "auto" | "sunday" | "monday") || "auto"),
     "fern-memory-saver": setMemorySaver,
     "fern-direct-flip-protection": (v) => setDirectFlipProtection(v !== false && v !== "false"),
+    "fern-direct-flip-pause-hooks": (v) => setDirectFlipPauseHooks(v === true || v === "true"),
     "fern-webview-disable-gpu": (v) => setWebviewDisableGpu(v === true || v === "true"),
     "fern-low-battery-threshold": setLowBatteryThreshold,
     "fern-scale": setScale,
@@ -973,6 +978,12 @@ export function useSettings() {
     const next = !directFlipProtection;
     setDirectFlipProtection(next);
     saveSetting("fern-direct-flip-protection", String(next));
+  };
+
+  const toggleDirectFlipPauseHooks = () => {
+    const next = !directFlipPauseHooks;
+    setDirectFlipPauseHooks(next);
+    saveSetting("fern-direct-flip-pause-hooks", String(next));
   };
 
   const toggleWebviewDisableGpu = () => {
@@ -1505,6 +1516,8 @@ export function useSettings() {
     toggleMemorySaver,
     directFlipProtection,
     toggleDirectFlipProtection,
+    directFlipPauseHooks,
+    toggleDirectFlipPauseHooks,
     webviewDisableGpu,
     toggleWebviewDisableGpu,
     showUpdateIndicator,

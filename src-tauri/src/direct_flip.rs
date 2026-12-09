@@ -17,6 +17,7 @@
 //!   startup splash screen are never interrupted.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -26,6 +27,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 pub const SETTING_KEY: &str = "fern-direct-flip-protection";
+pub const PAUSE_HOOKS_SETTING_KEY: &str = "fern-direct-flip-pause-hooks";
+
+static KB_HOOK_PAUSED: AtomicBool = AtomicBool::new(false);
+static MOUSE_HOOK_PAUSED: AtomicBool = AtomicBool::new(false);
 
 fn hidden_windows() -> &'static Mutex<HashSet<String>> {
     static CELL: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -35,6 +40,12 @@ fn hidden_windows() -> &'static Mutex<HashSet<String>> {
 /// Default ON unless explicitly set to `"false"`.
 pub fn is_enabled(app: &AppHandle) -> bool {
     crate::utils::get_setting_str(app, SETTING_KEY).as_deref() != Some("false")
+}
+
+/// Optional (default OFF): pauses low-level Win32 input hooks under Direct-Flip protection.
+pub fn is_pause_hooks_enabled(app: &AppHandle) -> bool {
+    is_enabled(app)
+        && crate::utils::get_setting_str(app, PAUSE_HOOKS_SETTING_KEY).as_deref() == Some("true")
 }
 
 /// Returns true if this window is currently natively hidden by Direct-Flip protection.
@@ -100,6 +111,56 @@ pub(crate) fn should_hide_overlay(
     enabled && primary_monitor_is_fullscreen && !in_splash
 }
 
+pub(crate) fn should_pause_keyboard_hook(
+    df_enabled: bool,
+    pause_hooks_enabled: bool,
+    current_is_fs: bool,
+    has_keyboard_focus: bool,
+    dock_busy: bool,
+) -> bool {
+    df_enabled && pause_hooks_enabled && current_is_fs && !has_keyboard_focus && !dock_busy
+}
+
+/// Never pauses WH_MOUSE_LL while any Dock or Notch panel remains visible
+/// (e.g. on a secondary monitor or in Fixed mode), so visible panels stay clickable.
+pub(crate) fn should_pause_mouse_hook(
+    df_enabled: bool,
+    pause_hooks_enabled: bool,
+    current_is_fs: bool,
+    has_keyboard_focus: bool,
+    dock_busy: bool,
+    any_panel_still_visible: bool,
+) -> bool {
+    should_pause_keyboard_hook(
+        df_enabled,
+        pause_hooks_enabled,
+        current_is_fs,
+        has_keyboard_focus,
+        dock_busy,
+    ) && !any_panel_still_visible
+}
+
+pub fn sync_input_hooks(app: &AppHandle, pause_keyboard: bool, pause_mouse: bool) {
+    if KB_HOOK_PAUSED.swap(pause_keyboard, Ordering::SeqCst) != pause_keyboard {
+        crate::diagnostics::log(if pause_keyboard {
+            "direct_flip: keyboard hook paused"
+        } else {
+            "direct_flip: keyboard hook resumed"
+        });
+        let _ = app.run_on_main_thread(move || {
+            crate::services::set_keyboard_hook_paused(pause_keyboard);
+        });
+    }
+    if MOUSE_HOOK_PAUSED.swap(pause_mouse, Ordering::SeqCst) != pause_mouse {
+        crate::diagnostics::log(if pause_mouse {
+            "direct_flip: mouse hook paused"
+        } else {
+            "direct_flip: mouse hook resumed"
+        });
+        crate::services::set_mouse_hook_paused(pause_mouse);
+    }
+}
+
 /// Applies the desired native hidden state for a single window.
 ///
 /// Only hides windows that are currently visible (`IsWindowVisible == true`) so disabled panels
@@ -144,6 +205,7 @@ pub fn sync_window(win: &WebviewWindow, label: &str, should_hide: bool) {
 /// Restores all windows currently hidden by Direct-Flip protection (e.g. when the user disables
 /// the setting or during cleanup).
 pub fn restore_all(app: &AppHandle) {
+    sync_input_hooks(app, false, false);
     let labels: Vec<String> = hidden_windows()
         .lock()
         .ok()
@@ -210,5 +272,36 @@ mod tests {
         assert!(should_keep_hidden_on_init("peek", true));
         assert!(!should_keep_hidden_on_init("fixed", true));
         assert!(!should_keep_hidden_on_init("smart", false));
+    }
+
+    #[test]
+    fn pause_hooks_requires_df_and_opt_in_and_fullscreen() {
+        assert!(!should_pause_keyboard_hook(false, true, true, false, false));
+        assert!(!should_pause_mouse_hook(false, true, true, false, false, false));
+
+        assert!(!should_pause_keyboard_hook(true, false, true, false, false));
+        assert!(!should_pause_mouse_hook(true, false, true, false, false, false));
+
+        assert!(!should_pause_keyboard_hook(true, true, false, false, false));
+        assert!(!should_pause_mouse_hook(true, true, false, false, false, false));
+    }
+
+    #[test]
+    fn pause_hooks_respects_keyboard_focus_and_dock_busy() {
+        assert!(!should_pause_keyboard_hook(true, true, true, true, false));
+        assert!(!should_pause_mouse_hook(true, true, true, true, false, false));
+
+        assert!(!should_pause_keyboard_hook(true, true, true, false, true));
+        assert!(!should_pause_mouse_hook(true, true, true, false, true, false));
+    }
+
+    #[test]
+    fn mouse_hook_stays_active_when_any_panel_is_visible() {
+        // Multi-monitor or Fixed mode keeps a panel visible: keyboard hook can pause, mouse hook must not.
+        assert!(should_pause_keyboard_hook(true, true, true, false, false));
+        assert!(!should_pause_mouse_hook(true, true, true, false, false, true));
+
+        // Once all panels are hidden, both hooks pause.
+        assert!(should_pause_mouse_hook(true, true, true, false, false, false));
     }
 }

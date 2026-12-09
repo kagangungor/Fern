@@ -80,9 +80,44 @@ pub fn is_aumid_path(path: &str) -> bool {
     true
 }
 
-pub(super) fn is_browser_host_process(path: &str) -> bool {
+pub(crate) fn is_browser_host_process(path: &str) -> bool {
     let p = path.to_lowercase();
     p.contains("msedge.exe") || p.contains("chrome.exe") || p.contains("brave.exe") || p.contains("vivaldi.exe") || p.contains("firefox.exe")
+}
+
+pub(super) fn browser_window_profile(hwnd: HWND, path: &str) -> Option<crate::utils::BrowserProfile> {
+    if !is_browser_host_process(path) {
+        return None;
+    }
+    crate::utils::get_window_app_user_model_id(hwnd)
+        .filter(|id| !is_browser_pwa_aumid(id))?;
+    crate::utils::get_window_browser_profile(hwnd)
+}
+
+fn icon_from_resource(location: &str) -> Option<String> {
+    use windows::Win32::UI::Shell::ExtractIconExW;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+
+    let (file, index) = match location.rsplit_once(',') {
+        Some((f, idx)) => match idx.trim().parse::<i32>() {
+            Ok(n) => (f.trim(), n),
+            Err(_) => (location.trim(), 0),
+        },
+        None => (location.trim(), 0),
+    };
+    let file = crate::taskbar_pins::expand_env(file.trim_matches('"'));
+    if file.is_empty() || !std::path::Path::new(&file).exists() {
+        return None;
+    }
+    let wide: Vec<u16> = file.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut large = HICON::default();
+    let count = unsafe { ExtractIconExW(windows::core::PCWSTR(wide.as_ptr()), index, Some(&mut large), None, 1) };
+    if count == 0 || large.is_invalid() {
+        return None;
+    }
+    let icon = unsafe { icon_to_base64(large) };
+    let _ = unsafe { DestroyIcon(large) };
+    icon
 }
 
 /// Icon for a shell app id via shell:AppsFolder (SHGetFileInfoW can't do these).
@@ -497,6 +532,37 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }
     }
 
+    // Browser profile badge icons (Chromium relaunch icon / named taskbar pin).
+    // Resolved before ICON_CACHE and returned uncached so toggling split-profiles
+    // never serves stale icons.
+    let browser_check_path = if !path.contains('\\') && !path.contains('/') && !is_aumid_path(&path) {
+        resolve_executable_path(&path).unwrap_or_else(|| path.clone())
+    } else {
+        path.clone()
+    };
+    if is_browser_host_process(&browser_check_path) && (hwnd.is_some() || name.is_some()) {
+        let split = crate::utils::get_setting_str(&app, "fern-dock-split-profiles").as_deref() == Some("true")
+            || crate::utils::setting_flag("fern-dock-split-profiles");
+        let path_owned = browser_check_path.clone();
+        let name_owned = name.clone();
+        let profile_icon = tauri::async_runtime::spawn_blocking(move || {
+            let _com = crate::utils::ComGuard::mta();
+            hwnd.filter(|_| split)
+                .and_then(|h| browser_window_profile(HWND(h as *mut _), &path_owned))
+                .and_then(|profile| profile.icon)
+                .and_then(|loc| icon_from_resource(&loc))
+                .or_else(|| {
+                    name_owned.and_then(|n| crate::taskbar_pins::icon_for_named_pin(&path_owned, &n))
+                })
+        })
+        .await
+        .unwrap_or(None);
+
+        if let Some(icon) = profile_icon {
+            return Ok(Some(icon));
+        }
+    }
+
     let cache = ICON_CACHE.get_or_init(|| {
         let version_marker = cache_dir.join("icons_cache_v2");
         if !version_marker.exists() {
@@ -570,7 +636,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         }
     }
 
-    {
+    if !is_browser_host_process(&browser_check_path) || name.is_none() {
         let path_for_pin = path.clone();
         let pin_icon = tauri::async_runtime::spawn_blocking(move || unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};

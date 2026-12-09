@@ -63,6 +63,42 @@ fn install_panic_hook() {
     }));
 }
 
+pub fn watch_main_thread(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("main-thread-watchdog".into())
+        .spawn(move || {
+            let interval = std::time::Duration::from_secs(10);
+            loop {
+                std::thread::sleep(interval);
+                let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+                if app
+                    .run_on_main_thread(move || {
+                        let _ = tx.send(());
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                match rx.recv_timeout(interval) {
+                    Ok(()) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        log("main thread has not responded for 10 s");
+                        let started = std::time::Instant::now();
+                        if rx.recv().is_ok() {
+                            log(&format!(
+                                "main thread responded again after {} s",
+                                10 + started.elapsed().as_secs()
+                            ));
+                        } else {
+                            return;
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        });
+}
+
 pub fn set_hitbox_logging(enabled: bool) {
     HITBOX_LOGGING.store(enabled, Ordering::Relaxed);
     log(&format!("hit-test logging {}", if enabled { "enabled" } else { "disabled" }));
@@ -234,7 +270,8 @@ pub fn build_report(app: &AppHandle) -> String {
          Elevated: {elevated}\n\
          Possibly conflicting apps running: {conflicts}\n\n\
          Monitors:\n{monitors}\n\
-         Mouse hook: {events} events, last {hook_age}\n\n\
+         Mouse hook: {events} events, last {hook_age}\n\
+         {worker}\n\n\
          Windows:\n{windows_info}\n\
          Settings:\n{settings}\n\n\
          Recent log:\n{log}\n",
@@ -249,6 +286,7 @@ pub fn build_report(app: &AppHandle) -> String {
         monitors = monitor_report(app),
         events = HOOK_EVENTS.load(Ordering::Relaxed),
         hook_age = hook_age,
+        worker = crate::services::mouse_worker_report(),
         windows_info = window_report(app),
         settings = settings_snapshot(),
         log = tail(24_000),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ChevronLeft, Lock, X, Bluetooth, Check, Speaker, Volume2, VolumeX } from "lucide-react";
+import { ChevronLeft, Lock, LogIn, X, Bluetooth, Check, Speaker, Volume2, VolumeX } from "lucide-react";
 import { useT } from "../i18n";
 
 interface WifiNetwork {
@@ -186,6 +186,7 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, onContent
   const listRef = useRef<HTMLDivElement>(null);
   void tip;
   const [networks, setNetworks] = useState<WifiNetwork[] | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [devices, setDevices] = useState<BluetoothDeviceInfo[] | null>(null);
   const [outputs, setOutputs] = useState<OutputDevice[] | null>(null);
   const [error, setError] = useState("");
@@ -208,9 +209,14 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, onContent
 
   const refresh = useCallback(async () => {
     try {
-      if (kind === "wifi") setNetworks(await invoke<WifiNetwork[]>("wifi_scan"));
-      else if (kind === "audio") setOutputs(await invoke<OutputDevice[]>("get_audio_devices"));
-      else setDevices(await invoke<BluetoothDeviceInfo[]>("bluetooth_devices"));
+      if (kind === "wifi") {
+        invoke<boolean>("wifi_needs_sign_in").then(setNeedsSignIn).catch(() => {});
+        setNetworks(await invoke<WifiNetwork[]>("wifi_scan"));
+      } else {
+        setNeedsSignIn(false);
+        if (kind === "audio") setOutputs(await invoke<OutputDevice[]>("get_audio_devices"));
+        else setDevices(await invoke<BluetoothDeviceInfo[]>("bluetooth_devices"));
+      }
       setError("");
     } catch (e) {
       setError(String(e));
@@ -231,7 +237,7 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, onContent
     };
     const frame = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(frame);
-  }, [onContentHeight, kind, networks, devices, outputs, nearbyDevices, btScanning, pairingRequest, passwordFor, confirmRemove, error]);
+  }, [onContentHeight, kind, networks, needsSignIn, devices, outputs, nearbyDevices, btScanning, pairingRequest, passwordFor, confirmRemove, error]);
 
   useEffect(() => {
     void refresh();
@@ -352,6 +358,13 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, onContent
                 {o.is_default ? <Check size={14} /> : <span className="cv-status">{busy === o.id ? t("connections.switching") : ""}</span>}
               </div>
             ))}
+          </div>
+        )}
+
+        {kind === "wifi" && needsSignIn && (
+          <div className="cv-row" onClick={() => void run("sign-in", () => invoke("wifi_open_sign_in"))}>
+            <LogIn size={13} className="cv-bt-icon" />
+            <span className="cv-name">{t("connections.signIn")}</span>
           </div>
         )}
 

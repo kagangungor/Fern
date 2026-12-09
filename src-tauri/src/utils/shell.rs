@@ -318,32 +318,66 @@ fn known_install_location(file: &str) -> Option<String> {
     candidates.into_iter().find(|c| std::path::Path::new(c).exists())
 }
 
-/// The window's AppUserModelID, same identity the taskbar groups by
-/// (package id for Store apps, web app id for browser web apps).
-pub fn get_window_app_user_model_id(hwnd: HWND) -> Option<String> {
+fn window_app_user_model_property(hwnd: HWND, pid: u32) -> Option<String> {
     unsafe {
         use windows::Win32::Foundation::PROPERTYKEY;
+        use windows::Win32::System::Com::CoTaskMemFree;
         use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
         use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 
-        const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
+        let key = PROPERTYKEY {
             fmtid: windows::core::GUID {
                 data1: 0x9F4C2855,
                 data2: 0x9F79,
                 data3: 0x4B39,
                 data4: [0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3],
             },
-            pid: 5,
+            pid,
         };
 
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
-        let mut prop = store.GetValue(&PKEY_APP_USER_MODEL_ID).ok()?;
-        let result = PropVariantToStringAlloc(&prop)
-            .ok()
-            .map(|pwstr| String::from_utf16_lossy(pwstr.as_wide()).trim().to_string());
+        let mut prop = store.GetValue(&key).ok()?;
+        let result = PropVariantToStringAlloc(&prop).ok().map(|pwstr| {
+            let text = String::from_utf16_lossy(pwstr.as_wide()).trim().to_string();
+            CoTaskMemFree(Some(pwstr.0 as *const _));
+            text
+        });
         let _ = PropVariantClear(&mut prop);
         result.filter(|s| !s.is_empty())
     }
+}
+
+/// The window's AppUserModelID, same identity the taskbar groups by
+/// (package id for Store apps, web app id for browser web apps).
+pub fn get_window_app_user_model_id(hwnd: HWND) -> Option<String> {
+    window_app_user_model_property(hwnd, 5)
+}
+
+pub struct BrowserProfile {
+    pub name: String,
+    pub icon: Option<String>,
+    pub directory: Option<String>,
+}
+
+/// Profile metadata Chromium browsers publish on a window's shell property store
+/// (RelaunchDisplayNameResource=4, RelaunchIconResource=3, RelaunchCommand=2).
+pub fn get_window_browser_profile(hwnd: HWND) -> Option<BrowserProfile> {
+    let name = window_app_user_model_property(hwnd, 4)?;
+    if name.starts_with('@') {
+        return None;
+    }
+    let icon = window_app_user_model_property(hwnd, 3);
+    let directory = window_app_user_model_property(hwnd, 2).and_then(|command| profile_directory(&command));
+    Some(BrowserProfile { name, icon, directory })
+}
+
+pub fn profile_directory(command: &str) -> Option<String> {
+    let rest = &command[command.find("--profile-directory=")? + "--profile-directory=".len()..];
+    let value = match rest.strip_prefix('"') {
+        Some(quoted) => &quoted[..quoted.find('"')?],
+        None => rest.split(char::is_whitespace).next()?,
+    };
+    (!value.is_empty()).then(|| value.to_string())
 }
 
 #[cfg(test)]
@@ -422,5 +456,35 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_browser_profile_directory_from_relaunch_command() {
+        use super::profile_directory;
+
+        assert_eq!(
+            profile_directory(r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --profile-directory="Profile 2""#),
+            Some("Profile 2".to_string())
+        );
+        assert_eq!(
+            profile_directory(r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --profile-directory=Default --flag"#),
+            Some("Default".to_string())
+        );
+        assert_eq!(
+            profile_directory(r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --new-window"#),
+            None
+        );
+        assert_eq!(
+            profile_directory(r#"chrome.exe --profile-directory="Profile 2"#),
+            None
+        );
+        assert_eq!(
+            profile_directory(r#"chrome.exe --profile-directory="""#),
+            None
+        );
+        assert_eq!(
+            profile_directory(r#"chrome.exe --profile-directory= --other"#),
+            None
+        );
     }
 }

@@ -41,6 +41,7 @@ import { DEFAULT_PANEL_ORDER, type CcLayout, type PanelId } from "../panelOrder"
 import { ControlCenterConfig } from "../components/ControlCenterConfig";
 import { OrderList } from "./OrderList";
 import { EdgeArea } from "./EdgeArea";
+import { NotchPlacement } from "./NotchPlacement";
 
 const PANEL_ICONS: Record<string, ComponentType<{ size?: number; strokeWidth?: number }>> = {
   "command-center": SlidersHorizontal,
@@ -345,6 +346,8 @@ export function NotchTab({
             <span className="slider"></span>
           </label>
         </SettingRow>
+
+        <NotchPlacement />
 
         <SettingRow icon={MonitorCheck} label={t("common.showOn")} desc={t("notch.showOn.desc")}>
           <Dropdown

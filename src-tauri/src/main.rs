@@ -265,6 +265,8 @@ fn main() {
             connections::wifi_connect,
             connections::wifi_disconnect,
             connections::wifi_forget,
+            connections::wifi_needs_sign_in,
+            connections::wifi_open_sign_in,
             bluetooth::bluetooth_devices,
             bluetooth::bluetooth_list_devices,
             bluetooth::bluetooth_set_connected,
@@ -430,6 +432,7 @@ fn main() {
 
             watch_webview_processes(app.handle());
             setup_mouse_hook(app.handle().clone());
+            diagnostics::watch_main_thread(app.handle().clone());
             setup_display_change_monitor(app.handle().clone());
             setup_window_change_hook(app.handle().clone());
             attention::start(app.handle().clone());

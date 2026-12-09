@@ -78,6 +78,29 @@ fn apply_setting_side_effects(
         crate::i18n::refresh_tray_labels(app);
     }
 
+    if changed_keys.contains(&"fern-direct-flip-protection")
+        && !crate::direct_flip::is_enabled(app)
+    {
+        crate::direct_flip::restore_all(app);
+    }
+
+    if changed_keys.contains(&"fern-direct-flip-pause-hooks")
+        && !crate::direct_flip::is_pause_hooks_enabled(app)
+    {
+        crate::direct_flip::sync_input_hooks(app, false, false);
+    }
+
+    if changed_keys.iter().any(|k| matches!(
+        *k,
+        "fern-notch-hotkey"
+            | "fern-notch-cycle-hotkey"
+            | "fern-mic-mute-hotkey"
+            | "fern-launcher-hotkey"
+            | "fern-ai-hotkey"
+    )) {
+        crate::hotkeys::reload();
+    }
+
     if changed_keys.iter().any(|k| MONITOR_TARGETING_KEYS.contains(k)) {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {

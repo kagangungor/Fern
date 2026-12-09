@@ -194,6 +194,23 @@ static MOUSE_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DIRTY: AtomicBool = AtomicBool::new(false);
 static MOUSE_WORKER: OnceLock<std::thread::Thread> = OnceLock::new();
+static MOUSE_WORKER_LAST_MS: AtomicI64 = AtomicI64::new(0);
+static MOUSE_WORKER_LAST_PANIC_MS: AtomicI64 = AtomicI64::new(0);
+
+pub fn mouse_worker_report() -> String {
+    let last = MOUSE_WORKER_LAST_MS.load(Ordering::Relaxed);
+    let ago = if last == 0 {
+        "never".to_string()
+    } else {
+        format!("{}ms ago", now_ms() - last)
+    };
+    format!(
+        "Mouse worker: last pass {ago}, click-through dock={} notch={} overlay={}",
+        MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed),
+        MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed),
+        MH_LAST_OV_IGNORE.load(Ordering::Relaxed),
+    )
+}
 
 /// Hover intent for the top edge: touching the band starts a dwell clock, and the edge only arms
 /// (peek, claim input) after resting there for fern-notch-edge-delay ms (0 = instant).
@@ -410,7 +427,19 @@ fn start_mouse_worker(app_handle: AppHandle) {
                 x: MOUSE_X.load(Ordering::Relaxed),
                 y: MOUSE_Y.load(Ordering::Relaxed),
             };
-            unsafe { process_mouse_move(&app_handle, cursor) };
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                process_mouse_move(&app_handle, cursor)
+            }))
+            .is_err()
+            {
+                let now = now_ms();
+                let last_panic = MOUSE_WORKER_LAST_PANIC_MS.load(Ordering::Relaxed);
+                if last_panic == 0 || now - last_panic >= 10_000 {
+                    MOUSE_WORKER_LAST_PANIC_MS.store(now, Ordering::Relaxed);
+                    crate::diagnostics::log("mouse-worker: recovered from panic in process_mouse_move");
+                }
+            }
+            MOUSE_WORKER_LAST_MS.store(now_ms(), Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(32));
         });
     if let Ok(worker) = worker {
@@ -418,15 +447,56 @@ fn start_mouse_worker(app_handle: AppHandle) {
     }
 }
 
+static MOUSE_HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const MOUSE_HOOK_PAUSE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 10;
+
+pub fn set_mouse_hook_paused(paused: bool) {
+    let thread = MOUSE_HOOK_THREAD.load(Ordering::SeqCst);
+    if thread != 0 {
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                thread,
+                MOUSE_HOOK_PAUSE,
+                WPARAM(paused as usize),
+                LPARAM(0),
+            );
+        }
+    }
+}
+
 fn start_mouse_hook_thread() {
     let _ = std::thread::Builder::new().name("mouse-hook".into()).spawn(|| unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, TranslateMessage, MSG};
-        if let Err(e) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), None, 0) {
-            crate::diagnostics::log(&format!("mouse hook install failed: {e}"));
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, PeekMessageW, TranslateMessage, UnhookWindowsHookEx,
+            MSG, PM_NOREMOVE, WM_USER,
+        };
+        let install = || {
+            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), None, 0)
+                .inspect_err(|e| crate::diagnostics::log(&format!("mouse hook install failed: {e}")))
+                .ok()
+        };
+        let mut hook = install();
+        if hook.is_none() {
             return;
         }
         let mut msg = MSG::default();
+        let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        MOUSE_HOOK_THREAD.store(
+            windows::Win32::System::Threading::GetCurrentThreadId(),
+            Ordering::SeqCst,
+        );
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if msg.hwnd.is_invalid() && msg.message == MOUSE_HOOK_PAUSE {
+                if msg.wParam.0 == 1 {
+                    if let Some(current) = hook.take() {
+                        let _ = UnhookWindowsHookEx(current);
+                    }
+                    MOUSE_DIRTY.store(false, Ordering::Relaxed);
+                } else if hook.is_none() {
+                    hook = install();
+                }
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

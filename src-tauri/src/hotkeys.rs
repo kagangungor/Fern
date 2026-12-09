@@ -20,6 +20,7 @@ const NOTCH_HOTKEY_ID: i32 = 1;
 const MIC_MUTE_HOTKEY_ID: i32 = 2;
 const LAUNCHER_HOTKEY_ID: i32 = 3;
 const AI_HOTKEY_ID: i32 = 4;
+const NOTCH_CYCLE_HOTKEY_ID: i32 = 5;
 const RELOAD: u32 = WM_APP + 1;
 
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -138,7 +139,14 @@ fn should_skip_launcher_hotkey(search_launcher: &str, launcher_spec: &str) -> bo
     is_external_alt_space && launcher_spec.trim().eq_ignore_ascii_case("alt+space")
 }
 
-fn apply(app: &AppHandle, reg_notch: &mut bool, reg_mic: &mut bool, reg_launcher: &mut bool, reg_ai: &mut bool) {
+fn apply(
+    app: &AppHandle,
+    reg_notch: &mut bool,
+    reg_mic: &mut bool,
+    reg_launcher: &mut bool,
+    reg_ai: &mut bool,
+    reg_notch_cycle: &mut bool,
+) {
     unsafe {
         if *reg_notch {
             let _ = UnregisterHotKey(None, NOTCH_HOTKEY_ID);
@@ -155,6 +163,10 @@ fn apply(app: &AppHandle, reg_notch: &mut bool, reg_mic: &mut bool, reg_launcher
         if *reg_ai {
             let _ = UnregisterHotKey(None, AI_HOTKEY_ID);
             *reg_ai = false;
+        }
+        if *reg_notch_cycle {
+            let _ = UnregisterHotKey(None, NOTCH_CYCLE_HOTKEY_ID);
+            *reg_notch_cycle = false;
         }
 
         // Notch Hotkey
@@ -261,6 +273,32 @@ fn apply(app: &AppHandle, reg_notch: &mut bool, reg_mic: &mut bool, reg_launcher
                 crate::diagnostics::log(&format!("hotkey: could not read ai \"{spec}\""));
             }
         }
+
+        // Notch Cycle Hotkey (opt-in, default empty)
+        if let Some(spec) =
+            crate::utils::get_setting_str(app, "fern-notch-cycle-hotkey").filter(|s| !s.trim().is_empty())
+        {
+            if let Some((modifiers, key)) = parse_shortcut(&spec) {
+                let mut mods = MOD_NOREPEAT;
+                for m in modifiers {
+                    mods |= match m {
+                        VK_LCONTROL => MOD_CONTROL,
+                        VK_LMENU => MOD_ALT,
+                        VK_LSHIFT => MOD_SHIFT,
+                        VK_LWIN => MOD_WIN,
+                        _ => HOT_KEY_MODIFIERS(0),
+                    };
+                }
+                match RegisterHotKey(None, NOTCH_CYCLE_HOTKEY_ID, mods, key.0 as u32) {
+                    Ok(()) => *reg_notch_cycle = true,
+                    Err(e) => crate::diagnostics::log(&format!(
+                        "hotkey: could not register notch cycle \"{spec}\": {e}"
+                    )),
+                }
+            } else {
+                crate::diagnostics::log(&format!("hotkey: could not read notch cycle \"{spec}\""));
+            }
+        }
     }
 }
 
@@ -273,7 +311,15 @@ pub fn start(app: AppHandle) {
         let mut reg_mic = false;
         let mut reg_launcher = false;
         let mut reg_ai = false;
-        apply(&app, &mut reg_notch, &mut reg_mic, &mut reg_launcher, &mut reg_ai);
+        let mut reg_notch_cycle = false;
+        apply(
+            &app,
+            &mut reg_notch,
+            &mut reg_mic,
+            &mut reg_launcher,
+            &mut reg_ai,
+            &mut reg_notch_cycle,
+        );
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             match msg.message {
                 WM_HOTKEY => {
@@ -286,9 +332,18 @@ pub fn start(app: AppHandle) {
                         crate::launcher_window::toggle(&app);
                     } else if id == AI_HOTKEY_ID {
                         let _ = app.emit("ai-hotkey-open", ());
+                    } else if id == NOTCH_CYCLE_HOTKEY_ID {
+                        let _ = app.emit("notch-hotkey-cycle", ());
                     }
                 }
-                RELOAD => apply(&app, &mut reg_notch, &mut reg_mic, &mut reg_launcher, &mut reg_ai),
+                RELOAD => apply(
+                    &app,
+                    &mut reg_notch,
+                    &mut reg_mic,
+                    &mut reg_launcher,
+                    &mut reg_ai,
+                    &mut reg_notch_cycle,
+                ),
                 _ => {}
             }
         }

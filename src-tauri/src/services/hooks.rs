@@ -10,6 +10,7 @@ use crate::utils::*;
 use super::mouse_hit::{CAPTURE_RECHECK, now_ms};
 
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static KEYBOARD_HOOK: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 /// Whether a HUD overlay is enabled. When it's off, its keys and the native flyout stay with Windows.
 pub(super) fn overlay_enabled(app: &AppHandle, key: &str) -> bool {
@@ -44,11 +45,42 @@ pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::Windows
     let _ = KEYBOARD_HOOK_APP_HANDLE.set(app);
     unsafe {
         match windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExA(windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0) {
-            Ok(h) => Some(h),
+            Ok(h) => {
+                KEYBOARD_HOOK.store(h.0 as isize, Ordering::SeqCst);
+                Some(h)
+            }
             Err(e) => {
                 crate::diagnostics::log(&format!("keyboard hook install failed: {e}"));
                 None
             }
+        }
+    }
+}
+
+fn reset_win_key_state() {
+    WIN_KEY_DOWN.store(false, Ordering::Relaxed);
+    WIN_NUMBER_HELD.store(0, Ordering::Relaxed);
+    WIN_B_HELD.store(false, Ordering::Relaxed);
+    WIN_COMBO_USED.store(false, Ordering::Relaxed);
+}
+
+/// Pauses or resumes the low-level keyboard hook (`WH_KEYBOARD_LL`).
+/// Must run on the main thread, which owns the hook's message loop.
+pub fn set_keyboard_hook_paused(paused: bool) {
+    if paused {
+        let hook = KEYBOARD_HOOK.swap(0, Ordering::SeqCst);
+        if hook != 0 {
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(
+                    windows::Win32::UI::WindowsAndMessaging::HHOOK(hook as *mut _),
+                );
+            }
+        }
+        reset_win_key_state();
+    } else if KEYBOARD_HOOK.load(Ordering::SeqCst) == 0 {
+        if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+            reset_win_key_state();
+            let _ = setup_keyboard_hook(app);
         }
     }
 }

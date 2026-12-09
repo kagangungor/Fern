@@ -360,6 +360,32 @@ body {
   margin-left: 52px; /* Align with text */
 }
 
+.setting-item.nested {
+  position: relative;
+  padding-left: 44px;
+  padding-top: 8px;
+  padding-bottom: 12px;
+}
+
+.setting-item.nested::before {
+  content: "";
+  position: absolute;
+  left: 25px;
+  top: 0;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--fern-border, rgba(255, 255, 255, 0.14));
+}
+
+.setting-item.nested .setting-label {
+  font-size: 13px;
+}
+
+.light-mode .setting-item.nested::before {
+  background: rgba(0, 0, 0, 0.12);
+}
+
 /* Custom iOS Style Toggle Switch */
 .toggle-switch {
   position: relative;

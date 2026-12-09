@@ -163,6 +163,8 @@ function SettingsApp() {
               toggleMemorySaver={settings.toggleMemorySaver}
               directFlipProtection={settings.directFlipProtection}
               toggleDirectFlipProtection={settings.toggleDirectFlipProtection}
+              directFlipPauseHooks={settings.directFlipPauseHooks}
+              toggleDirectFlipPauseHooks={settings.toggleDirectFlipPauseHooks}
               webviewDisableGpu={settings.webviewDisableGpu}
               toggleWebviewDisableGpu={settings.toggleWebviewDisableGpu}
               showUpdateIndicator={settings.showUpdateIndicator}

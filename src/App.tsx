@@ -248,6 +248,8 @@ function App() {
   const [connectionsHeight, setConnectionsHeight] = useState(220);
   const [calendarHeight, setCalendarHeight] = useState(292);
   const showConnections = !settingsLegacyMode && ccView !== 'main';
+  const showConnectionsRef = useRef(showConnections);
+  showConnectionsRef.current = showConnections;
   const [lanStatus, setLanStatus] = useState<{ present: boolean; connected: boolean; name: string } | null>(null);
   const showLan = !settingsLegacyMode && !!lanStatus?.connected && !(wifiStatus?.enabled && wifiStatus.connected);
   const [batterySaverEnabled, setBatterySaverEnabled] = useState(false);
@@ -323,6 +325,16 @@ function App() {
   const [dockEnabled, setDockEnabled] = useState(() => localStorage.getItem("fern-dock-enabled") !== "false");
   const [notchEnabled, setNotchEnabled] = useState(() => localStorage.getItem("fern-notch-enabled") !== "false");
   const [notchFloatGap, setNotchFloatGap] = useState(() => Number(localStorage.getItem("fern-notch-float-gap")) || 0);
+  const [openOnClick, setOpenOnClick] = useState(() => localStorage.getItem("fern-notch-open") === "click");
+  const [notchOffset, setNotchOffset] = useState(() => {
+    const n = Number(localStorage.getItem("fern-notch-offset"));
+    return Number.isFinite(n) ? n : 0;
+  });
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  const keyboardCloseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cycleNotchRef = useRef<() => void>(() => {});
+  const collapseNotchRef = useRef<() => void>(() => {});
+  const shelfHoldsOpenRef = useRef<() => boolean>(() => false);
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
   const [settingsAgentMascot, setSettingsAgentMascot] = useState(() => localStorage.getItem("fern-agent-mascot") !== "false");
@@ -397,63 +409,14 @@ function App() {
   }, [isVisible, isHidden, notchEnabled, isNotchWindow]);
 
   useEffect(() => {
-    let lastSent = "";
-    const updateRect = () => {
-      if (!isNotchWindow) return;
-      if (!notchEnabled) {
-        const key = "0,0,0,0";
-        if (key === lastSent) return;
-        lastSent = key;
-        invoke('update_notch_rect', { rect: { x: 0, y: 0, width: 0, height: 0 } }).catch(() => { lastSent = ""; });
-        return;
-      }
-      if (fernRef.current) {
-        const rect = fernRef.current.getBoundingClientRect();
-        const card = tourActive ? document.querySelector('.tour-bar')?.getBoundingClientRect() : undefined;
-        const left = card ? Math.min(rect.left, card.left) : rect.left;
-        const right = card ? Math.max(rect.right, card.right) : rect.right;
-        const bottom = card ? Math.max(rect.bottom, card.bottom) : rect.bottom;
-        const next = {
-          x: Math.round(left),
-          y: Math.round(rect.y),
-          width: Math.round(right - left),
-          height: Math.round(bottom - rect.y)
-        };
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const dpr = window.devicePixelRatio;
-        const key = `${next.x},${next.y},${next.width},${next.height},${vw}x${vh}@${dpr}`;
-        if (key === lastSent) return;
-        lastSent = key;
-        invoke('update_notch_rect', { rect: next, viewportWidth: vw, viewportHeight: vh, dpr }).catch(() => { lastSent = ""; });
-      }
-    };
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
-    updateRect();
-    window.addEventListener('resize', updateRect);
-    const observer = new ResizeObserver(updateRect);
-    if (fernRef.current) observer.observe(fernRef.current);
-
-    let rafId: number;
-    const chaseStart = performance.now();
-    const chase = () => {
-      updateRect();
-      if (performance.now() - chaseStart < 700) {
-        rafId = requestAnimationFrame(chase);
-      }
-    };
-    rafId = requestAnimationFrame(chase);
-
-    const pollMs = restingInterval(tourActive ? 500 : 3000, rest);
-    const poll = pollMs === null ? undefined : setInterval(updateRect, pollMs);
-
-    return () => {
-      window.removeEventListener('resize', updateRect);
-      observer.disconnect();
-      if (poll !== undefined) clearInterval(poll);
-      cancelAnimationFrame(rafId);
-    };
-  }, [isExpanded, isHidden, notchEnabled, notchFloatGap, windowLabel, scale, tourActive, tourStep, fernMode, ccView, rest]);
+  useEffect(() => () => {
+    clearTimeout(keyboardCloseTimer.current);
+  }, []);
 
   useEffect(() => {
     if (!windowLabel) return;
@@ -794,6 +757,13 @@ function App() {
       setSettingsCornersEnabled(getVal("fern-corners-enabled", "false") === "true");
       setNotchEnabled(getVal("fern-notch-enabled", "true") !== "false");
       setNotchFloatGap(Number(getVal("fern-notch-float-gap", "0")) || 0);
+      const notchOpen = getVal("fern-notch-open", "hover") || "hover";
+      localStorage.setItem("fern-notch-open", notchOpen);
+      setOpenOnClick(notchOpen === "click");
+      const rawOffset = Number(getVal("fern-notch-offset", "0"));
+      const nextOffset = Number.isFinite(rawOffset) ? rawOffset : 0;
+      localStorage.setItem("fern-notch-offset", String(nextOffset));
+      setNotchOffset(nextOffset);
       setTimeFormat24h(getVal("fern-time-format-24h") === "true");
       setSettingsLegacyMode(getVal("fern-legacy-mode") === "true");
       setSettingsAgentMascot(getVal("fern-agent-mascot", "true") !== "false");
@@ -896,8 +866,14 @@ function App() {
       setIsVisible((prev) => !prev);
     });
 
+    const unlistenCycleHotkey = listen("notch-hotkey-cycle", () => {
+      if (windowLabel !== 'main') return;
+      cycleNotchRef.current();
+    });
+
     const unlistenAiHotkey = listen("ai-hotkey-open", () => {
       if (!isNotchWindow || !panelAiRef.current) return;
+      clearTimeout(keyboardCloseTimer.current);
       setIsVisible(true);
       setIsHovered(true);
       setFernMode('ai');
@@ -965,6 +941,7 @@ function App() {
     return () => {
       unlistenVisibility.then(f => f());
       unlistenHotkey.then(f => f());
+      unlistenCycleHotkey.then(f => f());
       unlistenAiHotkey.then(f => f());
       unlistenNotchOverlap.then(f => f());
       unlistenNotchEdgeHover.then(f => f());
@@ -1022,6 +999,17 @@ function App() {
       "fern-dock-enabled": setDockEnabled,
       "fern-notch-enabled": (v) => setNotchEnabled(String(v) !== "false"),
       "fern-notch-float-gap": (v) => setNotchFloatGap(Number(v) || 0),
+      "fern-notch-open": (v) => {
+        const next = String(v);
+        localStorage.setItem("fern-notch-open", next);
+        setOpenOnClick(next === "click");
+      },
+      "fern-notch-offset": (v) => {
+        const n = Number(v);
+        const next = Number.isFinite(n) ? n : 0;
+        localStorage.setItem("fern-notch-offset", String(next));
+        setNotchOffset(next);
+      },
       "fern-dock-mode": refreshDockMode,
       "fern-dock-mode-by-monitor": refreshDockMode,
       "fern-dock-monitor-mode": refreshDockMode,
@@ -1188,8 +1176,13 @@ function App() {
 
   const wheelAccumRef = useRef(0);
   const wheelIdleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelGestureLockRef = useRef(false);
   const WHEEL_STEP_THRESHOLD = 60;
   const WHEEL_IDLE_RESET_MS = 180;
+
+  useEffect(() => () => {
+    if (wheelIdleTimeoutRef.current) clearTimeout(wheelIdleTimeoutRef.current);
+  }, []);
 
   // Music shifts position based on playing state:
   // Playing: command-center → music → status → calendar (active, near command-center)
@@ -1225,15 +1218,22 @@ function App() {
 
     // Use absolute values to detect horizontal swipe gestures on trackpad
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (wheelIdleTimeoutRef.current) clearTimeout(wheelIdleTimeoutRef.current);
+    wheelIdleTimeoutRef.current = setTimeout(() => {
+      wheelAccumRef.current = 0;
+      wheelGestureLockRef.current = false;
+    }, WHEEL_IDLE_RESET_MS);
+    if (wheelGestureLockRef.current) return;
     if (Math.abs(delta) < 2) return; // Ignore near-zero noise
 
     wheelAccumRef.current += delta;
-    if (wheelIdleTimeoutRef.current) clearTimeout(wheelIdleTimeoutRef.current);
-    wheelIdleTimeoutRef.current = setTimeout(() => { wheelAccumRef.current = 0; }, WHEEL_IDLE_RESET_MS);
 
     if (Math.abs(wheelAccumRef.current) < WHEEL_STEP_THRESHOLD) return;
     const direction = panelScrollStep(wheelAccumRef.current, settingsScrollDirection);
     wheelAccumRef.current = 0;
+    const native = e.nativeEvent as WheelEvent & { wheelDeltaX?: number; wheelDeltaY?: number };
+    const notch = Math.abs(native.wheelDeltaY || native.wheelDeltaX || 0);
+    if (notch < 120 || notch % 120 !== 0) wheelGestureLockRef.current = true;
 
     const availableModes = availableNotchModes();
 
@@ -2042,6 +2042,7 @@ function App() {
   };
   const shelf = useShelf(windowLabel, isNotchWindow && !settingsLegacyMode && panelShelf, settingsShelfPersist, {
     onDragEnter: () => {
+      clearTimeout(keyboardCloseTimer.current);
       setIsHovered(true);
       setIsNotchHovered(true);
       setFernMode('shelf');
@@ -2271,6 +2272,158 @@ function App() {
   const notchFloating = notchFloatGap > 0;
   const notchFlare = isImpacted && !notchFloating ? 13 : 0;
   const notchTopRadius = isImpacted && !notchFloating ? 0 : 18;
+  const maxHalfShift = Math.max(0, (viewportWidth / (scale || 1) - pillWidth) / 2 - 8);
+  const desiredOffset = notchOffset / (scale || 1);
+  const clampedOffset = Math.max(-maxHalfShift, Math.min(maxHalfShift, desiredOffset));
+
+  useEffect(() => {
+    let lastSent = "";
+    const updateRect = () => {
+      if (!isNotchWindow) return;
+      if (!notchEnabled) {
+        const key = "0,0,0,0";
+        if (key === lastSent) return;
+        lastSent = key;
+        invoke('update_notch_rect', { rect: { x: 0, y: 0, width: 0, height: 0 } }).catch(() => { lastSent = ""; });
+        return;
+      }
+      if (fernRef.current) {
+        const rect = fernRef.current.getBoundingClientRect();
+        const card = tourActive ? document.querySelector('.tour-bar')?.getBoundingClientRect() : undefined;
+        const left = card ? Math.min(rect.left, card.left) : rect.left;
+        const right = card ? Math.max(rect.right, card.right) : rect.right;
+        const bottom = card ? Math.max(rect.bottom, card.bottom) : rect.bottom;
+        const next = {
+          x: Math.round(left),
+          y: Math.round(rect.y),
+          width: Math.round(right - left),
+          height: Math.round(bottom - rect.y)
+        };
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const dpr = window.devicePixelRatio;
+        const key = `${next.x},${next.y},${next.width},${next.height},${vw}x${vh}@${dpr}`;
+        if (key === lastSent) return;
+        lastSent = key;
+        invoke('update_notch_rect', { rect: next, viewportWidth: vw, viewportHeight: vh, dpr }).catch(() => { lastSent = ""; });
+      }
+    };
+
+    updateRect();
+    window.addEventListener('resize', updateRect);
+    const observer = new ResizeObserver(updateRect);
+    if (fernRef.current) observer.observe(fernRef.current);
+
+    let rafId: number;
+    const chaseStart = performance.now();
+    const chase = () => {
+      updateRect();
+      if (performance.now() - chaseStart < 700) {
+        rafId = requestAnimationFrame(chase);
+      }
+    };
+    rafId = requestAnimationFrame(chase);
+
+    const pollMs = restingInterval(tourActive ? 500 : 3000, rest);
+    const poll = pollMs === null ? undefined : setInterval(updateRect, pollMs);
+
+    return () => {
+      window.removeEventListener('resize', updateRect);
+      observer.disconnect();
+      if (poll !== undefined) clearInterval(poll);
+      cancelAnimationFrame(rafId);
+    };
+  }, [isExpanded, isHidden, notchEnabled, notchFloatGap, notchOffset, clampedOffset, windowLabel, scale, tourActive, tourStep, fernMode, ccView, rest]);
+
+  const expandNotch = () => {
+    clearTimeout(shelfCollapseTimer.current);
+    clearTimeout(keyboardCloseTimer.current);
+    setIsHovered(true);
+    if (!tourActive && fernMode !== 'ai' && !shouldPreserveModeOnHover(fernMode)) {
+      const available = availableNotchModes(false);
+      const remembered = settingsRememberMode
+        ? (rememberedModeRef.current ?? readRememberedPanel(available))
+        : null;
+      if (agentNeedsYou) {
+        setFernMode('agent');
+        return 'agent' as const;
+      }
+      const next = resolveInitialHoverPanel(available, remembered);
+      setFernMode(next);
+      return next;
+    }
+    return fernMode;
+  };
+
+  const collapseNotch = () => {
+    if (tourActive) return;
+    if (fernMode === 'ai') return;
+    if (fernMode === 'shelf' && shelfHoldsOpen()) {
+      deferShelfCollapse();
+      return;
+    }
+    setIsHovered(false);
+    if (
+      fernMode === 'command-center' ||
+      fernMode === 'status' ||
+      fernMode === 'music' ||
+      fernMode === 'calendar' ||
+      fernMode === 'shelf'
+    ) {
+      rememberedModeRef.current = fernMode;
+      if (settingsRememberMode) saveRememberedPanel(fernMode);
+    }
+    const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
+    if (fernMode === 'music') {
+      setFernMode(targetMode);
+    } else if (fernMode === 'command-center' || fernMode === 'calendar' || fernMode === 'status' || fernMode === 'shelf' || fernMode === 'agent') {
+      setFernMode(targetMode);
+    }
+  };
+
+  collapseNotchRef.current = collapseNotch;
+  shelfHoldsOpenRef.current = shelfHoldsOpen;
+  cycleNotchRef.current = () => {
+    if (!notchEnabled || tourActive) return;
+    clearTimeout(keyboardCloseTimer.current);
+    setIsVisible(true);
+
+    let targetMode: string = fernMode;
+    if (!isHovered) {
+      targetMode = expandNotch();
+      if (targetMode === 'ai') {
+        setAiFocusToken((n) => n + 1);
+        invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
+      }
+    } else {
+      const modes = availableNotchModes();
+      if (modes.length > 0) {
+        const idx = (modes as readonly string[]).indexOf(fernMode);
+        const next = modes[(idx + 1) % modes.length];
+        targetMode = next;
+        manualMusicRef.current = next === 'music';
+        setFernMode(next);
+        if (next === 'ai') {
+          setAiFocusToken((n) => n + 1);
+          invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
+        }
+      }
+    }
+
+    if (targetMode !== 'ai') {
+      keyboardCloseTimer.current = setTimeout(async () => {
+        const shouldKeepOpen = () =>
+          fernModeRef.current === 'ai' ||
+          tourActiveRef.current ||
+          showConnectionsRef.current ||
+          (fernModeRef.current === 'shelf' && shelfHoldsOpenRef.current());
+        if (shouldKeepOpen()) return;
+        const over = await invoke<boolean>('pointer_over_notch').catch(() => false);
+        if (over || shouldKeepOpen()) return;
+        collapseNotchRef.current();
+      }, 5000);
+    }
+  };
 
 
 
@@ -2297,7 +2450,7 @@ function App() {
         )}
       </AnimatePresence>
 
-      <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center' }}>
+      <div style={{ zoom: scale, width: '100%', display: notchEnabled ? 'flex' : 'none', justifyContent: 'center', position: 'relative', left: clampedOffset }}>
         <motion.div
           ref={fernRef}
           className={`fern ${isHovered || fernMode === 'agent' ? 'expanded' : ''} ${isImpacted ? 'is-impacted' : ''} ${notchFloating ? 'notch-floating' : ''} ${isHidden ? 'fern-hidden' : ''}`}
@@ -2318,20 +2471,19 @@ function App() {
           borderBottomRightRadius: isCalendarMode ? 28 : 18,
           pointerEvents: 'auto'
         }}
+        onClickCapture={(e) => {
+          if (!openOnClick || isHovered || isTimerFinished) return;
+          if ((e.target as HTMLElement | null)?.closest('button')) return;
+          e.stopPropagation();
+          expandNotch();
+        }}
         onClick={(e) => {
           e.stopPropagation();
         }}
         onHoverStart={() => {
           clearTimeout(shelfCollapseTimer.current);
-          setIsHovered(true);
-          if (!tourActive && fernMode !== 'ai' && !shouldPreserveModeOnHover(fernMode)) {
-            const available = availableNotchModes(false);
-            const remembered = settingsRememberMode
-              ? (rememberedModeRef.current ?? readRememberedPanel(available))
-              : null;
-            if (agentNeedsYou) setFernMode('agent');
-            else setFernMode(resolveInitialHoverPanel(available, remembered));
-          }
+          clearTimeout(keyboardCloseTimer.current);
+          if (!openOnClick) expandNotch();
         }}
         onHoverEnd={() => {
           if (tourActive) return;
@@ -2340,23 +2492,8 @@ function App() {
             deferShelfCollapse();
             return;
           }
-          setIsHovered(false);
-          if (
-            fernMode === 'command-center' ||
-            fernMode === 'status' ||
-            fernMode === 'music' ||
-            fernMode === 'calendar' ||
-            fernMode === 'shelf'
-          ) {
-            rememberedModeRef.current = fernMode;
-            if (settingsRememberMode) saveRememberedPanel(fernMode);
-          }
-          const targetMode = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
-          if (fernMode === 'music') {
-            setFernMode(targetMode);
-          } else if (fernMode === 'command-center' || fernMode === 'calendar' || fernMode === 'status' || fernMode === 'shelf' || fernMode === 'agent') {
-            setFernMode(targetMode);
-          }
+          if (openOnClick && !isHovered) return;
+          collapseNotch();
         }}
         style={{ originY: 0, marginTop: notchFloatGap, ...musicTint }}
         transition={{

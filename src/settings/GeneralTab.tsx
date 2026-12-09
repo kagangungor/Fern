@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Power, Download, Clock, CalendarDays, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Cpu, Gamepad2 } from "lucide-react";
+import { Power, Download, Clock, CalendarDays, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Cpu, Gamepad2, Keyboard } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { SettingSection } from "./SettingSection";
 import { Dropdown } from "./Dropdown";
@@ -16,6 +16,8 @@ interface GeneralTabProps {
   toggleMemorySaver: () => void;
   directFlipProtection: boolean;
   toggleDirectFlipProtection: () => void;
+  directFlipPauseHooks: boolean;
+  toggleDirectFlipPauseHooks: () => void;
   webviewDisableGpu: boolean;
   toggleWebviewDisableGpu: () => void;
   showUpdateIndicator: boolean;
@@ -38,6 +40,8 @@ export function GeneralTab({
   toggleMemorySaver,
   directFlipProtection,
   toggleDirectFlipProtection,
+  directFlipPauseHooks,
+  toggleDirectFlipPauseHooks,
   webviewDisableGpu,
   toggleWebviewDisableGpu,
   showUpdateIndicator,
@@ -109,12 +113,27 @@ export function GeneralTab({
           icon={Gamepad2}
           label={t("general.directFlipProtection")}
           desc={t("general.directFlipProtection.desc")}
+          divider={!directFlipProtection}
         >
           <label className="toggle-switch">
             <input type="checkbox" checked={directFlipProtection} onChange={toggleDirectFlipProtection} />
             <span className="slider"></span>
           </label>
         </SettingRow>
+
+        {directFlipProtection && (
+          <SettingRow
+            icon={Keyboard}
+            label={t("general.directFlipPauseHooks")}
+            desc={t("general.directFlipPauseHooks.desc")}
+            nested
+          >
+            <label className="toggle-switch">
+              <input type="checkbox" checked={directFlipPauseHooks} onChange={toggleDirectFlipPauseHooks} />
+              <span className="slider"></span>
+            </label>
+          </SettingRow>
+        )}
 
         <SettingRow
           icon={Cpu}

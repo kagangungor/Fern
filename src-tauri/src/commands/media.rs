@@ -81,7 +81,7 @@ pub fn app_media_control(app_id: String, action: String) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_media_source_app() {
     unsafe {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;

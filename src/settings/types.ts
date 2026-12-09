@@ -27,6 +27,7 @@ export interface SettingRowProps {
   danger?: boolean;
   divider?: boolean;
   stacked?: boolean;
+  nested?: boolean;
   onClick?: () => void;
   children?: React.ReactNode;
 }

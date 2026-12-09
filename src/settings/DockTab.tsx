@@ -11,6 +11,7 @@ import type { MonitorInfo, MonitorMode } from "./types";
 import { usePerMonitor } from "./usePerMonitor";
 import { useT } from "../i18n";
 import { EdgeArea } from "./EdgeArea";
+import { DockSplitProfiles } from "./DockSplitProfiles";
 
 const START_ICON_PRESETS = [
   { key: "default", src: "/fern.png", label: "Fern" },
@@ -243,6 +244,8 @@ export function DockTab({
                 </label>
               </SettingRow>
             )}
+
+            <DockSplitProfiles />
 
             {!showPerMonitor && (dockMode === "smart" || dockMode === "peek") && (
               <SettingRow icon={Clock} label={t("dock.hideDelay")} desc={t("dock.hideDelay.desc")}>
