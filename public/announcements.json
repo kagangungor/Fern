@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.2.0",
+    "id": "fern-2.3.0",
     "level": "info",
     "title": {
-      "en": "Fern 2.2.0 — Local Calendar Events, Tasks Panel & Shell Stability Fixes",
-      "tr": "Fern 2.2.0 — Yerel Takvim Etkinlikleri, Görevler Paneli ve Kararlılık Düzeltmeleri"
+      "en": "Fern 2.3.0 — Browser Profiles, Notch Controls, Game Hook Pause & Shell Fixes",
+      "tr": "Fern 2.3.0 — Tarayıcı Profilleri, Çentik Kontrolleri, Oyun Koruması ve Kararlılık Düzeltmeleri"
     },
     "body": {
-      "en": "Added built-in local calendar events (create, edit, and delete without connecting a CalDAV/ICS account), a Tasks/To-Do panel with due dates inside the Calendar window, an offline-ready & maximizable Calendar window with refreshed light/dark styling, and dynamic-height scrollable agendas in the Notch Calendar. Also fixed DWM live preview click-through over WebView2, Volume/Brightness overlay reveal races & edge click-blocking, automatic Windows Start menu dismissal on Dock/Tray actions, and reliable Tray overflow flyout closing.",
-      "tr": "CalDAV/ICS hesabı gerektirmeden doğrudan etkinlik oluşturma, düzenleme ve silme sağlayan yerel takvim etkinlikleri, Takvim penceresine bitiş tarihli Görevler (To-Do) paneli, çevrimdışı açılabilen ve büyütülebilen yenilenmiş Takvim penceresi ile Çentik Takviminde dinamik yükseklikli kaydırılabilir ajanda eklendi. Ayrıca DWM canlı önizleme click-through sorunu, Ses/Parlaklık overlay yarış durumları ve kenar tıklama engeli, Dock/Tray eylemlerinde Windows Başlat menüsünün otomatik kapatılması ve sistem tepsisi overflow penceresinin güvenilir kapanması düzeltildi."
+      "en": "Added separate Dock icons & profile badges for Chrome, Edge, Brave, Vivaldi, and Firefox profiles, click-to-open and horizontal positioning for the Notch, a global keyboard shortcut to open and cycle Notch panels, an optional fullscreen input hook pause under Direct-Flip Protection for maximum game & anti-cheat compatibility, and Wi-Fi captive portal sign-in detection. Also improved multi-window Dock previews with dynamic sizing and horizontal scrolling, and fixed foreign topmost popup hit-testing, Smart Dock staying open for hidden tray icons & maximized-owner dialogs, trackpad panel-scroll over-skipping, main-thread stall diagnostics, and mouse-worker panic recovery.",
+      "tr": "Chrome, Edge, Brave, Vivaldi ve Firefox profilleri için ayrı Dock simgeleri ve profil rozetleri, Çentik için tıklayarak açma ve yatay konumlandırma seçenekleri, Çentik panelleri arasında geçiş sağlayan klavye kısayolu, maksimum oyun ve anti-cheat uyumluluğu için Tam Ekran Direct-Flip Koruması altında klavye/fare hook'larını duraklatma seçeneği ve Wi-Fi oturum açma (captive portal) desteği eklendi. Ayrıca çoklu pencere Dock önizlemelerine dinamik genişlik ve yatay kaydırma getirildi; harici üst katman menü hit-test çakışmaları, gizli sistem tepsisi simgeleri ve büyütülmüş pencere diyaloglarında Smart Dock davranışı, trackpad panel kaydırma atlamaları, ana iş parçacığı donma teşhisi ve fare servisi çökme kurtarması düzeltildi."
     }
   }
 ]
