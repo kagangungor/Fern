@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CaldavState, CalEvent } from "../hooks/useCaldav";
 import { dateLocale, startOfWeek, useT, weekdayNames } from "../i18n";
@@ -65,20 +65,31 @@ export function NotchCalendar({ caldav, hour12, onContentHeight }: Props) {
   const [view, setViewState] = useState<View>(readView);
   const [anchor, setAnchor] = useState<Date>(today);
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastReportedHeightRef = useRef<number | null>(null);
+
+  const reportHeight = () => {
+    if (!onContentHeight) return;
+    const el = containerRef.current;
+    if (!el) return;
+    // 36px main-row + 1px margin-top + 12px top padding + 14px bottom padding + 1px buffer = 64px
+    const next = Math.ceil(64 + el.offsetHeight);
+    if (next === lastReportedHeightRef.current) return;
+    lastReportedHeightRef.current = next;
+    onContentHeight(next);
+  };
+
+  useLayoutEffect(() => {
+    reportHeight();
+  }, [onContentHeight, connected, view, anchor, caldav.events]);
 
   useEffect(() => {
     if (!onContentHeight) return;
     const el = containerRef.current;
     if (!el) return;
-    const measure = () => {
-      // 36px main-row + 1px margin-top + 12px top padding + 14px bottom padding + 1px buffer = 64px
-      onContentHeight(Math.ceil(64 + el.offsetHeight));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(reportHeight);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [onContentHeight, connected, view, anchor, caldav.events]);
+  }, [onContentHeight]);
 
   const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit", hourCycle: hour12 ? "h12" : "h23" });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ChevronLeft, Lock, LogIn, X, Bluetooth, Check, Speaker, Volume2, VolumeX } from "lucide-react";
@@ -184,6 +184,7 @@ function AppVolumes({ tip }: { tip?: (text: string | undefined) => Record<string
 export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, onContentHeight, tip = () => ({}) }: Props) {
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const lastReportedHeightRef = useRef<number | null>(null);
   void tip;
   const [networks, setNetworks] = useState<WifiNetwork[] | null>(null);
   const [needsSignIn, setNeedsSignIn] = useState(false);
@@ -226,17 +227,16 @@ export function ConnectionsView({ kind, onBack, onOpenWindowsSettings, onContent
     }
   }, [kind]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!onContentHeight) return;
-    const measure = () => {
-      const headerH = headerRef.current?.offsetHeight ?? 24;
-      const listH = listRef.current?.scrollHeight ?? 40;
-      const errH = error ? 24 : 0;
-      // 36px main-row + 24px container vertical padding + 6px flex gap
-      onContentHeight(Math.round(66 + headerH + listH + errH));
-    };
-    const frame = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(frame);
+    const headerH = headerRef.current?.offsetHeight ?? 24;
+    const listH = listRef.current?.scrollHeight ?? 40;
+    const errH = error ? 24 : 0;
+    // 36px main-row + 24px container vertical padding + 6px flex gap
+    const next = Math.round(66 + headerH + listH + errH);
+    if (next === lastReportedHeightRef.current) return;
+    lastReportedHeightRef.current = next;
+    onContentHeight(next);
   }, [onContentHeight, kind, networks, needsSignIn, devices, outputs, nearbyDevices, btScanning, pairingRequest, passwordFor, confirmRemove, error]);
 
   useEffect(() => {

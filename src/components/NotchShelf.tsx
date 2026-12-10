@@ -157,6 +157,8 @@ const isTextItem = (item: ShelfItem) => {
   return /\.(txt|md|markdown|json|log|js|ts|tsx|jsx|rs|css|html|xml|toml|yaml|yml|ini|cfg|csv|py|sh|bat|ps1)$/i.test(item.name);
 };
 
+let cachedDragIcon: string | null = null;
+
 export function NotchShelf({ items, onReorder, onRemove, onClear, onDragOutStart, onDragOutEnd }: Props) {
   const t = useT();
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -165,7 +167,7 @@ export function NotchShelf({ items, onReorder, onRemove, onClear, onDragOutStart
   const [previewCopied, setPreviewCopied] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragState = useRef<{ out: boolean } | null>(null);
-  const dragIcon = useRef<string | null>(null);
+  const dragIcon = useRef<string | null>(cachedDragIcon);
 
   const handlePreview = async (e: React.MouseEvent, item: ShelfItem) => {
     e.stopPropagation();
@@ -188,7 +190,18 @@ export function NotchShelf({ items, onReorder, onRemove, onClear, onDragOutStart
   };
 
   useEffect(() => {
-    invoke<string | null>("shelf_drag_icon").then((icon) => { dragIcon.current = icon; }).catch(() => {});
+    if (cachedDragIcon !== null) {
+      dragIcon.current = cachedDragIcon;
+      return;
+    }
+    invoke<string | null>("shelf_drag_icon")
+      .then((icon) => {
+        if (icon) {
+          cachedDragIcon = icon;
+          dragIcon.current = icon;
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const beginDrag = async (item: ShelfItem) => {

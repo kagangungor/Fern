@@ -291,15 +291,14 @@ pub fn ai_cancel(request_id: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn ai_get_status(app: AppHandle, refresh_cli: Option<bool>) -> AiStatusSnapshot {
-    if refresh_cli.unwrap_or(false) {
+fn compute_ai_status(app: &AppHandle, refresh_cli: bool) -> AiStatusSnapshot {
+    if refresh_cli {
         cli::refresh_cli_cache();
     }
 
-    let backend_mode = normalize_backend_mode(get_setting_str(&app, "fern-ai-backend"));
+    let backend_mode = normalize_backend_mode(get_setting_str(app, "fern-ai-backend"));
     let default_provider =
-        Provider::from_setting(&get_setting_str(&app, "fern-ai-provider").unwrap_or_default())
+        Provider::from_setting(&get_setting_str(app, "fern-ai-provider").unwrap_or_default())
             .id()
             .to_string();
 
@@ -348,6 +347,16 @@ pub fn ai_get_status(app: AppHandle, refresh_cli: Option<bool>) -> AiStatusSnaps
         default_provider,
         backend_mode,
         providers,
+    }
+}
+
+#[tauri::command]
+pub async fn ai_get_status(app: AppHandle, refresh_cli: Option<bool>) -> AiStatusSnapshot {
+    let refresh = refresh_cli.unwrap_or(false);
+    let app_for_task = app.clone();
+    match tokio::task::spawn_blocking(move || compute_ai_status(&app_for_task, refresh)).await {
+        Ok(snapshot) => snapshot,
+        Err(_) => compute_ai_status(&app, false),
     }
 }
 

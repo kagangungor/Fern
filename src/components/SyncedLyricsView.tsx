@@ -23,6 +23,22 @@ interface SyncedLyricsViewProps {
   canSeek?: boolean;
 }
 
+export function computeCenteredScrollTop(
+  currentScrollTop: number,
+  containerTop: number,
+  containerClientHeight: number,
+  containerScrollHeight: number,
+  lineTop: number,
+  lineHeight: number
+): number {
+  const raw =
+    currentScrollTop +
+    (lineTop - containerTop) -
+    (containerClientHeight - lineHeight) / 2;
+  const maxScroll = Math.max(0, containerScrollHeight - containerClientHeight);
+  return Math.max(0, Math.min(maxScroll, raw));
+}
+
 export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
   lyrics,
   loading,
@@ -53,15 +69,24 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
     return idx;
   }, [lyrics, currentTimeMs]);
 
-  // Auto-scroll when active index changes
+  // Auto-scroll strictly within the lyrics container (never scrolls ancestor overflow:hidden wrappers)
   useEffect(() => {
     if (isUserScrollingRef.current) return;
-    if (activeLineRef.current && containerRef.current) {
-      activeLineRef.current.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-      });
-    }
+    const line = activeLineRef.current;
+    const container = containerRef.current;
+    if (!line || !container) return;
+    const targetTop = computeCenteredScrollTop(
+      container.scrollTop,
+      container.getBoundingClientRect().top,
+      container.clientHeight,
+      container.scrollHeight,
+      line.getBoundingClientRect().top,
+      line.offsetHeight
+    );
+    container.scrollTo({
+      top: targetTop,
+      behavior: 'smooth',
+    });
   }, [activeIndex]);
 
   const handleWheel = (e: React.WheelEvent) => {

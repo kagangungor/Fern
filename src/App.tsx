@@ -49,6 +49,7 @@ import { useStopwatch } from "./hooks/useStopwatch";
 import { dateLocale, useT } from "./i18n";
 import { NotchShelf, useShelf } from "./components/NotchShelf";
 import { NotchAiChat } from "./components/NotchAiChat";
+import { getInitialAiSizeMode, prefetchAiStatus, type AiSizeMode } from "./ai/useAiChat";
 import {
   parseCcLayout,
   parsePanelOrder,
@@ -136,6 +137,9 @@ import { DeviceBatteryRing, DeviceBudsBattery } from "./notch/DeviceAlerts";
 import { UpdateActivity } from "./notch/UpdateActivity";
 
 export { Visualizer };
+
+const PANEL_EXIT = { opacity: 0, transition: { duration: 0.09, ease: "easeOut" as const } };
+const PANEL_ENTER_TRANSITION = { duration: 0.16, ease: "easeOut" as const, delay: 0.11 };
 
 function App() {
   const t = useT();
@@ -660,8 +664,16 @@ function App() {
   panelAiRef.current = panelAi;
   const aiInputFocusedRef = useRef(false);
   const aiBusyRef = useRef(false);
-  const [aiSizeMode, setAiSizeMode] = useState<'compact' | 'tall' | 'chat'>('compact');
+  const [aiSizeMode, setAiSizeMode] = useState<AiSizeMode>('compact');
   const [aiFocusToken, setAiFocusToken] = useState(0);
+
+  useEffect(() => {
+    if (!isReady || !isNotchWindow || !panelAi) return;
+    const timer = setTimeout(() => {
+      void prefetchAiStatus();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [isReady, isNotchWindow, panelAi]);
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("fern-panel-status-enabled") !== "false");
   const [panelOrder, setPanelOrder] = useState(() => parsePanelOrder(localStorage.getItem("fern-panel-order")));
   const [ccLayout, setCcLayout] = useState(() => parseCcLayout(localStorage.getItem("fern-cc-layout")));
@@ -876,6 +888,7 @@ function App() {
       clearTimeout(keyboardCloseTimer.current);
       setIsVisible(true);
       setIsHovered(true);
+      setAiSizeMode(getInitialAiSizeMode());
       setFernMode('ai');
       setAiFocusToken((n) => n + 1);
       invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
@@ -1244,6 +1257,7 @@ function App() {
     const nextIndex = (currentIndex + direction + availableModes.length) % availableModes.length;
     const nextMode = availableModes[nextIndex];
     manualMusicRef.current = nextMode === 'music';
+    if (nextMode === 'ai') setAiSizeMode(getInitialAiSizeMode());
     setFernMode(nextMode);
     tourSignal('panel');
   };
@@ -2349,6 +2363,7 @@ function App() {
         return 'agent' as const;
       }
       const next = resolveInitialHoverPanel(available, remembered);
+      if (next === 'ai') setAiSizeMode(getInitialAiSizeMode());
       setFernMode(next);
       return next;
     }
@@ -2402,6 +2417,7 @@ function App() {
         const next = modes[(idx + 1) % modes.length];
         targetMode = next;
         manualMusicRef.current = next === 'music';
+        if (next === 'ai') setAiSizeMode(getInitialAiSizeMode());
         setFernMode(next);
         if (next === 'ai') {
           setAiFocusToken((n) => n + 1);
@@ -2497,7 +2513,7 @@ function App() {
         }}
         style={{ originY: 0, marginTop: notchFloatGap, ...musicTint }}
         transition={{
-          width: { type: "spring", stiffness: 400, damping: 31 },
+          width: { type: "spring", stiffness: 400, damping: 38 },
           height: { type: "spring", stiffness: 450, damping: 29 },
           y: { type: "spring", stiffness: 550, damping: 45, mass: 0.8, restDelta: 0.001 },
           opacity: { duration: 0.2 },
@@ -2538,7 +2554,7 @@ function App() {
                   className="expanded-music-container"
                   initial={{ opacity: 0, scale: 0.98 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                  transition={{ duration: 0.16, ease: "easeOut", delay: 0.08 }}
                 >
                     {mediaLayout === 'compact' ? (
                       <CompactMediaPlayer
@@ -2751,7 +2767,7 @@ function App() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 5, transition: { duration: 0.1 } }}
                     transition={{ duration: 0.2 }}
-                    style={{ width: '100%' }}
+                    style={{ width: '100%', flexShrink: 0 }}
                   >
                     <div className="main-row" style={fernMode === "device" || deviceAlertOnScreen ? { visibility: "hidden" } : undefined}>
                       <AnimatePresence mode="wait">
@@ -2827,7 +2843,7 @@ function App() {
                                   initial={{ opacity: 0 }}
                                   animate={{ opacity: 1 }}
                                   exit={{ opacity: 0 }}
-                                  transition={{ duration: 0.2 }}
+                                  transition={{ duration: 0.18, delay: 0.08 }}
                                 >
                                   {statusWidgets.left.map(renderStatusWidget)}
                                 </motion.div>
@@ -2989,7 +3005,7 @@ function App() {
                                   initial={{ opacity: 0 }}
                                   animate={{ opacity: 1 }}
                                   exit={{ opacity: 0 }}
-                                  transition={{ duration: 0.2, delay: 0.18 }}
+                                  transition={{ duration: 0.18, delay: 0.08 }}
                                 >
                                   {statusWidgets.right.map(renderStatusWidget)}
                                 </motion.div>
@@ -3038,7 +3054,7 @@ function App() {
                     }}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                    exit={PANEL_EXIT}
                     transition={{ type: "spring", stiffness: 400, damping: 30, delay: 0.12 }}
                   >
                     
@@ -3320,8 +3336,8 @@ function App() {
                     key="shelf"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    exit={PANEL_EXIT}
+                    transition={PANEL_ENTER_TRANSITION}
                   >
                     <NotchShelf
                       items={shelf.items}
@@ -3347,9 +3363,17 @@ function App() {
                     key="ai-chat"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                    style={{ width: '100%', height: '100%' }}
+                    exit={PANEL_EXIT}
+                    transition={PANEL_ENTER_TRANSITION}
+                    style={{
+                      position: 'absolute',
+                      top: 36,
+                      left: '50%',
+                      x: '-50%',
+                      width: Math.max(0, pillWidth - 24),
+                      height: Math.max(0, pillHeight - 36),
+                      zIndex: 2,
+                    }}
                   >
                     <NotchAiChat
                       autoFocusToken={aiFocusToken}
@@ -3359,9 +3383,7 @@ function App() {
                       onBusyChange={(busy) => {
                         aiBusyRef.current = busy;
                       }}
-                      onSizeModeChange={(mode) => {
-                        setAiSizeMode(mode);
-                      }}
+                      onSizeModeChange={setAiSizeMode}
                       onTooltip={setWidgetTip}
                       onEscape={() => {
                         aiInputFocusedRef.current = false;
@@ -3436,8 +3458,8 @@ function App() {
                     onClick={e => e.stopPropagation()} /* Block mode switches when clicking inside */
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    exit={PANEL_EXIT}
+                    transition={PANEL_ENTER_TRANSITION}
                   >
                     {settingsCalendarEnabled && (
                       <div className="calendar-column">

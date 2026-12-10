@@ -1,13 +1,10 @@
 /* Scoped strictly under .ai-chat-panel and .ai-md so zero existing Fern styles are affected. */
 
 .ai-chat-panel {
-  position: absolute;
-  top: 36px;
-  left: 0;
+  position: relative;
   width: 100%;
-  height: calc(100% - 36px);
+  height: 100%;
   box-sizing: border-box;
-  z-index: 2;
   padding: 6px 14px 10px;
   display: flex;
   flex-direction: column;

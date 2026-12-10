@@ -42,7 +42,7 @@ import {
   aiProviderLabel,
   type AiProviderId,
 } from "../ai/types";
-import { useAiChat } from "../ai/useAiChat";
+import { resolveAiSizeMode, useAiChat, type AiSizeMode } from "../ai/useAiChat";
 import { useT } from "../i18n";
 import "./NotchAiChat.css";
 
@@ -50,7 +50,7 @@ export interface NotchAiChatProps {
   autoFocusToken: number;
   onFocusChange: (focused: boolean) => void;
   onBusyChange: (busy: boolean) => void;
-  onSizeModeChange: (mode: "compact" | "tall" | "chat") => void;
+  onSizeModeChange: (mode: AiSizeMode) => void;
   onTooltip?: (text: string | null) => void;
   onEscape: () => void;
 }
@@ -184,7 +184,9 @@ export function NotchAiChat({
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const keyboardFocusActiveRef = useRef(autoFocusToken > 0);
+  const lastSizeModeRef = useRef<AiSizeMode | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragDepthRef = useRef(0);
   const onFocusChangeRef = useRef(onFocusChange);
@@ -216,10 +218,13 @@ export function NotchAiChat({
   }, [setupOpen]);
 
   const enableKeyboardFocus = useCallback(() => {
+    keyboardFocusActiveRef.current = true;
     invoke("set_window_keyboard_focus", { enabled: true }).catch(() => {});
   }, []);
 
   const disableKeyboardFocus = useCallback(() => {
+    if (!keyboardFocusActiveRef.current) return;
+    keyboardFocusActiveRef.current = false;
     invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
   }, []);
 
@@ -227,7 +232,10 @@ export function NotchAiChat({
     return () => {
       setKeyDraft("");
       onFocusChangeRef.current(false);
-      invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
+      if (keyboardFocusActiveRef.current) {
+        keyboardFocusActiveRef.current = false;
+        invoke("set_window_keyboard_focus", { enabled: false }).catch(() => {});
+      }
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
       }
@@ -238,28 +246,31 @@ export function NotchAiChat({
     onBusyChange(busy);
   }, [busy, onBusyChange]);
 
-  useEffect(() => {
-    if (setupOpen) {
-      onSizeModeChange("compact");
-    } else if (messages.length > 0) {
-      onSizeModeChange("chat");
-    } else if (images.length > 0) {
-      onSizeModeChange("tall");
-    } else {
-      onSizeModeChange("compact");
-    }
+  useLayoutEffect(() => {
+    const nextMode = resolveAiSizeMode({
+      setupOpen,
+      messageCount: messages.length,
+      imageCount: images.length,
+    });
+    if (lastSizeModeRef.current === nextMode) return;
+    lastSizeModeRef.current = nextMode;
+    onSizeModeChange(nextMode);
   }, [setupOpen, messages.length, images.length, onSizeModeChange]);
 
   useEffect(() => {
-    if (autoFocusToken > 0 && !setupOpen) {
-      textareaRef.current?.focus();
+    if (autoFocusToken > 0) {
+      keyboardFocusActiveRef.current = true;
+      if (!setupOpen) {
+        textareaRef.current?.focus();
+      }
     }
   }, [autoFocusToken, setupOpen]);
 
-  useEffect(() => {
-    if (!setupOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
-    }
+  useLayoutEffect(() => {
+    if (setupOpen || messages.length === 0) return;
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
   }, [messages, setupOpen]);
 
   useLayoutEffect(() => {
@@ -742,7 +753,7 @@ export function NotchAiChat({
           </div>
         </div>
       ) : (
-        <div className="ai-messages">
+        <div className="ai-messages" ref={messagesContainerRef}>
           {messages.length === 0 ? (
             images.length === 0 ? (
               <div className="ai-empty">
@@ -815,7 +826,6 @@ export function NotchAiChat({
               );
             })
           )}
-          <div ref={messagesEndRef} />
         </div>
       )}
 

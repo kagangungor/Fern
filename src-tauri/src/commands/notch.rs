@@ -17,6 +17,20 @@ pub async fn set_menu_open(open: bool, rect: Option<IntRect>) {
     }
 }
 
+fn needs_exstyle_update(current_ex: usize, noactivate_flag: usize, enable_focus: bool) -> Option<usize> {
+    if enable_focus {
+        if (current_ex & noactivate_flag) != 0 {
+            Some(current_ex & !noactivate_flag)
+        } else {
+            None
+        }
+    } else if (current_ex & noactivate_flag) == 0 {
+        Some(current_ex | noactivate_flag)
+    } else {
+        None
+    }
+}
+
 #[tauri::command]
 pub fn set_window_keyboard_focus(window: Window, enabled: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -35,14 +49,16 @@ pub fn set_window_keyboard_focus(window: Window, enabled: bool) {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
         let noactivate = WS_EX_NOACTIVATE.0 as usize;
         if enabled {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex & !noactivate) as isize);
+            if let Some(next_ex) = needs_exstyle_update(ex, noactivate, true) {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex as isize);
+            }
             let _ = SetForegroundWindow(hwnd);
             let _ = window.set_focus();
             if GetForegroundWindow() != hwnd {
                 SwitchToThisWindow(hwnd, true);
             }
-        } else {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | noactivate) as isize);
+        } else if let Some(next_ex) = needs_exstyle_update(ex, noactivate, false) {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex as isize);
         }
     }
 }
@@ -618,5 +634,19 @@ mod overlay_reveal_tests {
             post_flush_overlay_action(3, 1, OVERLAY_MODE_SPLASH),
             PostFlushAction::NoOp
         );
+    }
+
+    #[test]
+    fn needs_exstyle_update_skips_redundant_writes() {
+        const NA: usize = 0x0800_0000;
+        const BASE: usize = 0x0000_0080;
+
+        // Enabling keyboard focus strips WS_EX_NOACTIVATE only when present.
+        assert_eq!(needs_exstyle_update(BASE | NA, NA, true), Some(BASE));
+        assert_eq!(needs_exstyle_update(BASE, NA, true), None);
+
+        // Disabling keyboard focus adds WS_EX_NOACTIVATE only when absent.
+        assert_eq!(needs_exstyle_update(BASE, NA, false), Some(BASE | NA));
+        assert_eq!(needs_exstyle_update(BASE | NA, NA, false), None);
     }
 }

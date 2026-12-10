@@ -41,6 +41,65 @@ const persistedMessagesByProvider: Record<AiProviderId, AiChatMessage[]> = {
   gemini: [],
 };
 
+export type AiSizeMode = "compact" | "tall" | "chat";
+
+let cachedStatus: AiStatusSnapshot | null = null;
+let warmedOnce = false;
+let inflightStatus: Promise<AiStatusSnapshot | null> | null = null;
+
+export function resolveAiSizeMode(params: {
+  setupOpen: boolean;
+  messageCount: number;
+  imageCount: number;
+}): AiSizeMode {
+  if (params.setupOpen) return "compact";
+  if (params.messageCount > 0) return "chat";
+  if (params.imageCount > 0) return "tall";
+  return "compact";
+}
+
+function fetchStatusSnapshot(refreshCli: boolean): Promise<AiStatusSnapshot | null> {
+  if (!refreshCli && inflightStatus) {
+    return inflightStatus;
+  }
+  const req = invoke<AiStatusSnapshot>("ai_get_status", { refreshCli })
+    .then((snap) => {
+      cachedStatus = snap;
+      return snap;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (inflightStatus === req) {
+        inflightStatus = null;
+      }
+    });
+  if (!refreshCli) {
+    inflightStatus = req;
+  }
+  return req;
+}
+
+export function prefetchAiStatus(): Promise<AiStatusSnapshot | null> {
+  if (!warmedOnce) {
+    warmedOnce = true;
+    invoke<void>("ai_warm").catch(() => {});
+  }
+  return fetchStatusSnapshot(false);
+}
+
+export function getInitialAiSizeMode(): AiSizeMode {
+  const provider = readStoredProvider();
+  const messages = persistedMessagesByProvider[provider] ?? [];
+  const active = cachedStatus?.providers.find((p) => p.id === provider) ?? null;
+  const isUnconfigured = cachedStatus !== null && active?.active_backend === "none";
+  const setupOpen = isUnconfigured && messages.length === 0;
+  return resolveAiSizeMode({
+    setupOpen,
+    messageCount: messages.length,
+    imageCount: 0,
+  });
+}
+
 let seqCounter = 0;
 
 function nextId(prefix: string): string {
@@ -106,7 +165,7 @@ export function useAiChat() {
   const [imageBusy, setImageBusy] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<AiStatusSnapshot | null>(null);
+  const [status, setStatus] = useState<AiStatusSnapshot | null>(() => cachedStatus);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -138,18 +197,19 @@ export function useAiChat() {
   }, []);
 
   const refreshStatus = useCallback(async (refreshCli = false) => {
-    try {
-      const snap = await invoke<AiStatusSnapshot>("ai_get_status", { refreshCli });
+    const snap = await fetchStatusSnapshot(refreshCli);
+    if (snap) {
       setStatus(snap);
-      return snap;
-    } catch {
-      return null;
     }
+    return snap;
   }, []);
 
   useEffect(() => {
-    invoke<void>("ai_warm").catch(() => {});
-    refreshStatus(false);
+    if (!warmedOnce) {
+      warmedOnce = true;
+      invoke<void>("ai_warm").catch(() => {});
+    }
+    void refreshStatus(false);
 
     return () => {
       if (noticeTimerRef.current !== null) {

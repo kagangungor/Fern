@@ -107,8 +107,7 @@ pub async fn shelf_prune(paths: Vec<String>) -> Vec<String> {
     paths.into_iter().filter(|p| std::path::Path::new(p).exists()).collect()
 }
 
-#[tauri::command]
-pub fn shelf_drag_icon() -> Option<String> {
+fn build_shelf_drag_icon() -> Option<String> {
     use base64::Engine;
 
     let page = image::Rgba([246, 246, 246, 255]);
@@ -133,6 +132,12 @@ pub fn shelf_drag_icon() -> Option<String> {
 }
 
 #[tauri::command]
+pub fn shelf_drag_icon() -> Option<String> {
+    static DRAG_ICON_CACHE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    DRAG_ICON_CACHE.get_or_init(build_shelf_drag_icon).clone()
+}
+
+#[tauri::command]
 pub fn shelf_text_file(text: String) -> Option<String> {
     let name: String = text
         .trim()
@@ -146,4 +151,17 @@ pub fn shelf_text_file(text: String) -> Option<String> {
     let path = dir.join(format!("{name}.txt"));
     std::fs::write(&path, text).ok()?;
     Some(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shelf_drag_icon_returns_valid_cached_png_data_url() {
+        let first = shelf_drag_icon().expect("drag icon should be generated");
+        let second = shelf_drag_icon().expect("drag icon should remain cached");
+        assert!(first.starts_with("data:image/png;base64,"));
+        assert_eq!(first, second);
+    }
 }
