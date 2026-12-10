@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.3.0",
+    "id": "fern-2.3.1",
     "level": "info",
     "title": {
-      "en": "Fern 2.3.0 — Browser Profiles, Notch Controls, Game Hook Pause & Shell Fixes",
-      "tr": "Fern 2.3.0 — Tarayıcı Profilleri, Çentik Kontrolleri, Oyun Koruması ve Kararlılık Düzeltmeleri"
+      "en": "Fern 2.3.1 — Notch Tab Transitions & Fernie AI Stability Fixes",
+      "tr": "Fern 2.3.1 — Çentik Sekme Geçişleri ve Fernie AI Kararlılık Düzeltmeleri"
     },
     "body": {
-      "en": "Added separate Dock icons & profile badges for Chrome, Edge, Brave, Vivaldi, and Firefox profiles, click-to-open and horizontal positioning for the Notch, a global keyboard shortcut to open and cycle Notch panels, an optional fullscreen input hook pause under Direct-Flip Protection for maximum game & anti-cheat compatibility, and Wi-Fi captive portal sign-in detection. Also improved multi-window Dock previews with dynamic sizing and horizontal scrolling, and fixed foreign topmost popup hit-testing, Smart Dock staying open for hidden tray icons & maximized-owner dialogs, trackpad panel-scroll over-skipping, main-thread stall diagnostics, and mouse-worker panic recovery.",
-      "tr": "Chrome, Edge, Brave, Vivaldi ve Firefox profilleri için ayrı Dock simgeleri ve profil rozetleri, Çentik için tıklayarak açma ve yatay konumlandırma seçenekleri, Çentik panelleri arasında geçiş sağlayan klavye kısayolu, maksimum oyun ve anti-cheat uyumluluğu için Tam Ekran Direct-Flip Koruması altında klavye/fare hook'larını duraklatma seçeneği ve Wi-Fi oturum açma (captive portal) desteği eklendi. Ayrıca çoklu pencere Dock önizlemelerine dinamik genişlik ve yatay kaydırma getirildi; harici üst katman menü hit-test çakışmaları, gizli sistem tepsisi simgeleri ve büyütülmüş pencere diyaloglarında Smart Dock davranışı, trackpad panel kaydırma atlamaları, ana iş parçacığı donma teşhisi ve fare servisi çökme kurtarması düzeltildi."
+      "en": "Eliminated window jitter, overlapping transitions, reflow jumps, and two-step height bounces when switching between Notch tabs (Fernie AI, Calendar, Shelf, Music, and Control Center). Moved AI status checks off the UI thread with startup prefetching and caching, skipped redundant window keyboard-focus style writes, constrained AI Chat and Synced Lyrics auto-scrolling strictly to their own containers, synchronized initial height measurements for Calendar and Connected Devices panels, and cached the File Shelf drag icon.",
+      "tr": "Çentik sekmeleri (Fernie AI, Takvim, Dosya Rafı, Müzik ve Kontrol Merkezi) arasında geçiş yaparken oluşan pencere titremesi, üst üste binen geçişler, metin kayması ve iki aşamalı yükseklik zıplaması giderildi. AI durum kontrolleri ana arayüz iş parçacığından alınıp önbellekleme ve ön yükleme eklendi, gereksiz pencere klavye odağı güncellemeleri engellendi, AI Sohbet ve Canlı Şarkı Sözleri otomatik kaydırması yalnızca kendi kapsayıcılarıyla sınırlandırıldı, Takvim ve Bağlı Cihazlar panellerinin ilk yükseklik ölçümleri senkronize edildi ve Dosya Rafı sürükleme ikonu önbelleğe alındı."
     }
   }
 ]
