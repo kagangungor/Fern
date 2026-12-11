@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { t } from "../i18n";
 import { useSettingsSync } from "../hooks/useSettingsSync";
 import {
   AI_MAX_IMAGES,
@@ -255,7 +256,7 @@ export function useAiChat() {
         );
       }
       if (used !== requestedProviderRef.current) {
-        showNotice(`Switched to ${aiProviderLabel(used)}`);
+        showNotice(t("ai.switchedProvider", { provider: aiProviderLabel(used) }));
       }
     });
 

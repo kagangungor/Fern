@@ -23,15 +23,14 @@ import { Dropdown } from "./Dropdown";
 import { useT } from "../i18n";
 import {
   AI_DEFAULT_MODELS,
-  AI_MODEL_PRESETS,
   AI_MODEL_SETTINGS,
   AI_PROVIDERS,
-  aiModelLabel,
   aiProviderLabel,
   type AiBackendMode,
   type AiProviderId,
   type AiStatusSnapshot,
 } from "../ai/types";
+import { useAllProviderModels } from "../ai/useAiModels";
 
 interface IntegrationStatus {
   id: string;
@@ -50,6 +49,7 @@ interface IntegrationsTabProps {
   toggleAgentMascot: () => void;
   agentKeepVisible: boolean;
   toggleAgentKeepVisible: () => void;
+  aiCliGuideOpenToken?: number;
 }
 
 export function IntegrationsTab({
@@ -61,6 +61,7 @@ export function IntegrationsTab({
   toggleAgentMascot,
   agentKeepVisible,
   toggleAgentKeepVisible,
+  aiCliGuideOpenToken = 0,
 }: IntegrationsTabProps) {
   const t = useT();
   const [items, setItems] = useState<IntegrationStatus[]>([]);
@@ -92,6 +93,7 @@ export function IntegrationsTab({
     gemini: localStorage.getItem(AI_MODEL_SETTINGS.gemini) || AI_DEFAULT_MODELS.gemini,
   }));
   const [aiBusyProvider, setAiBusyProvider] = useState<AiProviderId | null>(null);
+  const { modelsFor, refreshProvider } = useAllProviderModels(aiStatus);
 
   const refresh = useCallback(() => {
     invoke<IntegrationStatus[]>("get_agent_integrations_status")
@@ -163,6 +165,7 @@ export function IntegrationsTab({
       });
       setKeyDrafts((prev) => ({ ...prev, [provider]: "" }));
       refreshAi(false);
+      void refreshProvider(provider, true);
     } finally {
       setAiBusyProvider(null);
     }
@@ -174,6 +177,7 @@ export function IntegrationsTab({
       await invoke("ai_delete_key", { provider });
       setKeyDrafts((prev) => ({ ...prev, [provider]: "" }));
       refreshAi(false);
+      void refreshProvider(provider, true);
     } finally {
       setAiBusyProvider(null);
     }
@@ -243,7 +247,7 @@ export function IntegrationsTab({
           </button>
         </SettingRow>
 
-        <AiCliGuide status={aiStatus} />
+        <AiCliGuide status={aiStatus} autoOpenToken={aiCliGuideOpenToken} />
 
         {AI_PROVIDERS.map(({ id }, idx) => {
           const st = aiStatus?.providers.find((p) => p.id === id);
@@ -251,7 +255,7 @@ export function IntegrationsTab({
           if (st?.has_api_key) statusParts.push(t("integrations.ai.keySaved"));
           if (st?.cli_installed) statusParts.push(t("integrations.ai.cliDetected"));
           const desc = statusParts.length > 0 ? statusParts.join(" · ") : t("ai.backend.none");
-          const presets = AI_MODEL_PRESETS[id];
+          const modelEntries = modelsFor(id, models[id]);
           const busy = aiBusyProvider === id;
 
           return (
@@ -325,7 +329,7 @@ export function IntegrationsTab({
                     <Dropdown
                       value={models[id]}
                       onChange={(val) => changeAiModel(id, val)}
-                      options={presets.map((m) => ({ value: m, label: aiModelLabel(m) }))}
+                      options={modelEntries.map((m) => ({ value: m.id, label: m.label }))}
                     />
                   </div>
                 </div>

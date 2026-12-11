@@ -2240,7 +2240,7 @@ function App() {
     }
     if (fernMode === 'device' && deviceAlert) return 76;
     if (fernMode === 'devices') return 320;
-    if (fernMode === 'ai') return aiSizeMode === 'chat' ? 360 : aiSizeMode === 'tall' ? 228 : 196;
+    if (fernMode === 'ai') return aiSizeMode === 'chat' ? 360 : aiSizeMode === 'tall' ? 236 : 214;
     if (fernMode === 'shelf') return shelf.items.length === 0 ? 96 : 176;
     if (fernMode === 'calendar') {
       if (!settingsCalendarEnabled) return 262;

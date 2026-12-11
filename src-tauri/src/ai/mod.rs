@@ -1,5 +1,6 @@
 pub mod capture;
 pub mod cli;
+pub mod models;
 pub mod providers;
 pub mod secrets;
 
@@ -361,19 +362,36 @@ pub async fn ai_get_status(app: AppHandle, refresh_cli: Option<bool>) -> AiStatu
 }
 
 #[tauri::command]
+pub async fn ai_list_models(
+    provider: String,
+    force_refresh: Option<bool>,
+) -> models::AiModelListResult {
+    let p = Provider::from_setting(&provider);
+    models::list_models(p, force_refresh.unwrap_or(false)).await
+}
+
+#[tauri::command]
 pub fn ai_set_key(
     provider: String,
     key: String,
     session_only: Option<bool>,
 ) -> Result<(), String> {
     let p = Provider::from_setting(&provider);
-    secrets::set_key(p.id(), &key, session_only.unwrap_or(false))
+    let res = secrets::set_key(p.id(), &key, session_only.unwrap_or(false));
+    if res.is_ok() {
+        models::invalidate(p);
+    }
+    res
 }
 
 #[tauri::command]
 pub fn ai_delete_key(provider: String) -> Result<(), String> {
     let p = Provider::from_setting(&provider);
-    secrets::delete_key(p.id())
+    let res = secrets::delete_key(p.id());
+    if res.is_ok() {
+        models::invalidate(p);
+    }
+    res
 }
 
 #[tauri::command]

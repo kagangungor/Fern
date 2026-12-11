@@ -14,9 +14,13 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  AlertCircle,
   ArrowUp,
+  BookOpen,
   Camera,
   Check,
+  CheckCircle2,
+  ChevronsUpDown,
   Copy,
   ExternalLink,
   ImagePlus,
@@ -35,14 +39,13 @@ import {
 } from "../ai/aiImage";
 import {
   AI_DEFAULT_MODELS,
-  AI_MODEL_PRESETS,
   AI_MODEL_SETTINGS,
   AI_PROVIDERS,
-  aiModelLabel,
   aiProviderLabel,
   type AiProviderId,
 } from "../ai/types";
 import { resolveAiSizeMode, useAiChat, type AiSizeMode } from "../ai/useAiChat";
+import { resolveModelLabel, useAiModels } from "../ai/useAiModels";
 import { useT } from "../i18n";
 import "./NotchAiChat.css";
 
@@ -62,6 +65,16 @@ const CONFIG_ERROR_CODES = new Set([
   "cli-auth-required",
 ]);
 
+const CLI_ERROR_CODES = new Set([
+  "cli-not-found",
+  "cli-auth-required",
+]);
+
+interface RescanFeedback {
+  kind: "found" | "missing" | "error";
+  text: string;
+}
+
 function AiProviderLogo({ provider }: { provider: AiProviderId }): JSX.Element {
   if (provider === "claude") {
     return (
@@ -79,13 +92,6 @@ function AiProviderLogo({ provider }: { provider: AiProviderId }): JSX.Element {
   }
   return (
     <svg className="ai-provider-logo ai-gemini-svg" viewBox="0 0 24 24" aria-hidden="true">
-      <defs>
-        <linearGradient id="fern-gemini-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#4E86F7" />
-          <stop offset="52%" stopColor="#9B72CB" />
-          <stop offset="100%" stopColor="#D96570" />
-        </linearGradient>
-      </defs>
       <path
         className="ai-gemini-path"
         d="M12 0.8C12 7.2 16.8 12 23.2 12C16.8 12 12 16.8 12 23.2C12 16.8 7.2 12 0.8 12C7.2 12 12 7.2 12 0.8Z"
@@ -177,14 +183,17 @@ export function NotchAiChat({
   const [savingKey, setSavingKey] = useState(false);
   const [deletingKey, setDeletingKey] = useState(false);
   const [rescanning, setRescanning] = useState(false);
+  const [rescanFeedback, setRescanFeedback] = useState<RescanFeedback | null>(null);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [model, setModel] = useState<string>(() => readStoredModel(provider));
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const modelMenuRef = useRef<HTMLDivElement | null>(null);
   const keyboardFocusActiveRef = useRef(autoFocusToken > 0);
   const lastSizeModeRef = useRef<AiSizeMode | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -197,6 +206,23 @@ export function NotchAiChat({
     () => status?.providers.find((p) => p.id === provider) ?? null,
     [status, provider]
   );
+  const hasApiKey = activeStatus?.has_api_key ?? false;
+  const { models: modelEntries, refreshModels } = useAiModels(
+    provider,
+    hasApiKey,
+    model
+  );
+  const activeModelLabel = useMemo(
+    () => resolveModelLabel(model, modelEntries),
+    [model, modelEntries]
+  );
+  const setupModelEntries = useMemo(() => {
+    if (modelEntries.length <= 4) return modelEntries;
+    const top = modelEntries.slice(0, 4);
+    if (top.some((entry) => entry.id === model)) return top;
+    const current = modelEntries.find((entry) => entry.id === model);
+    return current ? [current, ...modelEntries.slice(0, 3)] : top;
+  }, [modelEntries, model]);
 
   const isUnconfigured =
     status !== null && activeStatus?.active_backend === "none";
@@ -205,10 +231,41 @@ export function NotchAiChat({
 
   useEffect(() => {
     setModel(readStoredModel(provider));
+    setModelMenuOpen(false);
     setKeyDraft("");
     setSetupError(null);
+    setRescanFeedback(null);
     setSetupManual(null);
   }, [provider]);
+
+  useEffect(() => {
+    if (setupOpen) {
+      setModelMenuOpen(false);
+    } else {
+      setRescanFeedback(null);
+    }
+  }, [setupOpen]);
+
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const onPointerDown = (e: globalThis.MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    const onDocKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setModelMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onDocKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onDocKeyDown);
+    };
+  }, [modelMenuOpen]);
 
   useEffect(() => {
     if (prevSetupOpenRef.current && !setupOpen) {
@@ -370,6 +427,7 @@ export function NotchAiChat({
     setSetupError(null);
     try {
       await saveKey(provider, trimmed, sessionOnly);
+      void refreshModels(true);
       setKeyDraft("");
       setSessionOnly(false);
       setSetupManual(false);
@@ -411,11 +469,52 @@ export function NotchAiChat({
   const handleRescan = async () => {
     if (rescanning) return;
     setRescanning(true);
+    setRescanFeedback(null);
+    const startedAt = Date.now();
     try {
-      await refreshStatus(true);
+      const snap = await refreshStatus(true);
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 380) {
+        await new Promise((resolve) => setTimeout(resolve, 380 - elapsed));
+      }
+      if (!snap) {
+        setRescanFeedback({
+          kind: "error",
+          text: tr("ai.setup.cliScanFailed", "Could not scan CLIs"),
+        });
+        return;
+      }
+      const found = snap.providers.find((p) => p.id === provider)?.cli_installed ?? false;
+      const providerName = aiProviderLabel(provider);
+      setRescanFeedback(
+        found
+          ? {
+              kind: "found",
+              text: tr("ai.setup.cliFound", "{provider} CLI found", {
+                provider: providerName,
+              }),
+            }
+          : {
+              kind: "missing",
+              text: tr("ai.setup.cliNotFound", "{provider} CLI not found", {
+                provider: providerName,
+              }),
+            }
+      );
+    } catch {
+      setRescanFeedback({
+        kind: "error",
+        text: tr("ai.setup.cliScanFailed", "Could not scan CLIs"),
+      });
     } finally {
       setRescanning(false);
     }
+  };
+
+  const handleOpenCliGuide = () => {
+    disableKeyboardFocus();
+    onTooltip?.(null);
+    invoke("open_settings_window", { page: "ai-cli-guide" }).catch(() => {});
   };
 
   const handleCopyMessage = (msgId: string, text: string) => {
@@ -443,6 +542,10 @@ export function NotchAiChat({
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
+      if (modelMenuOpen) {
+        setModelMenuOpen(false);
+        return;
+      }
       e.currentTarget.blur();
       disableKeyboardFocus();
       onEscape();
@@ -502,41 +605,92 @@ export function NotchAiChat({
     }
   };
 
-  const modelOptions = useMemo(() => {
-    const presets = AI_MODEL_PRESETS[provider];
-    return presets.includes(model) ? [...presets] : [model, ...presets];
-  }, [provider, model]);
-
   const canSend =
     !busy && (prompt.trim().length > 0 || images.length > 0);
   const canRetry =
     !busy && messages.some((m) => m.role === "user");
   const isConfigError = error !== null && CONFIG_ERROR_CODES.has(error);
+  const isCliError = error !== null && CLI_ERROR_CODES.has(error);
   const atImageLimit = images.length >= AI_MAX_IMAGES;
-
-  const cycleModel = () => {
-    if (modelOptions.length <= 1) return;
-    const idx = modelOptions.indexOf(model);
-    const next = modelOptions[(idx + 1) % modelOptions.length];
-    handleModelChange(next);
-  };
+  const showNewChat = messages.length > 0 || busy;
 
   return (
     <div className="ai-chat-panel">
-      {/* Header bar */}
+      {/* Shared SVG gradient for Gemini mark so multiple instances never duplicate IDs */}
+      <svg className="ai-svg-defs" width="0" height="0" aria-hidden="true">
+        <defs>
+          <linearGradient id="fern-gemini-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#4E86F7" />
+            <stop offset="52%" stopColor="#9B72CB" />
+            <stop offset="100%" stopColor="#D96570" />
+          </linearGradient>
+        </defs>
+      </svg>
+
+      {/* Header bar: Identity + Model (left) | Provider capsule & Actions (right) */}
       <div className="ai-header">
-        <div className="ai-header-left">
-          <img
-            className="ai-mascot"
-            src={mascotSrc}
-            alt=""
-            draggable={false}
-          />
+        <div className="ai-header-identity">
+          <span className={`ai-active-brand ai-brand-${provider}`}>
+            <AiProviderLogo provider={provider} />
+            <span className="ai-active-name">{aiProviderLabel(provider)}</span>
+          </span>
+
+          {!setupOpen && (
+            <div className="ai-model-picker" ref={modelMenuRef}>
+              <button
+                type="button"
+                className={`ai-header-model${modelMenuOpen ? " open" : ""}`}
+                aria-haspopup="listbox"
+                aria-expanded={modelMenuOpen}
+                aria-label={tr("ai.selectModel", "Switch model")}
+                onClick={() => {
+                  onTooltip?.(null);
+                  setModelMenuOpen((v) => !v);
+                }}
+                {...(modelMenuOpen ? {} : tip(`${activeModelLabel} (${model})`))}
+              >
+                <span className="ai-header-model-label">{activeModelLabel}</span>
+                <ChevronsUpDown size={11} className="ai-header-model-icon" aria-hidden="true" />
+              </button>
+
+              {modelMenuOpen && (
+                <div
+                  className="ai-model-menu"
+                  role="listbox"
+                  aria-label={tr("ai.setup.model", "Model")}
+                >
+                  {modelEntries.map((entry) => {
+                    const active = entry.id === model;
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={`ai-model-option${active ? " active" : ""}`}
+                        onClick={() => {
+                          handleModelChange(entry.id);
+                          setModelMenuOpen(false);
+                        }}
+                      >
+                        <span className="ai-model-option-name">{entry.label}</span>
+                        {active && <Check size={11} className="ai-model-option-check" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="ai-header-right">
           <div className="ai-providers" role="tablist" aria-label={tr("ai.providers", "AI providers")}>
             {AI_PROVIDERS.map((p) => {
               const pStatus = status?.providers.find((s) => s.id === p.id);
               const ready = Boolean(pStatus && pStatus.active_backend !== "none");
               const isSelected = p.id === provider;
+              const isDimmed = status !== null && !ready && !isSelected;
               return (
                 <button
                   key={p.id}
@@ -544,78 +698,80 @@ export function NotchAiChat({
                   role="tab"
                   aria-selected={isSelected}
                   aria-label={providerTooltip(p.id)}
-                  className={`ai-provider-chip ai-brand-${p.id}${isSelected ? " active" : ""}`}
+                  className={`ai-provider-chip ai-brand-${p.id}${isSelected ? " active" : ""}${isDimmed ? " unconfigured" : ""}`}
                   {...tip(providerTooltip(p.id))}
                   onClick={() => selectProvider(p.id)}
                 >
                   <AiProviderLogo provider={p.id} />
-                  {ready && <span className="ai-provider-dot ready" aria-hidden="true" />}
                 </button>
               );
             })}
           </div>
-          {!setupOpen && (
+
+          <div className="ai-header-actions">
+            {showNewChat && (
+              <button
+                type="button"
+                className="ai-icon-btn"
+                onClick={() => {
+                  onTooltip?.(null);
+                  clear();
+                }}
+                {...tip(tr("ai.newChat", "New chat"))}
+                aria-label={tr("ai.newChat", "New chat")}
+              >
+                <RotateCcw size={13} />
+              </button>
+            )}
             <button
               type="button"
-              className="ai-header-model"
-              onClick={cycleModel}
-              {...tip(`${aiModelLabel(model)} (${model})`)}
+              className={`ai-icon-btn${setupOpen ? " active" : ""}${isUnconfigured ? " attention" : ""}`}
+              onClick={handleToggleSetup}
+              {...tip(tr("ai.setup.toggle", "Quick setup & keys"))}
+              aria-label={tr("ai.setup.toggle", "Quick setup & keys")}
+              aria-expanded={setupOpen}
             >
-              {aiModelLabel(model)}
+              <KeyRound size={13} />
             </button>
-          )}
-        </div>
-
-        <div className="ai-header-actions">
-          <button
-            type="button"
-            className="ai-icon-btn"
-            disabled={messages.length === 0 && !busy}
-            onClick={clear}
-            {...tip(tr("ai.newChat", "New chat"))}
-            aria-label={tr("ai.newChat", "New chat")}
-          >
-            <RotateCcw size={13} />
-          </button>
-          <button
-            type="button"
-            className={`ai-icon-btn${setupOpen ? " active" : ""}${isUnconfigured ? " attention" : ""}`}
-            onClick={handleToggleSetup}
-            {...tip(tr("ai.setup.toggle", "Quick setup & keys"))}
-            aria-label={tr("ai.setup.toggle", "Quick setup & keys")}
-            aria-expanded={setupOpen}
-          >
-            <KeyRound size={13} />
-          </button>
-          <button
-            type="button"
-            className="ai-icon-btn"
-            onClick={() => {
-              disableKeyboardFocus();
-              onTooltip?.(null);
-              onEscape();
-            }}
-            {...tip(tr("ai.close", "Close"))}
-            aria-label={tr("ai.close", "Close")}
-          >
-            <X size={13} />
-          </button>
+            <button
+              type="button"
+              className="ai-icon-btn"
+              onClick={() => {
+                disableKeyboardFocus();
+                onTooltip?.(null);
+                onEscape();
+              }}
+              {...tip(tr("ai.close", "Close"))}
+              aria-label={tr("ai.close", "Close")}
+            >
+              <X size={13} />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Notice pill */}
-      {notice && (
+      {/* Notice pill (chat view only) */}
+      {!setupOpen && notice && (
         <div className="ai-notice" role="status">
           {notice}
         </div>
       )}
 
-      {/* Error banner */}
-      {error && (
+      {/* Error banner (chat view only; setup has its own inline error) */}
+      {!setupOpen && error && (
         <div className="ai-error" role="alert">
           <span className="ai-error-text">{translateError(error)}</span>
           <div className="ai-error-actions">
-            {isConfigError && !setupOpen && (
+            {isCliError && (
+              <button
+                type="button"
+                className="ai-pill-btn"
+                onClick={handleOpenCliGuide}
+              >
+                {tr("ai.guide", "Guide")}
+              </button>
+            )}
+            {isConfigError && (
               <button
                 type="button"
                 className="ai-pill-btn"
@@ -704,17 +860,17 @@ export function NotchAiChat({
           </form>
 
           <div className="ai-setup-models" role="radiogroup" aria-label={tr("ai.setup.model", "Model")}>
-            {modelOptions.map((m) => (
+            {setupModelEntries.map((entry) => (
               <button
-                key={m}
+                key={entry.id}
                 type="button"
                 role="radio"
-                aria-checked={m === model}
-                className={`ai-model-chip${m === model ? " active" : ""}`}
-                {...tip(m)}
-                onClick={() => handleModelChange(m)}
+                aria-checked={entry.id === model}
+                className={`ai-model-chip${entry.id === model ? " active" : ""}`}
+                {...tip(entry.id)}
+                onClick={() => handleModelChange(entry.id)}
               >
-                {aiModelLabel(m)}
+                {entry.label}
               </button>
             ))}
           </div>
@@ -730,7 +886,7 @@ export function NotchAiChat({
               <span className="ai-session-track" aria-hidden="true">
                 <span className="ai-session-thumb" />
               </span>
-              <span>
+              <span className="ai-session-label">
                 {tr(
                   "ai.setup.sessionOnly",
                   "Keep for this session only (do not save to vault)"
@@ -738,25 +894,72 @@ export function NotchAiChat({
               </span>
             </button>
 
-            <button
-              type="button"
-              className="ai-setup-ghost-btn"
-              disabled={rescanning}
-              onClick={() => void handleRescan()}
-            >
-              <RefreshCw
-                size={11}
-                className={rescanning ? "ai-spin" : undefined}
-              />
-              <span>{tr("ai.setup.rescanCli", "Rescan CLIs")}</span>
-            </button>
+            <div className="ai-setup-meta-actions">
+              <button
+                type="button"
+                className="ai-setup-ghost-btn"
+                onClick={handleOpenCliGuide}
+              >
+                <BookOpen size={11} />
+                <span>{tr("ai.setup.cliGuide", "CLI guide")}</span>
+              </button>
+              <button
+                type="button"
+                className="ai-setup-ghost-btn"
+                disabled={rescanning}
+                onClick={() => void handleRescan()}
+              >
+                <RefreshCw
+                  size={11}
+                  className={rescanning ? "ai-spin" : undefined}
+                />
+                <span>
+                  {rescanning
+                    ? tr("ai.setup.rescanning", "Scanning...")
+                    : tr("ai.setup.rescanCli", "Rescan CLIs")}
+                </span>
+              </button>
+            </div>
           </div>
+
+          {rescanFeedback && (
+            <div
+              className={`ai-setup-scan-status ${rescanFeedback.kind}`}
+              role="status"
+            >
+              {rescanFeedback.kind === "found" ? (
+                <CheckCircle2 size={12} aria-hidden="true" />
+              ) : (
+                <AlertCircle size={12} aria-hidden="true" />
+              )}
+              <span className="ai-setup-scan-text">{rescanFeedback.text}</span>
+              {rescanFeedback.kind !== "found" && (
+                <button
+                  type="button"
+                  className="ai-setup-scan-link"
+                  onClick={handleOpenCliGuide}
+                >
+                  <span>{tr("ai.setup.cliGuide", "CLI guide")}</span>
+                  <ExternalLink size={10} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       ) : (
-        <div className="ai-messages" ref={messagesContainerRef}>
+        <div
+          className={`ai-messages${messages.length === 0 && images.length === 0 ? " is-empty" : ""}`}
+          ref={messagesContainerRef}
+        >
           {messages.length === 0 ? (
             images.length === 0 ? (
               <div className="ai-empty">
+                <img
+                  className="ai-empty-mascot"
+                  src={mascotSrc}
+                  alt=""
+                  draggable={false}
+                />
                 <span className="ai-empty-hint">
                   {tr("ai.emptyHint", "Ask anything, paste an image, or capture your screen.")}
                 </span>

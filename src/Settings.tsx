@@ -63,6 +63,7 @@ function smoothScrollTo(container: HTMLElement, target: HTMLElement, duration = 
 function SettingsApp() {
   const t = useT();
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [aiCliGuideToken, setAiCliGuideToken] = useState(0);
   const settings = useSettings();
 
   const handleNavigate = (tab: SettingsTab, sectionId?: string) => {
@@ -89,7 +90,12 @@ function SettingsApp() {
 
   useEffect(() => {
     const navigate = (page: string | null) => {
-      if (page === "calendar-sync") setActiveTab("calendar-sync");
+      if (page === "calendar-sync") {
+        setActiveTab("calendar-sync");
+      } else if (page === "ai-cli-guide") {
+        setAiCliGuideToken((n) => n + 1);
+        handleNavigate("integrations", "integrations-ai-chat");
+      }
     };
     const unlisten = listen<string>("settings-navigate", (e) => navigate(e.payload));
     // This window is created on demand, so the page it was opened for was requested before the listener existed.
@@ -319,6 +325,7 @@ function SettingsApp() {
               toggleAgentMascot={settings.toggleAgentMascot}
               agentKeepVisible={settings.agentKeepVisible}
               toggleAgentKeepVisible={settings.toggleAgentKeepVisible}
+              aiCliGuideOpenToken={aiCliGuideToken}
             />
           )}
           {activeTab === "dock" && (

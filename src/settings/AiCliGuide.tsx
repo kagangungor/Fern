@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Check, CheckCircle2, Copy } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { useT } from "../i18n";
@@ -36,10 +36,20 @@ const CLI_GUIDES: readonly CliGuideEntry[] = [
   },
 ];
 
-export function AiCliGuide({ status }: { status: AiStatusSnapshot | null }) {
+export function AiCliGuide({
+  status,
+  autoOpenToken = 0,
+}: {
+  status: AiStatusSnapshot | null;
+  autoOpenToken?: number;
+}) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => autoOpenToken > 0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (autoOpenToken > 0) setOpen(true);
+  }, [autoOpenToken]);
 
   const copyCommand = (id: string, cmd: string) => {
     navigator.clipboard
@@ -88,7 +98,9 @@ export function AiCliGuide({ status }: { status: AiStatusSnapshot | null }) {
                   )}
                 </div>
                 <div className="ai-cli-guide-cmd-row">
-                  <code className="ai-cli-guide-code">{fullCmd}</code>
+                  <div className="ai-cli-guide-code-wrap">
+                    <code className="ai-cli-guide-code">{fullCmd}</code>
+                  </div>
                   <button
                     type="button"
                     className="settings-btn"

@@ -352,6 +352,7 @@ fn main() {
             ai::ai_ask,
             ai::ai_cancel,
             ai::ai_get_status,
+            ai::ai_list_models,
             ai::ai_set_key,
             ai::ai_delete_key,
             ai::ai_capture_screen,

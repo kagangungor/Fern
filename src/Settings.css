@@ -2108,22 +2108,30 @@ input:checked + .slider:before {
   gap: 8px;
 }
 
-.ai-cli-guide-code {
+.ai-cli-guide-code-wrap {
   flex: 1;
   min-width: 0;
-  padding: 6px 9px 7px;
+  padding: 0 6px 2px;
   border-radius: 7px;
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.07));
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+:root.light-mode .ai-cli-guide-code-wrap {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.ai-cli-guide-code {
+  display: block;
+  padding: 6px 3px 5px;
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-size: 11px;
   overflow-x: auto;
+  overflow-y: hidden;
   white-space: nowrap;
   user-select: text;
-}
-
-:root.light-mode .ai-cli-guide-code {
-  background: rgba(0, 0, 0, 0.06);
 }
 
 .agent-legend-item {

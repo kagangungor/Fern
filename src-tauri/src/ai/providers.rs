@@ -61,8 +61,8 @@ impl Provider {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            Self::Claude => "claude-sonnet-4-5",
-            Self::OpenAI => "gpt-4o-mini",
+            Self::Claude => "claude-sonnet-5-5",
+            Self::OpenAI => "gpt-6.2-sol",
             Self::Gemini => "gemini-flash-latest",
         }
     }
@@ -219,7 +219,7 @@ pub fn is_provider_switchable(err: &str) -> bool {
     SWITCHABLE_MARKERS.iter().any(|m| lower.contains(m))
 }
 
-fn sanitize_reqwest_error(err: &reqwest::Error) -> String {
+pub(crate) fn sanitize_reqwest_error(err: &reqwest::Error) -> String {
     if err.is_timeout() {
         return "Request timed out".to_string();
     }
@@ -435,7 +435,7 @@ fn build_claude_body(model: &str, messages: &[AiMessage]) -> Result<String, Stri
 
     serde_json::to_string(&json!({
         "model": model,
-        "max_tokens": MAX_OUTPUT_TOKENS,
+        "max_completion_tokens": MAX_OUTPUT_TOKENS,
         "stream": true,
         "messages": formatted,
     }))
@@ -483,7 +483,7 @@ fn build_openai_body(model: &str, messages: &[AiMessage]) -> Result<String, Stri
 
     serde_json::to_string(&json!({
         "model": model,
-        "max_tokens": MAX_OUTPUT_TOKENS,
+        "max_completion_tokens": MAX_OUTPUT_TOKENS,
         "stream": true,
         "messages": formatted,
     }))
@@ -927,7 +927,9 @@ mod tests {
         assert_eq!(Provider::from_setting("gemini"), Provider::Gemini);
         assert_eq!(Provider::from_setting("claude"), Provider::Claude);
         assert_eq!(Provider::Claude.id(), "claude");
+        assert_eq!(Provider::Claude.default_model(), "claude-sonnet-5-5");
         assert_eq!(Provider::OpenAI.label(), "ChatGPT");
+        assert_eq!(Provider::OpenAI.default_model(), "gpt-6.2-sol");
         assert_eq!(Provider::Gemini.default_model(), "gemini-flash-latest");
         assert_eq!(Provider::Claude.model_setting(), "fern-ai-model");
         assert_eq!(Provider::OpenAI.model_setting(), "fern-ai-model-openai");
@@ -951,5 +953,19 @@ mod tests {
         assert!(!sanitized.contains('?'));
         assert!(!sanitized.contains('#'));
         assert_eq!(sanitize_gemini_model(" /?# "), Provider::Gemini.default_model());
+    }
+
+    #[test]
+    fn openai_body_uses_max_completion_tokens() {
+        let msgs = vec![AiMessage {
+            role: "user".to_string(),
+            text: "hello".to_string(),
+            images: Vec::new(),
+        }];
+        let raw = build_openai_body("gpt-6.2-sol", &msgs).expect("serialize openai body");
+        let parsed: Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(parsed["model"], "gpt-6.2-sol");
+        assert_eq!(parsed["max_completion_tokens"], MAX_OUTPUT_TOKENS);
+        assert!(parsed.get("max_tokens").is_none());
     }
 }
