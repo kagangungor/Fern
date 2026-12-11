@@ -209,6 +209,7 @@ fn main() {
             update_notch_rect,
             focus_agent_window,
             agent_answer,
+            agent_dismiss,
             get_agent_integrations_status,
             sync_agent_integration,
             get_tray_app_names,

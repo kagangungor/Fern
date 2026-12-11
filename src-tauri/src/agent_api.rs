@@ -361,6 +361,34 @@ pub fn answer(id: u64, allow: bool, choices: Vec<usize>) {
     }
 }
 
+pub fn dismiss(app: &AppHandle) {
+    if let Ok(mut guard) = ACTIVE_OWNER.lock() {
+        *guard = None;
+    }
+    emit_activity(app, None);
+}
+
+fn resolved_ask_activity(
+    id: u64,
+    name: Option<String>,
+    project: Option<String>,
+    window: Option<u64>,
+) -> Activity {
+    Activity {
+        state: "working",
+        name,
+        project,
+        window,
+        detail: None,
+        ask: None,
+        cancelled: Some(id),
+        quiet: None,
+        progress: None,
+        badge: None,
+        actions: None,
+    }
+}
+
 fn wait_for_answer(
     stream: &mut TcpStream,
     id: u64,
@@ -499,38 +527,27 @@ fn handle_ask(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: bool) {
     emit_activity(app, Some(activity));
 
     match wait_for_answer(stream, id, &rx, wait_secs) {
-        Some((allow, choices)) if v2 => {
-            let body = serde_json::json!({
-                "allow": allow,
-                "choices": choices,
-                "apiVersion": 2,
-            })
-            .to_string();
-            reply_json(stream, &body);
+        Some((allow, choices)) => {
+            emit_activity(app, Some(resolved_ask_activity(id, name, project, window)));
+            if v2 {
+                let body = serde_json::json!({
+                    "allow": allow,
+                    "choices": choices,
+                    "apiVersion": 2,
+                })
+                .to_string();
+                reply_json(stream, &body);
+            } else if allow && !choices.is_empty() {
+                let body = serde_json::json!({ "decision": "allow", "choices": choices }).to_string();
+                reply_json(stream, &body);
+            } else if allow {
+                reply_json(stream, r#"{"decision":"allow"}"#);
+            } else {
+                reply_json(stream, r#"{"decision":"deny"}"#);
+            }
         }
-        Some((true, choices)) if !choices.is_empty() => {
-            let body = serde_json::json!({ "decision": "allow", "choices": choices }).to_string();
-            reply_json(stream, &body);
-        }
-        Some((true, _)) => reply_json(stream, r#"{"decision":"allow"}"#),
-        Some((false, _)) => reply_json(stream, r#"{"decision":"deny"}"#),
         None => {
-            emit_activity(
-                app,
-                Some(Activity {
-                    state: "working",
-                    name,
-                    project,
-                    window,
-                    detail: None,
-                    ask: None,
-                    cancelled: Some(id),
-                    quiet: None,
-                    progress: None,
-                    badge: None,
-                    actions: None,
-                }),
-            );
+            emit_activity(app, Some(resolved_ask_activity(id, name, project, window)));
             reply(stream, "204 No Content");
         }
     }
@@ -1521,5 +1538,21 @@ mod tests {
         assert_eq!(super::clamp_ask_timeout(Some(1)), super::ASK_TIMEOUT_MIN);
         assert_eq!(super::clamp_ask_timeout(Some(999)), super::ASK_TIMEOUT_MAX);
         assert_eq!(super::clamp_ask_timeout(Some(45)), 45);
+    }
+
+    #[test]
+    fn resolved_ask_activity_clears_ask_with_matching_cancelled_id() {
+        let activity = super::resolved_ask_activity(
+            42,
+            Some("Claude Code".into()),
+            Some("Nectar-main".into()),
+            Some(99),
+        );
+        assert_eq!(activity.state, "working");
+        assert!(activity.ask.is_none());
+        assert_eq!(activity.cancelled, Some(42));
+        assert_eq!(activity.name.as_deref(), Some("Claude Code"));
+        assert_eq!(activity.project.as_deref(), Some("Nectar-main"));
+        assert_eq!(activity.window, Some(99));
     }
 }

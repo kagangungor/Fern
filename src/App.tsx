@@ -1,6 +1,6 @@
 import { motion, AnimatePresence, useAnimation } from "framer-motion";
 import { useEffect, useState, useCallback, useRef, useMemo, type CSSProperties } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { UpdateCheckResult } from "./updater";
@@ -30,7 +30,15 @@ import { initTheme } from "./theme";
 import { SurfaceShape } from "./components/SurfaceShape";
 import { PrivacyAura } from "./components/PrivacyAura";
 import { playAgentSound } from "./agentSounds";
-import { AgentLeft, AgentPanel, shouldAgentAutoOpen, type AgentActivity } from "./components/AgentStatus";
+import {
+  AgentLeft,
+  AgentPanel,
+  mergeAgentActivity,
+  shouldAgentAutoOpen,
+  shouldCollapseAgentPanelFromPeer,
+  type AgentActivity,
+  type AgentPanelCollapseEvent,
+} from "./components/AgentStatus";
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artAccent } from "./music/palette";
@@ -341,6 +349,8 @@ function App() {
   const shelfHoldsOpenRef = useRef<() => boolean>(() => false);
   const [isNotchHovered, setIsNotchHovered] = useState(false);
   const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
+  const agentActivityRef = useRef<AgentActivity | null>(null);
+  agentActivityRef.current = agentActivity;
   const [settingsAgentMascot, setSettingsAgentMascot] = useState(() => localStorage.getItem("fern-agent-mascot") !== "false");
   const [settingsAgentKeepVisible, setSettingsAgentKeepVisible] = useState(() => localStorage.getItem("fern-agent-keep-visible") === "true");
   const [agentPicks, setAgentPicks] = useState<{ id: number; choices: number[] }>({ id: 0, choices: [] });
@@ -1079,6 +1089,15 @@ function App() {
 
   const fernModeRef = useRef(fernMode);
   fernModeRef.current = fernMode;
+  const compactTargetModeRef = useRef<'music' | 'status'>('status');
+  compactTargetModeRef.current = mediaInfo.has_media && isPlaying && settingsMusicCompactNotch ? 'music' : 'status';
+  const notifyAgentPanelCollapsed = useCallback(() => {
+    if (!isNotchWindow || !windowLabelRef.current) return;
+    emit<AgentPanelCollapseEvent>("agent-panel-collapsed", {
+      source: windowLabelRef.current,
+      askId: agentActivityRef.current?.ask?.id,
+    }).catch(() => {});
+  }, [isNotchWindow]);
   const tourLiveRef = useRef({ volume: 0.5, brightness: 50, wifi: false, bluetooth: true, notchMode: 'smart', dockMode: 'smart' });
   tourLiveRef.current = { volume, brightness: currentBrightness, wifi: wifiEnabled, bluetooth: bluetoothEnabled, notchMode, dockMode };
   const tourSnapshotRef = useRef<{ mode: 'music' | 'calendar' | 'command-center' | 'status'; volume: number; brightness: number; wifi: boolean; bluetooth: boolean; notchMode: string; dockMode: string } | null>(null);
@@ -1250,7 +1269,13 @@ function App() {
 
     const availableModes = availableNotchModes();
 
-    if (fernMode === 'agent') { if (availableModes[0]) setFernMode(availableModes[0]); return; }
+    if (fernMode === 'agent') {
+      if (availableModes[0]) {
+        notifyAgentPanelCollapsed();
+        setFernMode(availableModes[0]);
+      }
+      return;
+    }
         const currentIndex = (availableModes as readonly string[]).indexOf(fernMode);
     if (currentIndex === -1) return;
 
@@ -1662,12 +1687,25 @@ function App() {
         playAgentSound(next.state);
       }
       lastAgentKey.current = key;
-      setAgentActivity((prev) => (next && prev?.ask && !next.ask && next.cancelled !== prev.ask.id && (next.state === 'working' || next.state === 'tool') ? prev : next));
+      setAgentActivity((prev) => mergeAgentActivity(prev, next));
       if (next && next.state === "done") clear = setTimeout(() => setAgentActivity(null), 8000);
+    });
+    const unlistenCollapse = listen<AgentPanelCollapseEvent>("agent-panel-collapsed", (event) => {
+      if (!shouldCollapseAgentPanelFromPeer(
+        event.payload,
+        windowLabelRef.current,
+        fernModeRef.current,
+        agentActivityRef.current?.ask?.id,
+      )) {
+        return;
+      }
+      setIsHovered(false);
+      setFernMode(compactTargetModeRef.current);
     });
     return () => {
       clearTimeout(clear);
       unlisten.then((fn) => fn());
+      unlistenCollapse.then((fn) => fn());
     };
   }, []);
 
@@ -1926,6 +1964,8 @@ function App() {
       return;
     }
     if (!productivityEnabled) return;
+
+    if (fernModeRef.current === 'agent') notifyAgentPanelCollapsed();
 
     setFernMode(prev => {
       if (prev === 'calendar') {
@@ -2392,6 +2432,7 @@ function App() {
     if (fernMode === 'music') {
       setFernMode(targetMode);
     } else if (fernMode === 'command-center' || fernMode === 'calendar' || fernMode === 'status' || fernMode === 'shelf' || fernMode === 'agent') {
+      if (fernMode === 'agent') notifyAgentPanelCollapsed();
       setFernMode(targetMode);
     }
   };
@@ -2418,6 +2459,7 @@ function App() {
         targetMode = next;
         manualMusicRef.current = next === 'music';
         if (next === 'ai') setAiSizeMode(getInitialAiSizeMode());
+        if (fernMode === 'agent') notifyAgentPanelCollapsed();
         setFernMode(next);
         if (next === 'ai') {
           setAiFocusToken((n) => n + 1);
@@ -3437,7 +3479,11 @@ function App() {
                       picks={agentPicks.id === agentActivity.ask?.id ? agentPicks.choices : []}
                       onPick={(choices) => setAgentPicks({ id: agentActivity.ask?.id ?? 0, choices })}
                       onOpen={() => { if (agentActivity.window) invoke('focus_agent_window', { window: agentActivity.window }).catch(() => { }); }}
-                      onDismiss={() => { setAgentActivity(null); setFernMode('status'); }}
+                      onDismiss={() => {
+                        invoke('agent_dismiss').catch(() => { });
+                        setAgentActivity(null);
+                        setFernMode('status');
+                      }}
                       onAnswer={(allow, choices) => {
                         if (agentActivity.ask) invoke('agent_answer', { id: agentActivity.ask.id, allow, choices }).catch(() => { });
                         setAgentActivity({ ...agentActivity, state: 'working', ask: undefined });

@@ -24,6 +24,41 @@ export function shouldAgentAutoOpen(activity: AgentActivity | null): boolean {
   return !!activity && (activity.state === "needs_input" || activity.state === "error");
 }
 
+export function mergeAgentActivity(
+  prev: AgentActivity | null,
+  next: AgentActivity | null,
+): AgentActivity | null {
+  if (
+    next &&
+    prev?.ask &&
+    !next.ask &&
+    next.cancelled !== prev.ask.id &&
+    (next.state === "working" || next.state === "tool")
+  ) {
+    return prev;
+  }
+  return next;
+}
+
+export interface AgentPanelCollapseEvent {
+  source: string;
+  askId?: number;
+}
+
+export function shouldCollapseAgentPanelFromPeer(
+  payload: AgentPanelCollapseEvent | null | undefined,
+  currentWindowLabel: string,
+  currentFernMode: string,
+  currentAskId?: number,
+): boolean {
+  if (!payload || !currentWindowLabel || payload.source === currentWindowLabel) return false;
+  if (currentFernMode !== "agent") return false;
+  if (payload.askId !== undefined && currentAskId !== undefined && payload.askId !== currentAskId) {
+    return false;
+  }
+  return true;
+}
+
 export function advanceAskPick(picks: number[], choiceIndex: number, questionCount: number): { done: boolean; next: number[] } {
   const next = [...picks, choiceIndex];
   return { done: next.length >= questionCount, next };
