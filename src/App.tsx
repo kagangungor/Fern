@@ -2533,7 +2533,7 @@ function App() {
           />
         )}
 
-        {widgetTip && isHovered && <div className="widget-tip">{widgetTip}</div>}
+        {widgetTip && isHovered && <div key={widgetTip} className="widget-tip">{widgetTip}</div>}
 
         <AnimatePresence mode="wait">
           {isExpanded && (
@@ -3463,7 +3463,12 @@ function App() {
                   >
                     {settingsCalendarEnabled && (
                       <div className="calendar-column">
-                        <NotchCalendar caldav={caldav} hour12={!timeFormat24h} onContentHeight={setCalendarHeight} />
+                        <NotchCalendar
+                          caldav={caldav}
+                          hour12={!timeFormat24h}
+                          onContentHeight={setCalendarHeight}
+                          onTooltip={settingsLegacyMode ? undefined : setWidgetTip}
+                        />
                       </div>
                     )}
 

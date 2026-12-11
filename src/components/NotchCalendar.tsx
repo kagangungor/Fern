@@ -55,9 +55,10 @@ interface Props {
   caldav: CaldavState;
   hour12: boolean;
   onContentHeight?: (height: number) => void;
+  onTooltip?: (text: string | null) => void;
 }
 
-export function NotchCalendar({ caldav, hour12, onContentHeight }: Props) {
+export function NotchCalendar({ caldav, hour12, onContentHeight, onTooltip }: Props) {
   const t = useT();
   const weekStart = useWeekStart();
   const connected = caldav.connected;
@@ -139,12 +140,23 @@ export function NotchCalendar({ caldav, hour12, onContentHeight }: Props) {
       <div className="calendar-header">
         <span className="month-year">{title}</span>
         <span className="cal-nav-group">
-          <button className="cal-open" onClick={() => invoke("open_calendar_window").catch(() => {})} title={t("calendar.openFull")} aria-label={t("calendar.openFull")}>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <button
+            className="cal-open"
+            onClick={() => {
+              onTooltip?.(null);
+              invoke("open_calendar_window").catch(() => {});
+            }}
+            onMouseEnter={onTooltip ? () => onTooltip(t("calendar.openFull")) : undefined}
+            onMouseLeave={onTooltip ? () => onTooltip(null) : undefined}
+            title={onTooltip ? undefined : t("calendar.openFull")}
+            aria-label={t("calendar.openFull")}
+          >
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M15 3h6v6" />
               <path d="M10 14L21 3" />
               <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
             </svg>
+            <span>{t("calendar.open")}</span>
           </button>
           {showToday && (
             <button className="cal-today" onClick={() => setAnchor(today)}>

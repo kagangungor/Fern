@@ -463,6 +463,7 @@
   "calendar.agenda.empty": "Önümüzdeki {days} günde hiçbir şey yok",
   "calendar.tomorrow": "Yarın",
   "calendar.openFull": "Tam takvimi aç",
+  "calendar.open": "Aç",
   "overlay.unmute": "Sesi Aç",
   "overlay.mute": "Sesi Kapat",
   "overlay.output": "Çıkış cihazı",

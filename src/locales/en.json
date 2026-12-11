@@ -463,6 +463,7 @@
   "calendar.agenda.empty": "Nothing in the next {days} days",
   "calendar.tomorrow": "Tomorrow",
   "calendar.openFull": "Open full calendar",
+  "calendar.open": "Open",
   "overlay.unmute": "Unmute",
   "overlay.mute": "Mute",
   "overlay.output": "Output device",

@@ -766,6 +766,9 @@ img {
     font-weight: 600;
     opacity: 0.9;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .calendar-grid {
@@ -833,15 +836,25 @@ img {
 }
 
 .cal-open {
-    width: 20px;
     height: 20px;
-    margin-right: 2px;
-    opacity: 0.6;
+    padding: 0 6px;
+    gap: 3px;
+    margin-right: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--fern-text, white) 14%, transparent);
+    background: color-mix(in srgb, var(--fern-text, white) 11%, transparent);
+    opacity: 0.85;
+    transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
 .cal-open:hover {
     opacity: 1;
     background: color-mix(in srgb, var(--fern-text, white) 22%, transparent);
+    border-color: color-mix(in srgb, var(--fern-text, white) 24%, transparent);
 }
 
 .cal-today {
