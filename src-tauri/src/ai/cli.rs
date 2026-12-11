@@ -407,9 +407,8 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
-fn classify_cli_stderr(provider: Provider, stderr: &str, status_code: Option<i32>) -> String {
-    let trimmed = stderr.trim();
-    let lower = trimmed.to_ascii_lowercase();
+fn has_auth_keyword(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
     const AUTH_KEYWORDS: &[&str] = &[
         "login",
         "auth",
@@ -417,11 +416,25 @@ fn classify_cli_stderr(provider: Provider, stderr: &str, status_code: Option<i32
         "not logged in",
         "sign in",
     ];
-    if AUTH_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
+    AUTH_KEYWORDS.iter().any(|kw| lower.contains(kw))
+}
+
+fn classify_cli_failure(
+    provider: Provider,
+    stderr: &str,
+    stdout: &str,
+    status_code: Option<i32>,
+) -> String {
+    if has_auth_keyword(stderr) || has_auth_keyword(stdout) {
         return "cli-auth-required".to_string();
     }
-    if !trimmed.is_empty() {
-        return truncate_chars(trimmed, MAX_ERROR_CHARS);
+    let stderr_trimmed = stderr.trim();
+    if !stderr_trimmed.is_empty() {
+        return truncate_chars(stderr_trimmed, MAX_ERROR_CHARS);
+    }
+    let stdout_trimmed = stdout.trim();
+    if !stdout_trimmed.is_empty() {
+        return truncate_chars(stdout_trimmed, MAX_ERROR_CHARS);
     }
     match status_code {
         Some(code) => format!("{} CLI exited with code {}", provider.label(), code),
@@ -688,12 +701,12 @@ pub async fn ask_cli(
     };
 
     if !exit_status.success() {
-        let err_source = if stderr_text.trim().is_empty() {
-            &full_reply
-        } else {
-            &stderr_text
-        };
-        return Err(classify_cli_stderr(provider, err_source, exit_status.code()));
+        return Err(classify_cli_failure(
+            provider,
+            &stderr_text,
+            &full_reply,
+            exit_status.code(),
+        ));
     }
 
     drop(temp_guard);
@@ -769,17 +782,27 @@ mod tests {
     }
 
     #[test]
-    fn classify_cli_stderr_detects_auth_and_clamps_errors() {
+    fn classify_cli_failure_detects_auth_and_clamps_errors() {
         assert_eq!(
-            classify_cli_stderr(Provider::Claude, "Error: Please sign in first", Some(1)),
+            classify_cli_failure(Provider::Claude, "Error: Please sign in first", "", Some(1)),
             "cli-auth-required"
         );
         assert_eq!(
-            classify_cli_stderr(Provider::Gemini, "Unauthorized: not logged in", Some(1)),
+            classify_cli_failure(Provider::Gemini, "Unauthorized: not logged in", "", Some(1)),
+            "cli-auth-required"
+        );
+        // Harmless deprecation warning on stderr must not mask auth failure on stdout
+        assert_eq!(
+            classify_cli_failure(
+                Provider::Claude,
+                "Claude Opus 4.5 will be retired on January 22, 2027. Consider switching to a newer model.",
+                "Failed to authenticate: this login reached its time limit. Run claude auth login.",
+                Some(1),
+            ),
             "cli-auth-required"
         );
         let long_err = "x".repeat(450);
-        let clamped = classify_cli_stderr(Provider::OpenAI, &long_err, Some(2));
+        let clamped = classify_cli_failure(Provider::OpenAI, &long_err, "", Some(2));
         assert_eq!(clamped.chars().count(), MAX_ERROR_CHARS);
     }
 
