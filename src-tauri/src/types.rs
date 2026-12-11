@@ -42,6 +42,7 @@ pub enum SystemCommand {
     MediaNext,
     MediaPrevious,
     MediaSeek(i64),
+    MediaToastSkip,
     ToggleVisibility(bool),
 }
 

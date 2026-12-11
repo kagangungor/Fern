@@ -139,7 +139,7 @@ fn emit_dock_win_number(index: u8) {
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_INJECTED};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN, VK_LWIN, VK_RWIN, VIRTUAL_KEY};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_LWIN, VK_RWIN, VIRTUAL_KEY};
     if code >= 0 {
         crate::memory_saver::note_input();
         let kb = *(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -221,8 +221,31 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
             if is_down { handle_brightness_key_event(vk_code); }
             return windows::Win32::Foundation::LRESULT(1);
         }
+        if is_down
+            && (vk_code == VK_MEDIA_NEXT_TRACK || vk_code == VK_MEDIA_PREV_TRACK)
+            && crate::media_toast::is_enabled_fast()
+        {
+            handle_media_skip_key_event();
+        }
     }
     windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam)
+}
+
+fn handle_media_skip_key_event() {
+    use std::sync::atomic::AtomicU64;
+    static LAST_MEDIA_SKIP_MS: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let last = LAST_MEDIA_SKIP_MS.load(Ordering::Relaxed);
+    if now.saturating_sub(last) < 120 {
+        return;
+    }
+    LAST_MEDIA_SKIP_MS.store(now, Ordering::Relaxed);
+    if let Some(sender) = crate::state::COMMAND_SENDER.get() {
+        let _ = sender.send(SystemCommand::MediaToastSkip);
+    }
 }
 
 fn brightness_key_command(vk_code: u16) -> Option<SystemCommand> {

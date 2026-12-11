@@ -66,12 +66,18 @@ function SettingsApp() {
   const [aiCliGuideToken, setAiCliGuideToken] = useState(0);
   const settings = useSettings();
 
-  const handleNavigate = (tab: SettingsTab, sectionId?: string) => {
+  const handleNavigate = (tab: SettingsTab, sectionId?: string, targetId?: string) => {
     setActiveTab(tab);
-    if (sectionId) {
-      window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: sectionId }));
+    if (sectionId || targetId) {
+      if (sectionId) {
+        window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: sectionId }));
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: sectionId }));
+        }, 40);
+      }
       setTimeout(() => {
-        const el = document.getElementById(sectionId);
+        const lookupId = targetId ?? sectionId;
+        const el = lookupId ? document.getElementById(lookupId) : null;
         const container = document.querySelector<HTMLElement>(".settings-content");
         if (el && container) {
           smoothScrollTo(container, el);
@@ -411,6 +417,26 @@ function SettingsApp() {
               handleBrightnessSideChange={settings.handleBrightnessSideChange}
               edgeDelay={settings.edgeDelay}
               handleEdgeDelayChange={settings.handleEdgeDelayChange}
+              mediaToastEnabled={settings.mediaToastEnabled}
+              toggleMediaToast={settings.toggleMediaToast}
+              mediaToastPosition={settings.mediaToastPosition}
+              handleMediaToastPositionChange={settings.handleMediaToastPositionChange}
+              mediaToastDuration={settings.mediaToastDuration}
+              handleMediaToastDurationChange={settings.handleMediaToastDurationChange}
+              mediaToastMonitorMode={settings.mediaToastMonitorMode}
+              handleMediaToastMonitorModeChange={settings.handleMediaToastMonitorModeChange}
+              mediaToastMonitorId={settings.mediaToastMonitorId}
+              handleMediaToastMonitorIdChange={settings.handleMediaToastMonitorIdChange}
+              mediaToastOverFullscreen={settings.mediaToastOverFullscreen}
+              toggleMediaToastOverFullscreen={settings.toggleMediaToastOverFullscreen}
+              mediaPrevHotkey={settings.mediaPrevHotkey}
+              handleMediaPrevHotkeyChange={settings.handleMediaPrevHotkeyChange}
+              mediaNextHotkey={settings.mediaNextHotkey}
+              handleMediaNextHotkeyChange={settings.handleMediaNextHotkeyChange}
+              monitors={settings.monitors}
+              directFlipProtection={settings.directFlipProtection}
+              directFlipPauseHooks={settings.directFlipPauseHooks}
+              onNavigate={handleNavigate}
             />
           )}
           {activeTab === "diagnostics" && <DiagnosticsTab />}

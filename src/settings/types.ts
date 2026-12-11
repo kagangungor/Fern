@@ -20,6 +20,7 @@ export type MonitorMode = "primary" | "all" | "specific";
 export type SettingsTab = "general" | "appearance" | "notch" | "dock" | "launcher" | "overlays" | "integrations" | "diagnostics" | "about" | "calendar-sync";
 
 export interface SettingRowProps {
+  id?: string;
   icon: ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
   label: string;
   desc?: string;

@@ -122,6 +122,7 @@ pub async fn restart_fern(handle: AppHandle) {
     {
         // Dev just reloads the pages. Leave SHUTTING_DOWN alone here or the hooks stay off.
         crate::state::SPLASH_FINISHED.store(false, Ordering::Relaxed);
+        crate::media_toast::close_all(&handle);
         for (label, w) in handle.webview_windows() {
             let extra = label != "main" && label != "dock";
             if crate::state::is_dock_label(&label) || crate::state::is_notch_label(&label) {
@@ -150,6 +151,7 @@ pub fn relaunch_fern(handle: &AppHandle) {
     set_taskbar_visibility(true, true);
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
     crate::on_demand_windows::close_all(handle);
+    crate::media_toast::close_all(handle);
     std::env::set_var("FERN_RESTARTING", "1");
     close_single_instance_handles();
     crate::webview_args::clear_if_applied_by_fern();

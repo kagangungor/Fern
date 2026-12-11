@@ -97,8 +97,17 @@ fn apply_setting_side_effects(
             | "fern-mic-mute-hotkey"
             | "fern-launcher-hotkey"
             | "fern-ai-hotkey"
+            | "fern-media-next-hotkey"
+            | "fern-media-prev-hotkey"
     )) {
         crate::hotkeys::reload();
+    }
+
+    if changed_keys
+        .iter()
+        .any(|k| k.starts_with("fern-media-toast-") || *k == "fern-scale")
+    {
+        crate::media_toast::sync_settings(app);
     }
 
     if changed_keys.iter().any(|k| MONITOR_TARGETING_KEYS.contains(k)) {
@@ -471,11 +480,31 @@ pub fn setup_settings_watcher(app: AppHandle) {
                             serde_json::json!({ "key": key, "value": value }),
                         );
                     }
-                    for key in removed {
+                    for key in &removed {
                         let _ = app.emit(
                             "settings-external-changed",
                             serde_json::json!({ "key": key, "value": null }),
                         );
+                    }
+                    let mut sync_media_toast = false;
+                    let mut reload_hotkeys = false;
+                    for key in changed
+                        .iter()
+                        .map(|(k, _)| k.as_str())
+                        .chain(removed.iter().map(String::as_str))
+                    {
+                        if key.starts_with("fern-media-toast-") || key == "fern-scale" {
+                            sync_media_toast = true;
+                        }
+                        if matches!(key, "fern-media-next-hotkey" | "fern-media-prev-hotkey") {
+                            reload_hotkeys = true;
+                        }
+                    }
+                    if reload_hotkeys {
+                        crate::hotkeys::reload();
+                    }
+                    if sync_media_toast {
+                        crate::media_toast::sync_settings(&app);
                     }
                 }
             }

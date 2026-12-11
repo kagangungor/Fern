@@ -12,6 +12,7 @@ const LEGACY_KEY_ALIASES: ReadonlyArray<readonly [string, string]> = [
 const MONITOR_MODE_KEYS = [
   "fern-dock-monitor-mode",
   "fern-notch-monitor-mode",
+  "fern-media-toast-monitor-mode",
 ] as const;
 
 const WINDOW_MODE_KEYS = [

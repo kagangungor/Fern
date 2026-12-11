@@ -42,6 +42,7 @@ export default defineConfig(async () => ({
         calendar: "calendar.html",
         dock: "dock.html",
         launcher: "launcher.html",
+        mediaToast: "media-toast.html",
       },
     },
   },

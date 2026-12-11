@@ -162,6 +162,14 @@ Removing a link or disconnecting the account deletes its stored secret and cache
 | `fern-brightness-edge-enabled` | `"true"` / `"false"` | `"true"` | Trigger brightness HUD by hovering the screen edge. |
 | `fern-brightness-side` | `"left"` / `"right"` | `"right"` | Screen edge for the brightness slider card. |
 | `fern-edge-delay` | string (`"0"` / `"150"` / `"300"` / `"500"`) | `"0"` | Delay in milliseconds before opening volume or brightness slider card on edge hover. |
+| `fern-media-toast-enabled` | `"true"` / `"false"` | `"false"` | Show a click-through corner card when skipping tracks via keyboard media keys or custom media shortcuts. |
+| `fern-media-toast-position` | `"top-left"` / `"top-right"` / `"bottom-left"` / `"bottom-right"` | `"top-left"` | Screen corner where the Media Track Toast card appears. |
+| `fern-media-toast-duration` | string (`"2000"` / `"3000"` / `"4000"`) | `"3000"` | How long the Media Track Toast card stays visible in milliseconds before fading out. |
+| `fern-media-toast-monitor-mode` | `"primary"` / `"all"` / `"specific"` | `"primary"` | Which monitor(s) display the Media Track Toast. **primary** = primary display only. **all** = every connected display. **specific** = the single display named in `fern-media-toast-monitor-id`. |
+| `fern-media-toast-monitor-id` | string | `""` | Windows display name of the monitor to use when `fern-media-toast-monitor-mode` is `"specific"` (for example `\\.\DISPLAY2`). Falls back to the primary display if unplugged. |
+| `fern-media-toast-over-fullscreen` | `"true"` / `"false"` | `"false"` | Temporarily show the Media Track Toast over borderless fullscreen apps even when `fern-direct-flip-protection` is enabled. Always disabled in exclusive D3D fullscreen. |
+| `fern-media-prev-hotkey` | string | `""` | Optional global shortcut to skip to the previous track (e.g. `Ctrl+Alt+Left`). Works even when Media Track Toast is disabled. |
+| `fern-media-next-hotkey` | string | `""` | Optional global shortcut to skip to the next track (e.g. `Ctrl+Alt+Right`). Works even when Media Track Toast is disabled. |
 
 ### Appearance
 

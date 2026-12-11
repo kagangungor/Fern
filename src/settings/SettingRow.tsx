@@ -1,6 +1,7 @@
 import type { SettingRowProps } from "./types";
 
 export function SettingRow({
+  id,
   icon: Icon,
   label,
   desc,
@@ -24,7 +25,7 @@ export function SettingRow({
 
   return (
     <>
-      <div className={className} onClick={onClick}>
+      <div id={id} className={className} onClick={onClick}>
         <div className="setting-icon-bg">
           <Icon size={14} strokeWidth={1.5} />
         </div>

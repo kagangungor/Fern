@@ -10,6 +10,12 @@ import { DEFAULT_ACCENT_COLOR, hexToHsl, STYLE_OPACITY, THEME_STYLES, type Theme
 import { DEFAULT_DUAL_CLOCK_ZONE } from "../dualClock";
 import { parseNotchDateFormat, parseNotchDatePosition, type NotchDateFormat, type NotchDatePosition } from "../notchDate";
 import { normalizeWidgetConfig } from "../widgetConfig";
+import {
+  normalizeToastDuration,
+  normalizeToastPosition,
+  type MediaToastPosition,
+} from "../mediaToastHelpers";
+import { normalizeMonitorMode } from "./schema";
 import type { WidgetConfig, MonitorInfo, MonitorMode } from "./types";
 
 function saveSetting(key: string, value: string) {
@@ -116,6 +122,30 @@ export function useSettings() {
   );
   const [edgeDelay, setEdgeDelay] = useState(
     () => localStorage.getItem("fern-edge-delay") || "0"
+  );
+  const [mediaToastEnabled, setMediaToastEnabled] = useState(
+    () => localStorage.getItem("fern-media-toast-enabled") === "true"
+  );
+  const [mediaToastPosition, setMediaToastPosition] = useState<MediaToastPosition>(
+    () => normalizeToastPosition(localStorage.getItem("fern-media-toast-position"))
+  );
+  const [mediaToastDuration, setMediaToastDuration] = useState(
+    () => String(normalizeToastDuration(localStorage.getItem("fern-media-toast-duration")))
+  );
+  const [mediaToastMonitorMode, setMediaToastMonitorMode] = useState<MonitorMode>(
+    () => normalizeMonitorMode(localStorage.getItem("fern-media-toast-monitor-mode"))
+  );
+  const [mediaToastMonitorId, setMediaToastMonitorId] = useState(
+    () => localStorage.getItem("fern-media-toast-monitor-id") || ""
+  );
+  const [mediaToastOverFullscreen, setMediaToastOverFullscreen] = useState(
+    () => localStorage.getItem("fern-media-toast-over-fullscreen") === "true"
+  );
+  const [mediaPrevHotkey, setMediaPrevHotkey] = useState(
+    () => localStorage.getItem("fern-media-prev-hotkey") || ""
+  );
+  const [mediaNextHotkey, setMediaNextHotkey] = useState(
+    () => localStorage.getItem("fern-media-next-hotkey") || ""
   );
   const [dockAttentionEnabled, setDockAttentionEnabled] = useState(
     () => localStorage.getItem("fern-dock-attention-enabled") !== "false"
@@ -367,6 +397,14 @@ export function useSettings() {
       apply(getVal("fern-volume-side"), setVolumeSide, (v) => (v === "right" ? "right" : "left"));
       apply(getVal("fern-brightness-side"), setBrightnessSide, (v) => (v === "left" ? "left" : "right"));
       apply(getVal("fern-edge-delay"), setEdgeDelay, (v) => v);
+      apply(getVal("fern-media-toast-enabled"), setMediaToastEnabled, readBool);
+      apply(getVal("fern-media-toast-position"), setMediaToastPosition, normalizeToastPosition);
+      apply(getVal("fern-media-toast-duration"), setMediaToastDuration, (v) => String(normalizeToastDuration(v)));
+      apply(getVal("fern-media-toast-monitor-mode"), setMediaToastMonitorMode, normalizeMonitorMode);
+      apply(getVal("fern-media-toast-monitor-id"), setMediaToastMonitorId, (v) => v);
+      apply(getVal("fern-media-toast-over-fullscreen"), setMediaToastOverFullscreen, readBool);
+      apply(getVal("fern-media-prev-hotkey"), setMediaPrevHotkey, (v) => v);
+      apply(getVal("fern-media-next-hotkey"), setMediaNextHotkey, (v) => v);
       apply(getVal("fern-dock-attention-enabled"), setDockAttentionEnabled, (v) => v !== "false");
       apply(getVal("fern-dock-hide-delay"), setDockHideDelay, (v) => v);
       apply(getVal("fern-glass-wallpaper"), setGlassWallpaperEnabled, (v) => v !== "false");
@@ -589,6 +627,14 @@ export function useSettings() {
     "fern-volume-side": (v) => setVolumeSide(v === "right" ? "right" : "left"),
     "fern-brightness-side": (v) => setBrightnessSide(v === "left" ? "left" : "right"),
     "fern-edge-delay": setEdgeDelay,
+    "fern-media-toast-enabled": (v) => setMediaToastEnabled(v === true || v === "true"),
+    "fern-media-toast-position": (v) => setMediaToastPosition(normalizeToastPosition(String(v))),
+    "fern-media-toast-duration": (v) => setMediaToastDuration(String(normalizeToastDuration(v))),
+    "fern-media-toast-monitor-mode": (v) => setMediaToastMonitorMode(normalizeMonitorMode(v)),
+    "fern-media-toast-monitor-id": (v) => setMediaToastMonitorId(String(v ?? "")),
+    "fern-media-toast-over-fullscreen": (v) => setMediaToastOverFullscreen(v === true || v === "true"),
+    "fern-media-prev-hotkey": (v) => setMediaPrevHotkey(String(v ?? "")),
+    "fern-media-next-hotkey": (v) => setMediaNextHotkey(String(v ?? "")),
     "fern-dock-attention-enabled": (v) => setDockAttentionEnabled(v !== "false" && v !== false),
     "fern-dock-strip-dark-plate": (v) => setDockStripDarkPlate(v !== "false" && v !== false),
     "fern-dock-hide-delay": setDockHideDelay,
@@ -896,6 +942,55 @@ export function useSettings() {
   const handleEdgeDelayChange = (val: string) => {
     setEdgeDelay(val);
     saveSetting("fern-edge-delay", val);
+  };
+
+  const toggleMediaToast = () => {
+    const next = !mediaToastEnabled;
+    setMediaToastEnabled(next);
+    saveSetting("fern-media-toast-enabled", String(next));
+  };
+
+  const handleMediaToastPositionChange = (val: string) => {
+    const normalized = normalizeToastPosition(val);
+    setMediaToastPosition(normalized);
+    saveSetting("fern-media-toast-position", normalized);
+  };
+
+  const handleMediaToastDurationChange = (val: string) => {
+    const normalized = String(normalizeToastDuration(val));
+    setMediaToastDuration(normalized);
+    saveSetting("fern-media-toast-duration", normalized);
+  };
+
+  const handleMediaToastMonitorModeChange = (mode: MonitorMode) => {
+    const normalized = normalizeMonitorMode(mode);
+    setMediaToastMonitorMode(normalized);
+    saveSetting("fern-media-toast-monitor-mode", normalized);
+  };
+
+  const handleMediaToastMonitorIdChange = (id: string) => {
+    setMediaToastMonitorId(id);
+    saveSetting("fern-media-toast-monitor-id", id);
+  };
+
+  const toggleMediaToastOverFullscreen = () => {
+    const next = !mediaToastOverFullscreen;
+    setMediaToastOverFullscreen(next);
+    saveSetting("fern-media-toast-over-fullscreen", String(next));
+  };
+
+  const handleMediaPrevHotkeyChange = (val: string) => {
+    setMediaPrevHotkey(val);
+    saveSetting("fern-media-prev-hotkey", val).finally(() => {
+      invoke("reload_hotkeys").catch(() => {});
+    });
+  };
+
+  const handleMediaNextHotkeyChange = (val: string) => {
+    setMediaNextHotkey(val);
+    saveSetting("fern-media-next-hotkey", val).finally(() => {
+      invoke("reload_hotkeys").catch(() => {});
+    });
   };
 
   const toggleDockAttention = () => {
@@ -1733,6 +1828,22 @@ export function useSettings() {
     handleBrightnessSideChange,
     edgeDelay,
     handleEdgeDelayChange,
+    mediaToastEnabled,
+    toggleMediaToast,
+    mediaToastPosition,
+    handleMediaToastPositionChange,
+    mediaToastDuration,
+    handleMediaToastDurationChange,
+    mediaToastMonitorMode,
+    handleMediaToastMonitorModeChange,
+    mediaToastMonitorId,
+    handleMediaToastMonitorIdChange,
+    mediaToastOverFullscreen,
+    toggleMediaToastOverFullscreen,
+    mediaPrevHotkey,
+    handleMediaPrevHotkeyChange,
+    mediaNextHotkey,
+    handleMediaNextHotkeyChange,
 
     // Updates
     updateStatus,

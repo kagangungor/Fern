@@ -170,6 +170,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
             let mut manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()).ok();
             let mut last_processed_media = std::time::Instant::now();
             let mut media_burst_until: Option<std::time::Instant> = None;
+            let mut media_toast_burst_until: Option<std::time::Instant> = None;
             let mut last_device_check = std::time::Instant::now();
             #[allow(clippy::type_complexity)]
             let mut last_emitted_info: Option<(String, String, bool, bool, Option<String>, i64, i64)> = None;
@@ -262,6 +263,14 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     }
                                 }
                             }
+                            SystemCommand::MediaToastSkip => {
+                                if crate::media_toast::is_enabled_fast() {
+                                    let baseline = crate::state::LAST_MEDIA.lock().ok().and_then(|g| g.clone());
+                                    crate::media_toast::arm_skip_trigger(baseline.as_ref(), get_now_ms());
+                                    MEDIA_REFRESH.store(true, Ordering::Relaxed);
+                                    media_toast_burst_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(2000));
+                                }
+                            }
                             SystemCommand::ToggleVisibility(visible) => {
                                 let _ = handle_system.emit("visibility-change", visible);
                                 if let Some(w) = handle_system.get_webview_window("bottom-corners") { if visible { let _ = w.show(); } else { let _ = w.hide(); } }
@@ -280,7 +289,10 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         }
                     }
                 }
-                let media_poll_ms = if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) {
+                let toast_burst_active = media_toast_burst_until.is_some_and(|t| t > std::time::Instant::now());
+                let media_poll_ms = if toast_burst_active {
+                    80
+                } else if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) {
                     100
                 } else if ANY_MEDIA_PLAYING.load(Ordering::Relaxed) {
                     500
@@ -448,11 +460,16 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         }
                         let _ = handle_system.emit("media-update", current.clone());
                         ANY_MEDIA_PLAYING.store(current.is_playing, Ordering::Relaxed);
-                        last_emitted_info = Some((current.title, current.artist, current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
+                        last_emitted_info = Some((current.title.clone(), current.artist.clone(), current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
                     }
+                    crate::media_toast::on_media_polled(&handle_system, &current);
                 }
-                let base_wait_ms = if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) { 64 } else { 250 };
-                let wait_dur = crate::memory_saver::poll_interval(std::time::Duration::from_millis(base_wait_ms));
+                let wait_dur = if media_toast_burst_until.is_some_and(|t| t > std::time::Instant::now()) {
+                    std::time::Duration::from_millis(64)
+                } else {
+                    let base_wait_ms = if media_burst_until.is_some_and(|t| t > std::time::Instant::now()) { 64 } else { 250 };
+                    crate::memory_saver::poll_interval(std::time::Duration::from_millis(base_wait_ms))
+                };
                 match rx.recv_timeout(wait_dur) {
                     Ok(cmd) => pending_cmd = Some(cmd),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -621,6 +638,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 // Foreground window's monitor, rect and whether it covers that monitor (maximized or fullscreen).
                 let mut fg_info: Option<(RECT, RECT, bool)> = None;
                 let mut current_is_fs = false;
+                let mut is_exclusive_d3d: Option<bool> = None;
 
                 // Checked every tick, the foreground hwnd doesn't change on maximize so the adaptive dock
                 // would wait for the 3s refresh.
@@ -691,6 +709,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                     
                                     let is_d3d_fs = windows::Win32::UI::Shell::SHQueryUserNotificationState()
                                         .is_ok_and(|state| state == windows::Win32::UI::Shell::QUNS_RUNNING_D3D_FULL_SCREEN);
+                                    is_exclusive_d3d = Some(is_d3d_fs);
 
                                     current_is_fs = ((is_client_fullscreen || is_matches_screen)
                                         && !crate::utils::is_captioned_maximized(is_maximized, style))
@@ -724,6 +743,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     should_overlap = false;
                     let is_d3d_fs = windows::Win32::UI::Shell::SHQueryUserNotificationState()
                         .is_ok_and(|state| state == windows::Win32::UI::Shell::QUNS_RUNNING_D3D_FULL_SCREEN);
+                    is_exclusive_d3d = Some(is_d3d_fs);
                     current_is_fs = is_d3d_fs;
                     is_known_shell = false;
                     is_desktop_focused = false;
@@ -782,6 +802,19 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 }
                 let covers = &cached_covers;
                 let fullscreen_monitors: Vec<(i32, i32)> = covers.iter().filter(|c| c.fullscreen).map(|c| c.origin).collect();
+                let is_exclusive_d3d = is_exclusive_d3d.unwrap_or_else(|| {
+                    windows::Win32::UI::Shell::SHQueryUserNotificationState()
+                        .is_ok_and(|state| state == windows::Win32::UI::Shell::QUNS_RUNNING_D3D_FULL_SCREEN)
+                });
+                let mut all_fs_origins = fullscreen_monitors.clone();
+                if current_is_fs {
+                    if let Some(origin) = focused_monitor {
+                        if !all_fs_origins.contains(&origin) {
+                            all_fs_origins.push(origin);
+                        }
+                    }
+                }
+                crate::media_toast::update_fullscreen_snapshot(is_exclusive_d3d, all_fs_origins);
                 let unfocused_panel_overlap = |label: &str, is_dock: bool| -> Option<bool> {
                     let (mx, my, _, _) = monitor_of(label)?;
                     if focused_monitor == Some((mx, my)) {

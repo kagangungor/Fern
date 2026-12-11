@@ -456,6 +456,7 @@ fn reposition_all_windows(app_handle: &AppHandle) {
         return;
     }
     crate::monitors::sync_monitor_windows(app_handle);
+    crate::media_toast::sync_windows(app_handle);
 
     for (label, win) in app_handle.webview_windows() {
         if crate::state::is_notch_label(&label) {
@@ -727,13 +728,22 @@ pub fn start_window_style_guard(app: AppHandle) {
         for (label, win) in app.webview_windows() {
             let is_notch = is_notch_label(&label);
             let is_dock = is_dock_label(&label);
-            if !(is_notch || is_dock || label == "overlay") { continue; }
+            let is_toast = crate::media_toast::is_media_toast_label(&label);
+            if !(is_notch || is_dock || label == "overlay" || is_toast) { continue; }
             let Ok(hwnd) = win.hwnd() else { continue };
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{
                     GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
                 };
                 let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
+                if is_toast {
+                    let want = (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as usize;
+                    if ex & want != want {
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex | want) as isize);
+                    }
+                    crate::utils::set_click_through(hwnd, true);
+                    continue;
+                }
                 let keyboard = crate::state::KEYBOARD_FOCUS_LABEL.lock().ok().is_some_and(|l| l.as_deref() == Some(label.as_str()));
                 let want = if keyboard { WS_EX_TOOLWINDOW.0 as usize } else { (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as usize };
                 if ex & want != want {

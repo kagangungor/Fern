@@ -50,6 +50,7 @@ mod launcher_window;
 mod ai;
 mod platform;
 mod settings_schema;
+mod media_toast;
 
 use tauri::Manager;
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
@@ -187,6 +188,9 @@ fn main() {
             set_splash_fullscreen,
             sync_overlay_position,
             show_overlay_safely,
+            media_toast::preview_media_toast,
+            media_toast::hide_media_toast_window,
+            media_toast::media_toast_ready,
             get_media_info,
             update_dock_expanded_rect,
             select_media_session,
@@ -416,6 +420,7 @@ fn main() {
                     crate::monitors::sync_monitor_windows(&ah);
                 });
             }
+            media_toast::init(app.handle());
 
             // Initialize the overlay window — on Windows, set_position doesn't
             // take effect on a window that has never been shown. Show it once

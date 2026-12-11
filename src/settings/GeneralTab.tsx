@@ -123,6 +123,7 @@ export function GeneralTab({
 
         {directFlipProtection && (
           <SettingRow
+            id="setting-direct-flip-pause-hooks"
             icon={Keyboard}
             label={t("general.directFlipPauseHooks")}
             desc={t("general.directFlipPauseHooks.desc")}

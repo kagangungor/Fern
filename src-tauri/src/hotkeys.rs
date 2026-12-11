@@ -21,6 +21,8 @@ const MIC_MUTE_HOTKEY_ID: i32 = 2;
 const LAUNCHER_HOTKEY_ID: i32 = 3;
 const AI_HOTKEY_ID: i32 = 4;
 const NOTCH_CYCLE_HOTKEY_ID: i32 = 5;
+const MEDIA_NEXT_HOTKEY_ID: i32 = 6;
+const MEDIA_PREV_HOTKEY_ID: i32 = 7;
 const RELOAD: u32 = WM_APP + 1;
 
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -146,6 +148,8 @@ fn apply(
     reg_launcher: &mut bool,
     reg_ai: &mut bool,
     reg_notch_cycle: &mut bool,
+    reg_media_next: &mut bool,
+    reg_media_prev: &mut bool,
 ) {
     unsafe {
         if *reg_notch {
@@ -167,6 +171,14 @@ fn apply(
         if *reg_notch_cycle {
             let _ = UnregisterHotKey(None, NOTCH_CYCLE_HOTKEY_ID);
             *reg_notch_cycle = false;
+        }
+        if *reg_media_next {
+            let _ = UnregisterHotKey(None, MEDIA_NEXT_HOTKEY_ID);
+            *reg_media_next = false;
+        }
+        if *reg_media_prev {
+            let _ = UnregisterHotKey(None, MEDIA_PREV_HOTKEY_ID);
+            *reg_media_prev = false;
         }
 
         // Notch Hotkey
@@ -299,6 +311,58 @@ fn apply(
                 crate::diagnostics::log(&format!("hotkey: could not read notch cycle \"{spec}\""));
             }
         }
+
+        // Media Next Hotkey (opt-in, default empty — registered after existing hotkeys)
+        if let Some(spec) =
+            crate::utils::get_setting_str(app, "fern-media-next-hotkey").filter(|s| !s.trim().is_empty())
+        {
+            if let Some((modifiers, key)) = parse_shortcut(&spec) {
+                let mut mods = MOD_NOREPEAT;
+                for m in modifiers {
+                    mods |= match m {
+                        VK_LCONTROL => MOD_CONTROL,
+                        VK_LMENU => MOD_ALT,
+                        VK_LSHIFT => MOD_SHIFT,
+                        VK_LWIN => MOD_WIN,
+                        _ => HOT_KEY_MODIFIERS(0),
+                    };
+                }
+                match RegisterHotKey(None, MEDIA_NEXT_HOTKEY_ID, mods, key.0 as u32) {
+                    Ok(()) => *reg_media_next = true,
+                    Err(e) => crate::diagnostics::log(&format!(
+                        "hotkey: could not register media next \"{spec}\": {e}"
+                    )),
+                }
+            } else {
+                crate::diagnostics::log(&format!("hotkey: could not read media next \"{spec}\""));
+            }
+        }
+
+        // Media Previous Hotkey (opt-in, default empty — registered after existing hotkeys)
+        if let Some(spec) =
+            crate::utils::get_setting_str(app, "fern-media-prev-hotkey").filter(|s| !s.trim().is_empty())
+        {
+            if let Some((modifiers, key)) = parse_shortcut(&spec) {
+                let mut mods = MOD_NOREPEAT;
+                for m in modifiers {
+                    mods |= match m {
+                        VK_LCONTROL => MOD_CONTROL,
+                        VK_LMENU => MOD_ALT,
+                        VK_LSHIFT => MOD_SHIFT,
+                        VK_LWIN => MOD_WIN,
+                        _ => HOT_KEY_MODIFIERS(0),
+                    };
+                }
+                match RegisterHotKey(None, MEDIA_PREV_HOTKEY_ID, mods, key.0 as u32) {
+                    Ok(()) => *reg_media_prev = true,
+                    Err(e) => crate::diagnostics::log(&format!(
+                        "hotkey: could not register media prev \"{spec}\": {e}"
+                    )),
+                }
+            } else {
+                crate::diagnostics::log(&format!("hotkey: could not read media prev \"{spec}\""));
+            }
+        }
     }
 }
 
@@ -312,6 +376,8 @@ pub fn start(app: AppHandle) {
         let mut reg_launcher = false;
         let mut reg_ai = false;
         let mut reg_notch_cycle = false;
+        let mut reg_media_next = false;
+        let mut reg_media_prev = false;
         apply(
             &app,
             &mut reg_notch,
@@ -319,6 +385,8 @@ pub fn start(app: AppHandle) {
             &mut reg_launcher,
             &mut reg_ai,
             &mut reg_notch_cycle,
+            &mut reg_media_next,
+            &mut reg_media_prev,
         );
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             match msg.message {
@@ -334,6 +402,20 @@ pub fn start(app: AppHandle) {
                         let _ = app.emit("ai-hotkey-open", ());
                     } else if id == NOTCH_CYCLE_HOTKEY_ID {
                         let _ = app.emit("notch-hotkey-cycle", ());
+                    } else if id == MEDIA_NEXT_HOTKEY_ID {
+                        if let Some(tx) = crate::state::COMMAND_SENDER.get() {
+                            let _ = tx.send(crate::types::SystemCommand::MediaNext);
+                            if crate::media_toast::is_enabled_fast() {
+                                let _ = tx.send(crate::types::SystemCommand::MediaToastSkip);
+                            }
+                        }
+                    } else if id == MEDIA_PREV_HOTKEY_ID {
+                        if let Some(tx) = crate::state::COMMAND_SENDER.get() {
+                            let _ = tx.send(crate::types::SystemCommand::MediaPrevious);
+                            if crate::media_toast::is_enabled_fast() {
+                                let _ = tx.send(crate::types::SystemCommand::MediaToastSkip);
+                            }
+                        }
                     }
                 }
                 RELOAD => apply(
@@ -343,6 +425,8 @@ pub fn start(app: AppHandle) {
                     &mut reg_launcher,
                     &mut reg_ai,
                     &mut reg_notch_cycle,
+                    &mut reg_media_next,
+                    &mut reg_media_prev,
                 ),
                 _ => {}
             }
@@ -396,6 +480,18 @@ mod tests {
     #[test]
     fn parses_alt_space_default_launcher_hotkey() {
         assert_eq!(parse_shortcut("Alt+Space"), Some((vec![VK_LMENU], VK_SPACE)));
+    }
+
+    #[test]
+    fn parses_media_skip_hotkeys() {
+        assert_eq!(
+            parse_shortcut("Ctrl+Alt+Right"),
+            Some((vec![VK_LCONTROL, VK_LMENU], VK_RIGHT))
+        );
+        assert_eq!(
+            parse_shortcut("Ctrl+Alt+Left"),
+            Some((vec![VK_LCONTROL, VK_LMENU], VK_LEFT))
+        );
     }
 
     #[test]

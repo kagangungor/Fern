@@ -538,6 +538,38 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
     descKey: "edgeArea.overlay.desc",
     keywords: ["edge", "hover", "narrow", "full", "corner", "kenar", "tetikleme", "yakını", "alan", "overlay", "bindirme", "volume", "brightness", "ses", "parlaklık"],
   },
+  {
+    id: "overlays-media-toast",
+    tab: "overlays",
+    sectionId: "overlays-media-toast",
+    titleKey: "overlays.mediaToast.enabled",
+    descKey: "overlays.mediaToast.enabled.desc",
+    keywords: ["media", "music", "spotify", "toast", "track", "card", "overlay", "şarkı", "müzik", "medya", "kart", "değişim", "köşe", "corner"],
+  },
+  {
+    id: "overlays-media-toast-fullscreen",
+    tab: "overlays",
+    sectionId: "overlays-media-toast",
+    titleKey: "overlays.mediaToast.overFullscreen",
+    descKey: "overlays.mediaToast.overFullscreen.desc",
+    keywords: ["media", "spotify", "toast", "fullscreen", "borderless", "direct-flip", "game", "oyun", "tam ekran", "çerçevesiz", "şarkı"],
+  },
+  {
+    id: "overlays-media-toast-prev-hotkey",
+    tab: "overlays",
+    sectionId: "overlays-media-toast",
+    titleKey: "overlays.mediaToast.prevHotkey",
+    descKey: "overlays.mediaToast.prevHotkey.desc",
+    keywords: ["media", "spotify", "toast", "shortcut", "hotkey", "previous", "prev", "skip", "şarkı", "kısayol", "önceki"],
+  },
+  {
+    id: "overlays-media-toast-next-hotkey",
+    tab: "overlays",
+    sectionId: "overlays-media-toast",
+    titleKey: "overlays.mediaToast.nextHotkey",
+    descKey: "overlays.mediaToast.nextHotkey.desc",
+    keywords: ["media", "spotify", "toast", "shortcut", "hotkey", "next", "skip", "şarkı", "kısayol", "sonraki"],
+  },
 
   // Integrations Tab (Agent API v2 & Notch AI Chat)
   {

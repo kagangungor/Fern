@@ -15,6 +15,7 @@ const LEGACY_KEY_ALIASES: &[(&str, &str)] = &[
 const MONITOR_MODE_KEYS: &[&str] = &[
     "fern-dock-monitor-mode",
     "fern-notch-monitor-mode",
+    "fern-media-toast-monitor-mode",
 ];
 
 const WINDOW_MODE_KEYS: &[&str] = &[
@@ -66,6 +67,23 @@ fn normalize_monitor_mode_value(raw: &str) -> &'static str {
         "all" => "all",
         "specific" => "specific",
         _ => "primary",
+    }
+}
+
+pub fn normalize_media_toast_position(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "top-right" => "top-right",
+        "bottom-left" => "bottom-left",
+        "bottom-right" => "bottom-right",
+        _ => "top-left",
+    }
+}
+
+pub fn normalize_media_toast_duration(raw: &str) -> &'static str {
+    match raw.trim() {
+        "2000" => "2000",
+        "4000" => "4000",
+        _ => "3000",
     }
 }
 
@@ -209,6 +227,34 @@ pub fn migrate_settings_map(map: &mut HashMap<String, Value>) -> MigrationReport
         if let Some(normalized) = replacement {
             map.insert(key.to_string(), Value::String(normalized.to_string()));
             push_unique(&mut normalized_keys, key.to_string());
+        }
+    }
+
+    // 6b. Normalize media toast position and duration values to canonical strings.
+    if let Some(val) = map.get("fern-media-toast-position") {
+        let normalized = match val {
+            Value::String(s) => normalize_media_toast_position(s),
+            _ => "top-left",
+        };
+        if val.as_str() != Some(normalized) {
+            map.insert(
+                "fern-media-toast-position".to_string(),
+                Value::String(normalized.to_string()),
+            );
+            push_unique(&mut normalized_keys, "fern-media-toast-position".to_string());
+        }
+    }
+    if let Some(val) = map.get("fern-media-toast-duration") {
+        let normalized = match val {
+            Value::String(s) => normalize_media_toast_duration(s),
+            _ => "3000",
+        };
+        if val.as_str() != Some(normalized) {
+            map.insert(
+                "fern-media-toast-duration".to_string(),
+                Value::String(normalized.to_string()),
+            );
+            push_unique(&mut normalized_keys, "fern-media-toast-duration".to_string());
         }
     }
 
@@ -368,5 +414,32 @@ mod tests {
         let parsed: HashMap<String, String> = serde_json::from_str(by_mon_str).unwrap();
         assert_eq!(parsed.get("DISPLAY1").map(String::as_str), Some("smart"));
         assert_eq!(parsed.get("DISPLAY2").map(String::as_str), Some("fixed"));
+    }
+
+    #[test]
+    fn normalizes_media_toast_position_duration_and_monitor_mode() {
+        assert_eq!(normalize_media_toast_position("bottom-right"), "bottom-right");
+        assert_eq!(normalize_media_toast_position(" TOP-RIGHT "), "top-right");
+        assert_eq!(normalize_media_toast_position("bottom-left"), "bottom-left");
+        assert_eq!(normalize_media_toast_position("center"), "top-left");
+
+        assert_eq!(normalize_media_toast_duration("2000"), "2000");
+        assert_eq!(normalize_media_toast_duration("3000"), "3000");
+        assert_eq!(normalize_media_toast_duration("4000"), "4000");
+        assert_eq!(normalize_media_toast_duration("9999"), "3000");
+
+        let mut map = HashMap::new();
+        map.insert("fern-media-toast-monitor-mode".to_string(), json!("ALL"));
+        map.insert("fern-media-toast-position".to_string(), json!(" BOTTOM-LEFT "));
+        map.insert("fern-media-toast-duration".to_string(), json!("9999"));
+
+        let report = migrate_settings_map(&mut map);
+        assert!(report.migrated);
+        assert_eq!(map.get("fern-media-toast-monitor-mode"), Some(&json!("all")));
+        assert_eq!(map.get("fern-media-toast-position"), Some(&json!("bottom-left")));
+        assert_eq!(map.get("fern-media-toast-duration"), Some(&json!("3000")));
+        assert!(report.normalized_keys.contains(&"fern-media-toast-monitor-mode".to_string()));
+        assert!(report.normalized_keys.contains(&"fern-media-toast-position".to_string()));
+        assert!(report.normalized_keys.contains(&"fern-media-toast-duration".to_string()));
     }
 }
