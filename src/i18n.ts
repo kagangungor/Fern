@@ -30,6 +30,18 @@ function resolve(preference: string): string {
   return system in LANGUAGES ? system : "en";
 }
 
+// CSS uppercase follows the document language, so Turkish needs lang="tr" to turn i into İ.
+export function syncDocumentLang() {
+  if (typeof document !== "undefined") document.documentElement.lang = resolve(readPreference());
+}
+
+if (typeof window !== "undefined") {
+  syncDocumentLang();
+  window.addEventListener("storage", (e) => {
+    if (e.key === STORAGE_KEY || e.key === null) syncDocumentLang();
+  });
+}
+
 export function getLanguagePreference(): string {
   return readPreference();
 }
@@ -37,6 +49,7 @@ export function getLanguagePreference(): string {
 export function setLanguagePreference(value: string) {
   localStorage.setItem(STORAGE_KEY, value);
   invoke("save_setting", { key: STORAGE_KEY, value }).catch(console.error);
+  syncDocumentLang();
   listeners.forEach((l) => l());
 }
 

@@ -174,7 +174,7 @@ export function measureDualClock(time: string, label: string, otherTime: string,
   const main = measureMainClock(time);
   let secondary =
     SECONDARY_CHROME +
-    Math.min(textWidth(label.toUpperCase(), `600 9px ${NOTCH_FONT}`, 0.4), LABEL_MAX_WIDTH) +
+    Math.min(textWidth(label.toLocaleUpperCase(dateLocale()), `600 9px ${NOTCH_FONT}`, 0.4), LABEL_MAX_WIDTH) +
     SECONDARY_GAP +
     textWidth(otherTime, `500 13px ${NOTCH_FONT}`, 0.3);
   if (shift) secondary += SECONDARY_GAP + textWidth(dayShiftLabel(shift), `600 9px ${NOTCH_FONT}`, 0);
