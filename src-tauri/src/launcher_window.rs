@@ -3,13 +3,20 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
-use windows::Win32::Foundation::POINT;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, GetCursorPos, SetForegroundWindow, ShowWindow, ASFW_ANY, SW_SHOW,
+    AllowSetForegroundWindow, BringWindowToTop, GetCursorPos, GetForegroundWindow,
+    GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, ASFW_ANY, SC_KEYMENU, SW_SHOW,
+    WM_NCDESTROY, WM_SYSCOMMAND,
 };
 
 pub const LAUNCHER: &str = "launcher";
@@ -116,6 +123,58 @@ fn start_idle_trim_loop(app: &AppHandle) {
     });
 }
 
+const LAUNCHER_SUBCLASS_ID: usize = 41;
+
+fn is_keymenu_syscommand(wparam: usize) -> bool {
+    ((wparam as u32) & 0xFFF0) == SC_KEYMENU
+}
+
+// Releasing Alt after Alt+Space lands on the newly focused launcher window and triggers
+// WM_SYSCOMMAND(SC_KEYMENU), putting the borderless window into an invisible menu-focus state
+// that suppresses WebView2 mouse hover until the next keystroke.
+unsafe extern "system" fn launcher_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    subclass_id: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    if msg == WM_SYSCOMMAND && is_keymenu_syscommand(wparam.0) {
+        return LRESULT(0);
+    }
+    if msg == WM_NCDESTROY {
+        let _ = RemoveWindowSubclass(hwnd, Some(launcher_subclass_proc), subclass_id);
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+fn force_foreground(hwnd: HWND) -> bool {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
+            return true;
+        }
+        let fg = GetForegroundWindow();
+        let ours = GetCurrentThreadId();
+        let theirs = if fg.0.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(fg, None)
+        };
+        let attached =
+            theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
+        let _ = BringWindowToTop(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let ok = SetForegroundWindow(hwnd).as_bool();
+        let _ = SetFocus(Some(hwnd));
+        if attached {
+            let _ = AttachThreadInput(ours, theirs, false);
+        }
+        ok || GetForegroundWindow() == hwnd
+    }
+}
+
 fn present(win: &WebviewWindow) {
     clear_hidden_timer();
     let target = win.clone();
@@ -127,14 +186,30 @@ fn present(win: &WebviewWindow) {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
         }
         let _ = target.show();
-        let _ = target.set_focus();
         if let Ok(hwnd) = target.hwnd() {
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = SetForegroundWindow(hwnd);
-            }
+            force_foreground(hwnd);
         }
+        let _ = target.set_focus();
         let _ = target.emit("launcher-opened", ());
+
+        let retry_win = target.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(45)).await;
+            let check_win = retry_win.clone();
+            let _ = retry_win.run_on_main_thread(move || {
+                if !check_win.is_visible().unwrap_or(false) {
+                    return;
+                }
+                if let Ok(hwnd) = check_win.hwnd() {
+                    let is_fg = unsafe { GetForegroundWindow() == hwnd };
+                    if !is_fg {
+                        force_foreground(hwnd);
+                        let _ = check_win.set_focus();
+                        let _ = check_win.emit("launcher-focus", ());
+                    }
+                }
+            });
+        });
     });
 }
 
@@ -159,6 +234,12 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let _ = window.run_on_main_thread(move || {
         if let Ok(hwnd) = target.hwnd() {
             unsafe {
+                let _ = SetWindowSubclass(
+                    hwnd,
+                    Some(launcher_subclass_proc),
+                    LAUNCHER_SUBCLASS_ID,
+                    0,
+                );
                 let _ = DwmSetWindowAttribute(
                     hwnd,
                     DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -173,13 +254,19 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     window.on_window_event(move |event| match event {
         tauri::WindowEvent::Focused(false) => {
             if win_for_events.is_visible().unwrap_or(false) {
-                mark_hidden_now();
                 let target = win_for_events.clone();
                 let _ = win_for_events.run_on_main_thread(move || {
-                    if target.is_visible().unwrap_or(false) {
-                        let _ = target.hide();
-                        let _ = target.emit("launcher-closed", ());
+                    if !target.is_visible().unwrap_or(false) {
+                        return;
                     }
+                    if let Ok(hwnd) = target.hwnd() {
+                        if unsafe { GetForegroundWindow() == hwnd } {
+                            return;
+                        }
+                    }
+                    mark_hidden_now();
+                    let _ = target.hide();
+                    let _ = target.emit("launcher-closed", ());
                 });
             }
         }
@@ -259,6 +346,9 @@ pub fn hide(app: &AppHandle) {
 }
 
 pub fn toggle(app: &AppHandle) {
+    unsafe {
+        let _ = AllowSetForegroundWindow(GetCurrentProcessId());
+    }
     if let Some(win) = app.get_webview_window(LAUNCHER) {
         if win.is_visible().unwrap_or(false) {
             hide(app);
@@ -297,7 +387,8 @@ pub async fn launcher_ready(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::compute_launcher_position;
+    use super::{compute_launcher_position, is_keymenu_syscommand};
+    use windows::Win32::UI::WindowsAndMessaging::{SC_CLOSE, SC_KEYMENU};
 
     #[test]
     fn centers_horizontally_and_places_near_upper_fifth() {
@@ -311,5 +402,12 @@ mod tests {
         let (x, y) = compute_launcher_position(-1920, 0, 1920, 600, 640, 520);
         assert_eq!(x, -1280);
         assert!(y >= 48 && y <= 600 - 520 - 16);
+    }
+
+    #[test]
+    fn detects_keymenu_syscommand_with_or_without_low_bits() {
+        assert!(is_keymenu_syscommand(SC_KEYMENU as usize));
+        assert!(is_keymenu_syscommand((SC_KEYMENU | 0x000F) as usize));
+        assert!(!is_keymenu_syscommand(SC_CLOSE as usize));
     }
 }

@@ -79,6 +79,7 @@ pub fn trigger_app_scan() {
                                                 executable,
                                                 all_hwnds: None,
                                                 args: None,
+                                                aliases: None,
                                             });
                                         }
                                         if !abs_item.is_null() { CoTaskMemFree(Some(abs_item as *const _)); }
@@ -122,6 +123,8 @@ pub fn trigger_app_scan() {
             }
         }
         if shortcut_com_ok { unsafe { CoUninitialize(); } }
+
+        attach_app_paths_aliases(&mut apps, &shortcut_targets, &scan_app_paths_registry());
 
         if let Ok(mut map) = RESOLVED_TARGET_NAMES
             .get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()))
@@ -287,6 +290,53 @@ fn is_duplicate_shortcut(
     }
 }
 
+fn register_shortcut_entry(
+    apps: &mut Vec<AppInfo>,
+    shortcut_targets: &mut std::collections::HashMap<String, String>,
+    name: String,
+    path_str: String,
+    is_pwa: bool,
+    executable: Option<String>,
+    args: Option<String>,
+    resolved_target: Option<&str>,
+) {
+    if let Some(existing) = apps.iter().find(|a| {
+        let existing_target = shortcut_targets.get(&a.path.to_lowercase()).map(|s| s.as_str());
+        is_duplicate_shortcut(
+            a,
+            existing_target,
+            &name,
+            &path_str,
+            is_pwa,
+            executable.as_deref(),
+            resolved_target,
+        )
+    }) {
+        if !is_pwa {
+            if let Some(target) = resolved_target {
+                shortcut_targets
+                    .entry(existing.path.to_lowercase())
+                    .or_insert_with(|| target.to_string());
+            }
+        }
+    } else {
+        if let Some(target) = resolved_target {
+            shortcut_targets.insert(path_str.to_lowercase(), target.to_string());
+        }
+        apps.push(AppInfo {
+            name,
+            path: path_str,
+            icon: None,
+            is_running: false,
+            hwnd: None,
+            executable,
+            all_hwnds: None,
+            args,
+            aliases: None,
+        });
+    }
+}
+
 fn collect_shortcuts(
     dir: &std::path::Path,
     apps: &mut Vec<AppInfo>,
@@ -332,33 +382,16 @@ fn collect_shortcuts(
                     }
                 }
 
-                let duplicate = apps.iter().any(|a| {
-                    let existing_target = shortcut_targets.get(&a.path.to_lowercase()).map(|s| s.as_str());
-                    is_duplicate_shortcut(
-                        a,
-                        existing_target,
-                        &name,
-                        &path_str,
-                        is_pwa,
-                        executable.as_deref(),
-                        resolved_target,
-                    )
-                });
-                if !duplicate {
-                    if let Some(target) = resolved_target {
-                        shortcut_targets.insert(path_str.to_lowercase(), target.to_string());
-                    }
-                    apps.push(AppInfo {
-                        name,
-                        path: path_str,
-                        icon: None,
-                        is_running: false,
-                        hwnd: None,
-                        executable,
-                        all_hwnds: None,
-                        args,
-                    });
-                }
+                register_shortcut_entry(
+                    apps,
+                    shortcut_targets,
+                    name,
+                    path_str,
+                    is_pwa,
+                    executable,
+                    args,
+                    resolved_target,
+                );
             } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("url")) {
                 let name = path.file_stem().unwrap().to_string_lossy().to_string();
                 if is_helper_name(&name) || name.starts_with("Install") { continue; }
@@ -373,8 +406,170 @@ fn collect_shortcuts(
                         executable: None,
                         all_hwnds: None,
                         args: None,
+                        aliases: None,
                     });
                 }
+            }
+        }
+    }
+}
+
+fn extract_app_path_alias(subkey_name: &str, raw_target: &str) -> Option<(String, String)> {
+    let key_lower = subkey_name.trim().to_ascii_lowercase();
+    let stem = key_lower.strip_suffix(".exe").unwrap_or(&key_lower).trim();
+    if stem.is_empty() || is_helper_name(stem) || matches!(stem, "msiexec" | "iexplore") {
+        return None;
+    }
+
+    let trimmed = raw_target.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let unquoted = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next().unwrap_or("").trim()
+    } else {
+        trimmed
+    };
+    let expanded = crate::utils::expand_env_vars(unquoted);
+    let norm = normalize_exe_path(&expanded);
+    if !norm.ends_with(".exe") {
+        return None;
+    }
+    Some((norm, stem.to_string()))
+}
+
+fn read_default_reg_string(hkey: windows::Win32::System::Registry::HKEY) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{RegQueryValueExW, REG_EXPAND_SZ, REG_SZ};
+
+    let mut reg_type = REG_SZ;
+    let mut byte_len: u32 = 0;
+    unsafe {
+        if RegQueryValueExW(
+            hkey,
+            PCWSTR::null(),
+            None,
+            Some(&mut reg_type),
+            None,
+            Some(&mut byte_len),
+        )
+        .is_err()
+            || byte_len < 2
+            || (reg_type != REG_SZ && reg_type != REG_EXPAND_SZ)
+        {
+            return None;
+        }
+        let mut buf = vec![0u16; (byte_len as usize + 1) / 2];
+        if RegQueryValueExW(
+            hkey,
+            PCWSTR::null(),
+            None,
+            Some(&mut reg_type),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut byte_len),
+        )
+        .is_err()
+        {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let s = String::from_utf16_lossy(&buf[..end]).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+}
+
+fn scan_app_paths_root(
+    root: windows::Win32::System::Registry::HKEY,
+    out: &mut std::collections::HashMap<String, Vec<String>>,
+) {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, KEY_READ,
+    };
+
+    let subkey: Vec<u16> = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\0"
+        .encode_utf16()
+        .collect();
+    let mut parent = HKEY::default();
+    unsafe {
+        if RegOpenKeyExW(root, PCWSTR(subkey.as_ptr()), Some(0), KEY_READ, &mut parent).is_err() {
+            return;
+        }
+        let mut index = 0u32;
+        loop {
+            let mut name_buf = [0u16; 256];
+            let mut name_len = name_buf.len() as u32;
+            if RegEnumKeyExW(
+                parent,
+                index,
+                Some(PWSTR(name_buf.as_mut_ptr())),
+                &mut name_len,
+                None,
+                None,
+                None,
+                None,
+            )
+            .is_err()
+            {
+                break;
+            }
+            index += 1;
+            let key_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            let key_wide: Vec<u16> = key_name.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut child = HKEY::default();
+            if RegOpenKeyExW(parent, PCWSTR(key_wide.as_ptr()), Some(0), KEY_READ, &mut child)
+                .is_ok()
+            {
+                if let Some(raw_target) = read_default_reg_string(child) {
+                    if let Some((norm_exe, alias)) = extract_app_path_alias(&key_name, &raw_target)
+                    {
+                        let list = out.entry(norm_exe).or_default();
+                        if !list.iter().any(|a| a.eq_ignore_ascii_case(&alias)) {
+                            list.push(alias);
+                        }
+                    }
+                }
+                let _ = RegCloseKey(child);
+            }
+        }
+        let _ = RegCloseKey(parent);
+    }
+}
+
+fn scan_app_paths_registry() -> std::collections::HashMap<String, Vec<String>> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    let mut map = std::collections::HashMap::new();
+    scan_app_paths_root(HKEY_LOCAL_MACHINE, &mut map);
+    scan_app_paths_root(HKEY_CURRENT_USER, &mut map);
+    map
+}
+
+fn attach_app_paths_aliases(
+    apps: &mut [AppInfo],
+    shortcut_targets: &std::collections::HashMap<String, String>,
+    app_paths: &std::collections::HashMap<String, Vec<String>>,
+) {
+    if app_paths.is_empty() {
+        return;
+    }
+    for app in apps.iter_mut() {
+        let target_norm = shortcut_targets
+            .get(&app.path.to_lowercase())
+            .map(|t| normalize_exe_path(t))
+            .or_else(|| {
+                let n = normalize_exe_path(&app.path);
+                n.ends_with(".exe").then_some(n)
+            });
+        let Some(target_norm) = target_norm else {
+            continue;
+        };
+        let Some(found) = app_paths.get(&target_norm) else {
+            continue;
+        };
+        let list = app.aliases.get_or_insert_with(Vec::new);
+        for alias in found {
+            if !list.iter().any(|existing| existing.eq_ignore_ascii_case(alias)) {
+                list.push(alias.clone());
             }
         }
     }
@@ -421,6 +616,7 @@ mod tests {
             executable: Some("firefox.exe".to_string()),
             all_hwnds: None,
             args: None,
+            aliases: None,
         };
 
         // Distinct app sharing firefox.exe in another directory must NOT be deduplicated.
@@ -466,6 +662,7 @@ mod tests {
             executable: Some("firefox.exe".to_string()),
             all_hwnds: None,
             args: None,
+            aliases: None,
         };
         assert!(is_duplicate_shortcut(
             &tor_lnk,
@@ -476,5 +673,130 @@ mod tests {
             Some("firefox.exe"),
             Some(r"C:\Users\u\Desktop\Tor Browser\Browser\firefox.exe"),
         ));
+    }
+
+    #[test]
+    fn app_info_deserializes_legacy_json_without_aliases() {
+        let legacy = r#"{"name":"Notepad","path":"C:\\Windows\\notepad.exe","icon":null,"is_running":false,"hwnd":null,"executable":"notepad.exe","all_hwnds":null}"#;
+        let parsed: AppInfo = serde_json::from_str(legacy).expect("legacy AppInfo should parse");
+        assert_eq!(parsed.aliases, None);
+    }
+
+    #[test]
+    fn extract_app_path_alias_parses_quoted_and_env_targets() {
+        let pair = extract_app_path_alias(
+            "WINWORD.EXE",
+            r#""C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE""#,
+        );
+        assert_eq!(
+            pair,
+            Some((
+                r"c:\program files\microsoft office\root\office16\winword.exe".to_string(),
+                "winword".to_string(),
+            ))
+        );
+        assert_eq!(extract_app_path_alias("setup.exe", r"C:\Temp\setup.exe"), None);
+        assert_eq!(extract_app_path_alias("pbrush.exe", ""), None);
+
+        let sys_root = std::env::var("SystemRoot").expect("SystemRoot should be set on Windows");
+        let expected_mspaint = normalize_exe_path(&format!(r"{sys_root}\System32\mspaint.exe"));
+        assert_eq!(
+            extract_app_path_alias("pbrush.exe", r"%SystemRoot%\System32\mspaint.exe"),
+            Some((expected_mspaint, "pbrush".to_string()))
+        );
+    }
+
+    #[test]
+    fn duplicate_shortcut_records_target_for_known_folder_guid_apps_folder_entry() {
+        let mut apps = vec![AppInfo {
+            name: "Word".to_string(),
+            path: r"{6D809377-94EB-44F2-8425-76B1E0286320}\Microsoft Office\root\Office16\WINWORD.EXE".to_string(),
+            icon: None,
+            is_running: false,
+            hwnd: None,
+            executable: Some("WINWORD.EXE".to_string()),
+            all_hwnds: None,
+            args: None,
+            aliases: None,
+        }];
+        let mut shortcut_targets = std::collections::HashMap::new();
+
+        register_shortcut_entry(
+            &mut apps,
+            &mut shortcut_targets,
+            "Word".to_string(),
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Word.lnk".to_string(),
+            false,
+            Some("WINWORD.EXE".to_string()),
+            None,
+            Some(r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"),
+        );
+
+        assert_eq!(apps.len(), 1);
+        assert_eq!(
+            shortcut_targets.get(&apps[0].path.to_lowercase()).map(|s| s.as_str()),
+            Some(r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE")
+        );
+
+        let mut app_paths = std::collections::HashMap::new();
+        app_paths.insert(
+            r"c:\program files\microsoft office\root\office16\winword.exe".to_string(),
+            vec!["winword".to_string()],
+        );
+
+        attach_app_paths_aliases(&mut apps, &shortcut_targets, &app_paths);
+        assert_eq!(apps[0].aliases, Some(vec!["winword".to_string()]));
+    }
+
+    #[test]
+    fn attach_app_paths_aliases_matches_direct_and_shortcut_targets_without_duplicates() {
+        let mut apps = vec![
+            AppInfo {
+                name: "Word".to_string(),
+                path: r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Word.lnk".to_string(),
+                icon: None,
+                is_running: false,
+                hwnd: None,
+                executable: Some("WINWORD.EXE".to_string()),
+                all_hwnds: None,
+                args: None,
+                aliases: None,
+            },
+            AppInfo {
+                name: "Google Chrome".to_string(),
+                path: r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_string(),
+                icon: None,
+                is_running: false,
+                hwnd: None,
+                executable: Some("chrome.exe".to_string()),
+                all_hwnds: None,
+                args: None,
+                aliases: Some(vec!["chrome".to_string()]),
+            },
+        ];
+
+        let mut shortcut_targets = std::collections::HashMap::new();
+        shortcut_targets.insert(
+            r"c:\programdata\microsoft\windows\start menu\programs\word.lnk".to_string(),
+            r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE".to_string(),
+        );
+
+        let mut app_paths = std::collections::HashMap::new();
+        app_paths.insert(
+            r"c:\program files\microsoft office\root\office16\winword.exe".to_string(),
+            vec!["winword".to_string()],
+        );
+        app_paths.insert(
+            r"c:\program files\google\chrome\application\chrome.exe".to_string(),
+            vec!["chrome".to_string(), "google-chrome".to_string()],
+        );
+
+        attach_app_paths_aliases(&mut apps, &shortcut_targets, &app_paths);
+
+        assert_eq!(apps[0].aliases, Some(vec!["winword".to_string()]));
+        assert_eq!(
+            apps[1].aliases,
+            Some(vec!["chrome".to_string(), "google-chrome".to_string()])
+        );
     }
 }

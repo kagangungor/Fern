@@ -1121,6 +1121,7 @@ mod pwa_icon_tests {
             executable: Some("brave.exe".into()),
             all_hwnds: None,
             args: None,
+            aliases: None,
         };
         assert!(is_pwa_shortcut_for(&app, "youtube", "brave.exe"));
         assert!(is_pwa_shortcut_for(&app, "YouTube", "BRAVE.EXE"));
@@ -1146,6 +1147,7 @@ mod pwa_icon_tests {
                 executable: Some("brave.exe".into()),
                 all_hwnds: None,
                 args: None,
+                aliases: None,
             },
             AppInfo {
                 name: "Netflix".into(),
@@ -1156,6 +1158,7 @@ mod pwa_icon_tests {
                 executable: Some("msedge.exe".into()),
                 all_hwnds: None,
                 args: None,
+                aliases: None,
             },
         ]));
         assert_eq!(

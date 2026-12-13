@@ -3,7 +3,7 @@ import type { MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import {
   Activity,
   AlertTriangle,
@@ -23,20 +23,31 @@ import {
   RotateCw,
   Search,
   Settings,
+  Shield,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { useSettingsSync } from "../hooks/useSettingsSync";
-import { localizeAppName, useT } from "../i18n";
+import { localizeAppName, syncDocumentLang, useT } from "../i18n";
 import {
   RECENTS_KEY,
   appKey,
   fetchRunningApps,
+  isElevatableFile,
   loadInstalledApps,
   readRecents,
   recordRecent,
+  scoreAppMatch,
 } from "./engine/apps";
+import { getBuiltinAppAliases } from "./engine/aliases";
+import { normalizeTurkish } from "./engine/fuzzy";
+import {
+  loadSystemTools,
+  partitionSystemTools,
+  systemToolToSearchApp,
+  type SystemToolEntry,
+} from "./engine/systemTools";
 import {
   IDLE_SECTIONS,
   LAUNCHER_BROWSER_KEY,
@@ -59,7 +70,6 @@ import {
 } from "./config";
 import { evaluateExpression } from "./engine/calculator";
 import { buildQuickCommands, matchQuickCommands } from "./engine/commands";
-import { fuzzyScore } from "./engine/fuzzy";
 import { buildWebSearchUrl, detectDirectUrl } from "./engine/web";
 import type {
   FileSearchResult,
@@ -165,6 +175,7 @@ function FileIcon({ file }: { file: FileSearchResult }) {
 export function LauncherApp() {
   const t = useT();
   const reducedMotion = useReducedMotion();
+  const cardControls = useAnimationControls();
 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -172,6 +183,7 @@ export function LauncherApp() {
   const [installedApps, setInstalledApps] = useState<SearchApp[]>(
     () => loadInstalledApps().cached
   );
+  const [systemTools, setSystemTools] = useState<SystemToolEntry[]>([]);
   const [runningApps, setRunningApps] = useState<SearchApp[]>([]);
   const [recents, setRecents] = useState<string[]>(() => readRecents());
   const [fileResults, setFileResults] = useState<FileSearchResult[]>([]);
@@ -190,6 +202,29 @@ export function LauncherApp() {
   const requestIdRef = useRef(0);
   const requestedIconsRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
+  const focusTimerRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleRowMouseMove = useCallback(
+    (idx: number, e: MouseEvent<HTMLDivElement>) => {
+      const last = lastPointerRef.current;
+      if (last && last.x === e.clientX && last.y === e.clientY) return;
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
+      setSelectedIndex((prev) => (prev === idx ? prev : idx));
+    },
+    []
+  );
+
+  const focusInput = useCallback((selectAll = false) => {
+    const el = inputRef.current;
+    if (!el) return;
+    if (document.activeElement !== el) {
+      el.focus({ preventScroll: true });
+    }
+    if (selectAll && el.value.length > 0) {
+      el.select();
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -273,6 +308,7 @@ export function LauncherApp() {
       } catch {
         // Ignore storage errors
       }
+      syncDocumentLang();
       setLangVersion((v) => v + 1);
     },
   });
@@ -286,6 +322,10 @@ export function LauncherApp() {
     const { ready } = loadInstalledApps();
     ready.then((apps) => {
       if (active) setInstalledApps(apps);
+    });
+
+    loadSystemTools().then((tools) => {
+      if (active) setSystemTools(tools);
     });
 
     fetchRunningApps().then((running) => {
@@ -341,10 +381,51 @@ export function LauncherApp() {
     };
   }, []);
 
-  // Listen to launcher-opened / launcher-closed lifecycle events from Rust
+  // Animate card on open without remounting the input element
   useEffect(() => {
+    if (reducedMotion) return;
+    cardControls.set({ opacity: 0, scale: 0.992 });
+    void cardControls.start({
+      opacity: 1,
+      scale: 1,
+      transition: { duration: 0.085, ease: [0.23, 1, 0.32, 1] },
+    });
+  }, [openSeq, reducedMotion, cardControls]);
+
+  // Keep search input focused whenever the launcher window gains native OS focus
+  useEffect(() => {
+    const onFocus = () => focusInput(false);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        focusInput(false);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    focusInput(false);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [focusInput]);
+
+  // Listen to launcher-opened / launcher-focus / launcher-closed lifecycle events from Rust
+  useEffect(() => {
+    const scheduleFocus = () => {
+      focusInput(false);
+      requestAnimationFrame(() => focusInput(false));
+      if (focusTimerRef.current !== null) {
+        window.clearTimeout(focusTimerRef.current);
+      }
+      focusTimerRef.current = window.setTimeout(() => {
+        focusTimerRef.current = null;
+        focusInput(false);
+      }, 55);
+    };
+
     const unlistenOpened = listen("launcher-opened", () => {
       requestIdRef.current += 1;
+      lastPointerRef.current = null;
       setQuery("");
       setFileResults([]);
       setConfirmId(null);
@@ -358,10 +439,11 @@ export function LauncherApp() {
       setRecents(readRecents());
       setOpenSeq((seq) => seq + 1);
       fetchRunningApps().then((running) => setRunningApps(running));
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      });
+      scheduleFocus();
+    });
+
+    const unlistenFocus = listen("launcher-focus", () => {
+      scheduleFocus();
     });
 
     const unlistenClosed = listen("launcher-closed", () => {
@@ -369,10 +451,15 @@ export function LauncherApp() {
     });
 
     return () => {
+      if (focusTimerRef.current !== null) {
+        window.clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
       unlistenOpened.then((fn) => fn());
+      unlistenFocus.then((fn) => fn());
       unlistenClosed.then((fn) => fn());
     };
-  }, []);
+  }, [focusInput]);
 
   // Debounced file search (100ms) guarded by monotonic requestId
   useEffect(() => {
@@ -431,6 +518,8 @@ export function LauncherApp() {
           is_running: true,
           hwnd: runningMatch.hwnd,
           icon: app.icon ?? runningMatch.icon,
+          executable: app.executable ?? runningMatch.executable,
+          aliases: app.aliases,
         });
       } else {
         merged.push(app);
@@ -447,6 +536,18 @@ export function LauncherApp() {
     return merged;
   }, [installedApps, runningApps]);
 
+  const { availableSystemToolApps, systemToolAliasesByAppKey } = useMemo(() => {
+    const { remaining, aliasesByAppKey } = partitionSystemTools(
+      systemTools,
+      mergedApps,
+      localizeAppName
+    );
+    return {
+      availableSystemToolApps: remaining.map((tool) => systemToolToSearchApp(tool, t)),
+      systemToolAliasesByAppKey: aliasesByAppKey,
+    };
+  }, [systemTools, mergedApps, t, langVersion]);
+
   // Build unified LauncherItem list honoring user-configured section order & toggles
   const { items, idleHeaders } = useMemo(() => {
     const trimmed = query.trim();
@@ -455,6 +556,12 @@ export function LauncherApp() {
       const byKey = new Map<string, SearchApp>();
       for (const app of mergedApps) {
         byKey.set(appKey(app), app);
+      }
+      for (const toolApp of availableSystemToolApps) {
+        const key = appKey(toolApp);
+        if (!byKey.has(key)) {
+          byKey.set(key, toolApp);
+        }
       }
 
       const list: LauncherItem[] = [];
@@ -474,9 +581,12 @@ export function LauncherApp() {
             const app = byKey.get(key);
             if (!app || seen.has(key)) continue;
             const norm = normalizePath(app.path);
-            if (norm && seenPaths.has(norm)) continue;
+            const dedupPath = app.args
+              ? `${norm}\u0000${app.args.trim().toLowerCase()}`
+              : norm;
+            if (dedupPath && seenPaths.has(dedupPath)) continue;
             seen.add(key);
-            if (norm) seenPaths.add(norm);
+            if (dedupPath) seenPaths.add(dedupPath);
             list.push({ kind: "app", id: `app:${key}`, app });
             recentCount++;
           }
@@ -538,17 +648,52 @@ export function LauncherApp() {
         }
         case "apps": {
           const scoredApps: { app: SearchApp; score: number }[] = [];
-          for (const app of mergedApps) {
+          const commandsEnabled = !searchDisabled.includes("commands");
+          const isTaskManagerApp = (app: SearchApp, localized: string): boolean => {
+            if (app.executable?.trim().toLowerCase() === "taskmgr.exe") {
+              return true;
+            }
+            const normName = normalizeTurkish(app.name).trim();
+            if (normName === "task manager" || normName === "gorev yoneticisi") {
+              return true;
+            }
+            if (localized && localized !== app.name) {
+              const normLocalized = normalizeTurkish(localized).trim();
+              if (normLocalized === "task manager" || normLocalized === "gorev yoneticisi") {
+                return true;
+              }
+            }
+            return false;
+          };
+
+          const scoreCandidate = (
+            app: SearchApp,
+            includeBuiltinAliases: boolean
+          ) => {
             const localized = localizeAppName(app.name);
-            const baseScore = Math.max(
-              fuzzyScore(app.name, trimmed),
-              localized !== app.name ? fuzzyScore(localized, trimmed) : -1
-            );
-            if (baseScore <= 0) continue;
+            if (includeBuiltinAliases && commandsEnabled && isTaskManagerApp(app, localized)) {
+              return;
+            }
+            const extra = includeBuiltinAliases
+              ? [
+                  ...getBuiltinAppAliases(app, localized),
+                  ...(systemToolAliasesByAppKey.get(appKey(app)) ?? []),
+                ]
+              : undefined;
+            const baseScore = scoreAppMatch(app, trimmed, localized, extra);
+            if (baseScore <= 0) return;
             const bonus =
               (app.is_running ? 15 : 0) + (recentSet.has(appKey(app)) ? 10 : 0);
             scoredApps.push({ app, score: baseScore + bonus });
+          };
+
+          for (const app of mergedApps) {
+            scoreCandidate(app, true);
           }
+          for (const toolApp of availableSystemToolApps) {
+            scoreCandidate(toolApp, false);
+          }
+
           scoredApps.sort(
             (a, b) => b.score - a.score || a.app.name.localeCompare(b.app.name)
           );
@@ -614,6 +759,8 @@ export function LauncherApp() {
   }, [
     query,
     mergedApps,
+    availableSystemToolApps,
+    systemToolAliasesByAppKey,
     runningApps,
     recents,
     commands,
@@ -689,8 +836,12 @@ export function LauncherApp() {
   const activateItem = useCallback(
     async (
       item: LauncherItem,
-      opts: { ctrl: boolean; shift: boolean } = { ctrl: false, shift: false }
+      opts: { ctrl: boolean; shift: boolean; admin?: boolean } = {
+        ctrl: false,
+        shift: false,
+      }
     ) => {
+      const asAdmin = Boolean(opts.admin || (opts.ctrl && opts.shift));
       switch (item.kind) {
         case "calculator": {
           await copyToClipboard(item.value);
@@ -717,6 +868,15 @@ export function LauncherApp() {
         case "app": {
           recordRecent(item.app);
           setRecents(readRecents());
+          if (asAdmin) {
+            hideLauncher();
+            await invoke("launch_as_admin", {
+              appPath: item.app.path,
+              appName: item.app.name,
+              args: item.app.args ?? null,
+            }).catch(() => {});
+            return;
+          }
           if (opts.ctrl || opts.shift) {
             await invoke("launch_new_instance", {
               appPath: item.app.path,
@@ -751,9 +911,19 @@ export function LauncherApp() {
           return;
         }
         case "file": {
+          if (asAdmin && isElevatableFile(item.file)) {
+            hideLauncher();
+            await invoke("open_file_path", {
+              path: item.file.path,
+              revealInFolder: false,
+              runAsAdmin: true,
+            }).catch(() => {});
+            return;
+          }
           await invoke("open_file_path", {
             path: item.file.path,
-            revealInFolder: opts.ctrl,
+            revealInFolder: opts.ctrl && !opts.shift,
+            runAsAdmin: false,
           }).catch(() => {});
           hideLauncher();
           return;
@@ -797,16 +967,47 @@ export function LauncherApp() {
         e.preventDefault();
         const selected = items[selectedIndex];
         if (!selected) return;
+        const ctrl = e.ctrlKey || e.metaKey;
         void activateItem(selected, {
-          ctrl: e.ctrlKey || e.metaKey,
+          ctrl,
           shift: e.shiftKey,
+          admin: ctrl && e.shiftKey,
         });
+        return;
+      }
+
+      if (
+        document.activeElement !== inputRef.current &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        if (e.key.length === 1) {
+          e.preventDefault();
+          focusInput(false);
+          setQuery((prev) => prev + e.key);
+        } else if (e.key === "Backspace") {
+          e.preventDefault();
+          focusInput(false);
+          setQuery((prev) => prev.slice(0, -1));
+        }
+      }
+    };
+
+    const onWindowKeyUp = (e: globalThis.KeyboardEvent) => {
+      // Prevent bare Alt release (from Alt+Space) from activating Chromium's menu-focus mode
+      if (e.key === "Alt" && !e.ctrlKey) {
+        e.preventDefault();
       }
     };
 
     window.addEventListener("keydown", onWindowKeyDown);
-    return () => window.removeEventListener("keydown", onWindowKeyDown);
-  }, [items, selectedIndex, confirmId, hideLauncher, activateItem]);
+    window.addEventListener("keyup", onWindowKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onWindowKeyDown);
+      window.removeEventListener("keyup", onWindowKeyUp);
+    };
+  }, [items, selectedIndex, confirmId, hideLauncher, activateItem, focusInput]);
 
   const handleRootMouseDown = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
@@ -826,7 +1027,6 @@ export function LauncherApp() {
       onMouseDown={handleRootMouseDown}
     >
       <motion.div
-        key={openSeq}
         className="launcher-card"
         role="dialog"
         aria-label="Fern Quick Launcher"
@@ -834,26 +1034,22 @@ export function LauncherApp() {
           if (e.target !== inputRef.current) e.preventDefault();
         }}
         initial={
-          reducedMotion ? false : { opacity: 0, y: -8, scale: 0.985 }
+          reducedMotion ? false : { opacity: 0, scale: 0.992 }
         }
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={
-          reducedMotion
-            ? { duration: 0 }
-            : { duration: 0.15, ease: [0.16, 1, 0.3, 1] }
-        }
+        animate={reducedMotion ? { opacity: 1, scale: 1 } : cardControls}
       >
         <div className="launcher-search-row">
           <Search
             className="launcher-search-icon"
-            size={18}
-            strokeWidth={2.2}
+            size={17}
+            strokeWidth={1.9}
             aria-hidden="true"
           />
           <input
             ref={inputRef}
             className="launcher-input"
             type="text"
+            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("launcher.placeholder")}
@@ -880,7 +1076,16 @@ export function LauncherApp() {
               <X size={14} strokeWidth={2.2} aria-hidden="true" />
             </button>
           )}
-          <kbd className="launcher-esc-pill">ESC</kbd>
+          <button
+            type="button"
+            tabIndex={-1}
+            className="launcher-esc-pill"
+            onClick={hideLauncher}
+            title={t("launcher.hint.close")}
+            aria-label={t("launcher.hint.close")}
+          >
+            ESC
+          </button>
         </div>
 
         <div
@@ -918,7 +1123,7 @@ export function LauncherApp() {
                       className={`launcher-row launcher-calc-row${
                         isSelected ? " is-selected" : ""
                       }`}
-                      onMouseEnter={() => setSelectedIndex((prev) => (prev === idx ? prev : idx))}
+                      onMouseMove={(e) => handleRowMouseMove(idx, e)}
                       onClick={() => void activateItem(item)}
                     >
                       <div className="launcher-icon-box launcher-icon-calc">
@@ -951,7 +1156,7 @@ export function LauncherApp() {
                           className={`launcher-row${
                             isSelected ? " is-selected" : ""
                           }`}
-                          onMouseEnter={() => setSelectedIndex((prev) => (prev === idx ? prev : idx))}
+                          onMouseMove={(e) => handleRowMouseMove(idx, e)}
                           onClick={(e) =>
                             void activateItem(item, {
                               ctrl: e.ctrlKey || e.metaKey,
@@ -959,7 +1164,11 @@ export function LauncherApp() {
                             })
                           }
                         >
-                          <div className="launcher-icon-box">
+                          <div
+                            className={`launcher-icon-box${
+                              iconSrc ? " launcher-icon-app" : ""
+                            }`}
+                          >
                             {iconSrc ? (
                               <img
                                 className="launcher-app-icon"
@@ -980,6 +1189,27 @@ export function LauncherApp() {
                               {displayName}
                             </span>
                           </div>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            className="launcher-admin-btn"
+                            title={t("launcher.action.runAsAdmin")}
+                            aria-label={t("launcher.action.runAsAdmin")}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void activateItem(item, {
+                                ctrl: true,
+                                shift: true,
+                                admin: true,
+                              });
+                            }}
+                          >
+                            <Shield
+                              size={13}
+                              strokeWidth={2.1}
+                              aria-hidden="true"
+                            />
+                          </button>
                           <span
                             className={`launcher-badge${
                               item.app.is_running ? " is-running" : ""
@@ -1007,7 +1237,7 @@ export function LauncherApp() {
                       className={`launcher-row${
                         isSelected ? " is-selected" : ""
                       }${isConfirming ? " is-confirm" : ""}`}
-                      onMouseEnter={() => setSelectedIndex((prev) => (prev === idx ? prev : idx))}
+                      onMouseMove={(e) => handleRowMouseMove(idx, e)}
                       onClick={() => void activateItem(item)}
                     >
                       <div
@@ -1052,7 +1282,7 @@ export function LauncherApp() {
                       className={`launcher-row${
                         isSelected ? " is-selected" : ""
                       }`}
-                      onMouseEnter={() => setSelectedIndex((prev) => (prev === idx ? prev : idx))}
+                      onMouseMove={(e) => handleRowMouseMove(idx, e)}
                       onClick={(e) =>
                         void activateItem(item, {
                           ctrl: e.ctrlKey || e.metaKey,
@@ -1071,6 +1301,29 @@ export function LauncherApp() {
                           {item.file.parent_dir}
                         </span>
                       </div>
+                      {isElevatableFile(item.file) && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          className="launcher-admin-btn"
+                          title={t("launcher.action.runAsAdmin")}
+                          aria-label={t("launcher.action.runAsAdmin")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void activateItem(item, {
+                              ctrl: true,
+                              shift: true,
+                              admin: true,
+                            });
+                          }}
+                        >
+                          <Shield
+                            size={13}
+                            strokeWidth={2.1}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
                       <span className="launcher-badge">
                         {item.file.is_dir
                           ? t("launcher.badge.folder")
@@ -1086,7 +1339,7 @@ export function LauncherApp() {
                       className={`launcher-row${
                         isSelected ? " is-selected" : ""
                       }`}
-                      onMouseEnter={() => setSelectedIndex((prev) => (prev === idx ? prev : idx))}
+                      onMouseMove={(e) => handleRowMouseMove(idx, e)}
                       onClick={() => void activateItem(item)}
                     >
                       <div className="launcher-icon-box">
@@ -1117,7 +1370,7 @@ export function LauncherApp() {
                       className={`launcher-row${
                         isSelected ? " is-selected" : ""
                       }`}
-                      onMouseEnter={() => setSelectedIndex((prev) => (prev === idx ? prev : idx))}
+                      onMouseMove={(e) => handleRowMouseMove(idx, e)}
                       onClick={() => void activateItem(item)}
                     >
                       <div className="launcher-icon-box">
@@ -1144,53 +1397,55 @@ export function LauncherApp() {
 
         <div className="launcher-footer">
           <div className="launcher-footer-group">
-            <span className="launcher-hint">
-              <kbd>↑↓</kbd>
-              <span>{t("launcher.hint.navigate")}</span>
-            </span>
+            {items.length > 0 && (
+              <span className="launcher-hint">
+                <span className="launcher-kbd-group">
+                  <kbd>↑</kbd>
+                  <kbd>↓</kbd>
+                </span>
+                <span>{t("launcher.hint.navigate")}</span>
+              </span>
+            )}
           </div>
 
           <div className="launcher-footer-group">
             {selectedItem && confirmId === selectedItem.id ? (
-              <>
-                <span className="launcher-hint">
-                  <kbd>↵</kbd>
-                  <span>{t("launcher.hint.confirm")}</span>
-                </span>
-                <span className="launcher-hint">
-                  <kbd>Esc</kbd>
-                  <span>{t("launcher.hint.cancel")}</span>
-                </span>
-              </>
+              <span className="launcher-hint is-primary">
+                <kbd>↵</kbd>
+                <span>{t("launcher.hint.confirm")}</span>
+              </span>
             ) : selectedItem?.kind === "calculator" ? (
-              <>
-                <span className="launcher-hint">
-                  <kbd>↵</kbd>
-                  <span>{t("launcher.hint.copy")}</span>
-                </span>
-                <span className="launcher-hint">
-                  <kbd>Esc</kbd>
-                  <span>{t("launcher.hint.close")}</span>
-                </span>
-              </>
+              <span className="launcher-hint is-primary">
+                <kbd>↵</kbd>
+                <span>{t("launcher.hint.copy")}</span>
+              </span>
             ) : selectedItem?.kind === "file" ? (
               <>
-                <span className="launcher-hint">
+                <span className="launcher-hint is-primary">
                   <kbd>↵</kbd>
                   <span>{t("launcher.hint.open")}</span>
                 </span>
                 <span className="launcher-hint">
-                  <kbd>Ctrl+↵</kbd>
+                  <span className="launcher-kbd-group">
+                    <kbd>Ctrl</kbd>
+                    <kbd>↵</kbd>
+                  </span>
                   <span>{t("launcher.hint.showInFolder")}</span>
                 </span>
-                <span className="launcher-hint">
-                  <kbd>Esc</kbd>
-                  <span>{t("launcher.hint.close")}</span>
-                </span>
+                {isElevatableFile(selectedItem.file) && (
+                  <span className="launcher-hint">
+                    <span className="launcher-kbd-group">
+                      <kbd>Ctrl</kbd>
+                      <kbd>Shift</kbd>
+                      <kbd>↵</kbd>
+                    </span>
+                    <span>{t("launcher.hint.runAsAdmin")}</span>
+                  </span>
+                )}
               </>
             ) : selectedItem?.kind === "app" ? (
               <>
-                <span className="launcher-hint">
+                <span className="launcher-hint is-primary">
                   <kbd>↵</kbd>
                   <span>
                     {selectedItem.app.is_running
@@ -1199,42 +1454,32 @@ export function LauncherApp() {
                   </span>
                 </span>
                 <span className="launcher-hint">
-                  <kbd>Ctrl+↵</kbd>
+                  <span className="launcher-kbd-group">
+                    <kbd>Ctrl</kbd>
+                    <kbd>↵</kbd>
+                  </span>
                   <span>{t("launcher.hint.newWindow")}</span>
                 </span>
                 <span className="launcher-hint">
-                  <kbd>Esc</kbd>
-                  <span>{t("launcher.hint.close")}</span>
+                  <span className="launcher-kbd-group">
+                    <kbd>Ctrl</kbd>
+                    <kbd>Shift</kbd>
+                    <kbd>↵</kbd>
+                  </span>
+                  <span>{t("launcher.hint.runAsAdmin")}</span>
                 </span>
               </>
             ) : selectedItem?.kind === "command" ? (
-              <>
-                <span className="launcher-hint">
-                  <kbd>↵</kbd>
-                  <span>{t("launcher.hint.run")}</span>
-                </span>
-                <span className="launcher-hint">
-                  <kbd>Esc</kbd>
-                  <span>{t("launcher.hint.close")}</span>
-                </span>
-              </>
-            ) : selectedItem?.kind === "url" || selectedItem?.kind === "web" ? (
-              <>
-                <span className="launcher-hint">
-                  <kbd>↵</kbd>
-                  <span>{t("launcher.hint.openBrowser")}</span>
-                </span>
-                <span className="launcher-hint">
-                  <kbd>Esc</kbd>
-                  <span>{t("launcher.hint.close")}</span>
-                </span>
-              </>
-            ) : (
-              <span className="launcher-hint">
-                <kbd>Esc</kbd>
-                <span>{t("launcher.hint.close")}</span>
+              <span className="launcher-hint is-primary">
+                <kbd>↵</kbd>
+                <span>{t("launcher.hint.run")}</span>
               </span>
-            )}
+            ) : selectedItem?.kind === "url" || selectedItem?.kind === "web" ? (
+              <span className="launcher-hint is-primary">
+                <kbd>↵</kbd>
+                <span>{t("launcher.hint.openBrowser")}</span>
+              </span>
+            ) : null}
           </div>
         </div>
       </motion.div>

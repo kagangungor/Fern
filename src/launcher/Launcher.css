@@ -1,3 +1,5 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap");
+
 html,
 body,
 #root {
@@ -8,8 +10,14 @@ body,
   background: transparent;
   overflow: hidden;
   user-select: none;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
-    Ubuntu, Cantarell, sans-serif;
+  font-family:
+    "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
 }
 
@@ -26,6 +34,33 @@ body,
 }
 
 .launcher-card {
+  --launcher-accent: var(--fern-highlight, var(--fern-text, #ffffff));
+  --launcher-hairline: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 8%,
+    transparent
+  );
+  --launcher-border: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 11%,
+    transparent
+  );
+  --launcher-subtle: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 5%,
+    transparent
+  );
+  --launcher-muted: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 48%,
+    transparent
+  );
+  --launcher-faint: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 36%,
+    transparent
+  );
+
   width: 100%;
   max-width: 640px;
   border-radius: 18px;
@@ -33,27 +68,47 @@ body,
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  background: color-mix(
+  background-color: color-mix(
     in srgb,
-    var(--fern-bg-panel, rgba(18, 18, 22, 0.96)) 96%,
-    rgba(16, 16, 20, 0.98)
+    var(--fern-bg-panel, rgba(16, 16, 20, 0.94)) 92%,
+    rgba(24, 24, 28, 0.96)
   );
-  border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.14));
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.04) 0%,
+    rgba(255, 255, 255, 0) 56px
+  );
+  border: 1px solid var(--launcher-border);
   color: var(--fern-text, #ffffff);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 18px 38px -8px rgba(0, 0, 0, 0.52),
+    0 4px 14px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
-/* ── Surface styles ── */
+/* ── Surface styles (matching notch & dock) ── */
 :root.light-mode .launcher-card {
-  background: color-mix(
+  --launcher-hairline: rgba(0, 0, 0, 0.07);
+  --launcher-border: rgba(0, 0, 0, 0.12);
+  --launcher-subtle: rgba(0, 0, 0, 0.045);
+  --launcher-muted: rgba(28, 28, 30, 0.54);
+  --launcher-faint: rgba(28, 28, 30, 0.42);
+
+  background-color: color-mix(
     in srgb,
     var(--fern-bg-panel, rgba(248, 248, 250, 0.94)) 92%,
-    rgba(248, 248, 252, 0.96)
+    rgba(250, 250, 252, 0.96)
   );
-  border-color: var(--fern-border, rgba(0, 0, 0, 0.14));
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0) 56px
+  );
+  border-color: var(--launcher-border);
+  box-shadow:
+    0 16px 34px -8px rgba(0, 0, 0, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 :root.style-frosted .launcher-card {
@@ -62,14 +117,15 @@ body,
     var(--fern-bg-panel, rgba(18, 18, 24, 0.86)) 82%,
     rgba(16, 16, 22, 0.88)
   );
-  background-image: var(--surface-grain),
+  background-image:
+    var(--surface-grain),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.14),
-      rgba(255, 255, 255, 0.05)
+      rgba(255, 255, 255, 0.13),
+      rgba(255, 255, 255, 0.04)
     );
   background-repeat: repeat, no-repeat;
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 :root.style-frosted.light-mode .launcher-card {
@@ -78,13 +134,14 @@ body,
     var(--fern-bg-panel, rgba(250, 250, 252, 0.88)) 82%,
     rgba(252, 252, 255, 0.9)
   );
-  background-image: var(--surface-grain),
+  background-image:
+    var(--surface-grain),
     linear-gradient(
       180deg,
       rgba(255, 255, 255, 0.48),
       rgba(255, 255, 255, 0.22)
     );
-  border-color: rgba(0, 0, 0, 0.16);
+  border-color: rgba(0, 0, 0, 0.15);
 }
 
 :root.style-liquid .launcher-card {
@@ -93,17 +150,18 @@ body,
     var(--fern-bg-panel, rgba(16, 16, 22, 0.82)) 76%,
     rgba(14, 14, 20, 0.86)
   );
-  background-image: radial-gradient(
+  background-image:
+    radial-gradient(
       120% 140% at 50% -15%,
-      rgba(255, 255, 255, 0.18),
+      rgba(255, 255, 255, 0.16),
       rgba(255, 255, 255, 0) 55%
     ),
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.11),
+      rgba(255, 255, 255, 0.09),
       rgba(255, 255, 255, 0) 45%
     );
-  border-color: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 :root.style-liquid.light-mode .launcher-card {
@@ -112,7 +170,8 @@ body,
     var(--fern-bg-panel, rgba(250, 250, 254, 0.86)) 76%,
     rgba(252, 252, 255, 0.88)
   );
-  background-image: radial-gradient(
+  background-image:
+    radial-gradient(
       120% 140% at 50% -15%,
       rgba(255, 255, 255, 0.56),
       rgba(255, 255, 255, 0) 55%
@@ -122,29 +181,30 @@ body,
       rgba(255, 255, 255, 0.32),
       rgba(255, 255, 255, 0) 45%
     );
-  border-color: rgba(0, 0, 0, 0.17);
+  border-color: rgba(0, 0, 0, 0.16);
 }
 
 :root.style-material .launcher-card {
-  background: var(--fern-bg-panel, var(--fern-bg, rgba(22, 22, 28, 0.96)));
-  border-color: var(--fern-border, rgba(255, 255, 255, 0.16));
+  background-color: var(--fern-bg-panel, var(--fern-bg, rgba(22, 22, 28, 0.96)));
+  background-image: none;
+  border-color: var(--fern-border, rgba(255, 255, 255, 0.14));
 }
 
 /* ── Search bar ── */
 .launcher-search-row {
-  height: 52px;
-  min-height: 52px;
-  padding: 0 14px 0 16px;
+  height: 54px;
+  min-height: 54px;
+  padding: 0 15px 0 18px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  border-bottom: 1px solid var(--fern-border, rgba(255, 255, 255, 0.1));
+  gap: 12px;
+  border-bottom: 1px solid var(--launcher-hairline);
   box-sizing: border-box;
 }
 
 .launcher-search-icon {
   flex-shrink: 0;
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+  color: var(--launcher-muted);
 }
 
 .launcher-input {
@@ -154,16 +214,17 @@ body,
   border: none;
   outline: none;
   color: var(--fern-text, #ffffff);
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 400;
+  letter-spacing: -0.01em;
   line-height: 1.5;
   padding: 2px 0;
   font-family: inherit;
-  caret-color: var(--fern-accent, #0a84ff);
+  caret-color: var(--launcher-accent);
 }
 
 .launcher-input::placeholder {
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.55));
+  color: var(--launcher-faint);
 }
 
 .launcher-clear-btn {
@@ -175,41 +236,70 @@ body,
   padding: 0;
   border: none;
   border-radius: 6px;
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.08));
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.7));
+  background: var(--launcher-subtle);
+  color: var(--launcher-muted);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 120ms ease, color 120ms ease;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
 }
 
 .launcher-clear-btn:hover {
   background: color-mix(
     in srgb,
-    var(--fern-text, #ffffff) 14%,
+    var(--fern-text, #ffffff) 12%,
     transparent
   );
   color: var(--fern-text, #ffffff);
 }
 
+.launcher-clear-btn:active {
+  transform: scale(0.95);
+}
+
 .launcher-esc-pill {
   font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 500;
   letter-spacing: 0.04em;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.12));
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--launcher-subtle);
+  border: 1px solid var(--launcher-hairline);
+  color: var(--launcher-muted);
   flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.launcher-esc-pill:hover {
+  background: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 10%,
+    transparent
+  );
+  color: var(--fern-text, #ffffff);
+}
+
+.launcher-esc-pill:active {
+  transform: scale(0.96);
 }
 
 /* ── Results list ── */
 .launcher-list {
-  max-height: 404px;
+  max-height: 400px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 6px 8px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -225,7 +315,7 @@ body,
 }
 
 .launcher-list::-webkit-scrollbar-thumb {
-  background: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.18));
+  background: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.14));
   border-radius: 999px;
 }
 
@@ -236,19 +326,22 @@ body,
 }
 
 .launcher-section-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.52));
-  padding: 6px 10px 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  color: var(--launcher-faint);
+  padding: 4px 10px 4px;
+}
+
+.launcher-row-group + .launcher-row-group .launcher-section-label {
+  padding-top: 10px;
 }
 
 .launcher-empty {
-  padding: 24px 16px;
+  padding: 28px 16px;
   text-align: center;
   font-size: 13px;
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.58));
+  color: var(--launcher-muted);
 }
 
 /* ── Row ── */
@@ -260,79 +353,52 @@ body,
   border-radius: 10px;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   cursor: pointer;
   border: 1px solid transparent;
   box-sizing: border-box;
+  transition: background 90ms ease;
 }
 
 .launcher-row:hover {
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.05));
+  background: var(--launcher-subtle);
 }
 
 .launcher-row.is-selected {
-  background: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 19%,
-    transparent
-  );
-  border-color: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 42%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--launcher-accent) 11%, transparent);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 :root.light-mode .launcher-row.is-selected {
-  background: color-mix(
-    in srgb,
-    var(--fern-accent, #007aff) 14%,
-    transparent
-  );
-  border-color: color-mix(
-    in srgb,
-    var(--fern-accent, #007aff) 36%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--launcher-accent) 8%, transparent);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 
 .launcher-row.is-confirm,
 .launcher-row.is-selected.is-confirm {
-  background: rgba(245, 158, 11, 0.18);
-  border-color: rgba(245, 158, 11, 0.52);
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.36);
+  box-shadow: none;
 }
 
 :root.light-mode .launcher-row.is-confirm,
 :root.light-mode .launcher-row.is-selected.is-confirm {
-  background: rgba(217, 119, 6, 0.14);
-  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.12);
+  border-color: rgba(217, 119, 6, 0.34);
+  box-shadow: none;
 }
 
 /* ── Calculator highlighted card ── */
 .launcher-calc-row {
-  background: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 11%,
-    transparent
-  );
-  border-color: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 28%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--launcher-accent) 7%, transparent);
+  border-color: color-mix(in srgb, var(--launcher-accent) 14%, transparent);
 }
 
 .launcher-calc-row.is-selected {
-  background: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 24%,
-    transparent
-  );
-  border-color: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 55%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--launcher-accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--launcher-accent) 24%, transparent);
 }
 
 .launcher-calc-text {
@@ -344,6 +410,7 @@ body,
 .launcher-calc-value {
   font-size: 16px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--fern-text, #ffffff);
   white-space: nowrap;
@@ -353,27 +420,29 @@ body,
 .launcher-icon-box {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.07));
-  color: var(--fern-text, #ffffff);
+  background: var(--launcher-subtle);
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 78%, transparent);
   overflow: hidden;
 }
 
+.launcher-icon-box.launcher-icon-app {
+  background: transparent;
+  border-radius: 6px;
+  overflow: visible;
+}
+
 .launcher-icon-calc {
-  background: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 22%,
-    transparent
-  );
-  color: var(--fern-accent, #0a84ff);
+  background: color-mix(in srgb, var(--launcher-accent) 16%, transparent);
+  color: var(--launcher-accent);
 }
 
 .launcher-icon-confirm {
-  background: rgba(245, 158, 11, 0.22);
+  background: rgba(245, 158, 11, 0.18);
   color: #f59e0b;
 }
 
@@ -382,10 +451,15 @@ body,
 }
 
 .launcher-app-icon {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
   display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.32));
+}
+
+:root.light-mode .launcher-app-icon {
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.14));
 }
 
 /* ── Row text ── */
@@ -401,19 +475,22 @@ body,
 .launcher-row-title {
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.45;
-  padding-bottom: 1px;
-  color: var(--fern-text, #ffffff);
+  letter-spacing: -0.005em;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 92%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.launcher-row.is-selected .launcher-row-title {
+  color: var(--fern-text, #ffffff);
+}
+
 .launcher-row-sub {
   font-size: 11.5px;
   line-height: 1.35;
-  padding-bottom: 1px;
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+  color: var(--launcher-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -428,51 +505,108 @@ body,
   color: #b45309;
 }
 
-/* ── Badges ── */
+/* ── Admin action button ── */
+.launcher-admin-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--launcher-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.launcher-row.is-selected .launcher-admin-btn,
+.launcher-row:hover .launcher-admin-btn {
+  opacity: 0.65;
+  pointer-events: auto;
+}
+
+.launcher-admin-btn:hover {
+  opacity: 1 !important;
+  background: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 10%,
+    transparent
+  );
+  color: var(--fern-text, #ffffff);
+}
+
+.launcher-admin-btn:active {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-admin-btn,
+  .launcher-row,
+  .launcher-clear-btn,
+  .launcher-esc-pill {
+    transition: none;
+  }
+}
+
+/* ── Badges (borderless meta labels, dock-style running dot) ── */
 .launcher-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.07));
-  border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.08));
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.72));
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 450;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--launcher-faint);
   flex-shrink: 0;
   white-space: nowrap;
+  transition: color 90ms ease;
+}
+
+.launcher-row.is-selected .launcher-badge {
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 62%, transparent);
 }
 
 .launcher-badge.is-running {
-  color: var(--fern-text, #ffffff);
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 56%, transparent);
+}
+
+.launcher-row.is-selected .launcher-badge.is-running {
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 82%, transparent);
 }
 
 .launcher-running-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.45);
 }
 
 .launcher-badge-accent {
-  background: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 20%,
-    transparent
-  );
-  border-color: color-mix(
-    in srgb,
-    var(--fern-accent, #0a84ff) 40%,
-    transparent
-  );
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--launcher-accent) 14%, transparent);
   color: var(--fern-text, #ffffff);
+  font-weight: 500;
 }
 
 .launcher-badge.is-confirm {
-  background: rgba(245, 158, 11, 0.24);
-  border-color: rgba(245, 158, 11, 0.52);
+  padding: 3px 8px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.4);
   color: #fde68a;
+  font-weight: 500;
 }
 
 :root.light-mode .launcher-badge.is-confirm {
@@ -481,41 +615,65 @@ body,
 
 /* ── Footer bar ── */
 .launcher-footer {
-  height: 32px;
-  min-height: 32px;
-  padding: 0 14px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-top: 1px solid var(--fern-border, rgba(255, 255, 255, 0.09));
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.025));
-  font-size: 11.5px;
-  color: var(--fern-text-muted, rgba(255, 255, 255, 0.62));
+  border-top: 1px solid var(--launcher-hairline);
+  background: color-mix(
+    in srgb,
+    var(--fern-text, #ffffff) 2%,
+    transparent
+  );
+  font-size: 11px;
+  color: var(--launcher-faint);
   box-sizing: border-box;
 }
 
 .launcher-footer-group {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 
 .launcher-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   white-space: nowrap;
+}
+
+.launcher-hint.is-primary {
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 72%, transparent);
+}
+
+.launcher-kbd-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .launcher-hint kbd {
   font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 500;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 4px;
-  background: var(--fern-group-bg, rgba(255, 255, 255, 0.07));
-  border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.12));
-  color: var(--fern-text, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: var(--launcher-subtle);
+  border: 1px solid var(--launcher-hairline);
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 66%, transparent);
+}
+
+.launcher-hint.is-primary kbd {
+  color: color-mix(in srgb, var(--fern-text, #ffffff) 86%, transparent);
 }

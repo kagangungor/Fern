@@ -42,6 +42,16 @@ export function fuzzyScore(target: string, query: string): number {
     return Math.max(1, 650 - at);
   }
 
+  if (words.length >= 2 && q.length >= 2) {
+    const initials = words.map((w) => w[0]).join("");
+    if (initials === q) {
+      return Math.max(1, 540 - len);
+    }
+    if (initials.startsWith(q)) {
+      return Math.max(1, 500 - len);
+    }
+  }
+
   let qi = 0;
   for (let ti = 0; ti < len && qi < q.length; ti++) {
     if (t[ti] === q[qi]) {

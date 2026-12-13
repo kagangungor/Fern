@@ -1,8 +1,40 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { SearchApp } from "../types";
+import type { FileSearchResult, SearchApp } from "../types";
+import { fuzzyScore } from "./fuzzy";
 
 export const APPS_CACHE_KEY = "fern-launcher-apps-cache";
 export const RECENTS_KEY = "fern-launcher-recents";
+export const ELEVATABLE_FILE_EXTENSIONS = new Set(["exe", "bat", "cmd", "ps1"]);
+
+const SHARED_HOST_EXES = new Set([
+  "cmd.exe",
+  "powershell.exe",
+  "pwsh.exe",
+  "mmc.exe",
+  "control.exe",
+]);
+
+export function isSharedHostWithArgs(
+  app: Pick<SearchApp, "executable" | "args">
+): boolean {
+  if (!app.executable || !app.args?.trim()) return false;
+  return SHARED_HOST_EXES.has(app.executable.trim().toLowerCase());
+}
+
+export function isElevatableFile(
+  file: Pick<FileSearchResult, "is_dir" | "extension" | "path">
+): boolean {
+  if (file.is_dir) return false;
+  let ext = file.extension?.trim().toLowerCase() ?? "";
+  if (!ext) {
+    const base = file.path.split(/[\\/]/).pop() ?? "";
+    const dot = base.lastIndexOf(".");
+    if (dot > 0 && dot < base.length - 1) {
+      ext = base.slice(dot + 1).toLowerCase();
+    }
+  }
+  return ELEVATABLE_FILE_EXTENSIONS.has(ext);
+}
 
 const MAX_RECENTS = 8;
 
@@ -13,6 +45,8 @@ interface RawAppInfo {
   is_running?: boolean;
   hwnd?: number | null;
   args?: string | null;
+  executable?: string | null;
+  aliases?: string[] | null;
 }
 
 let appsCache: SearchApp[] | null = null;
@@ -35,6 +69,21 @@ function normalizeApp(raw: RawAppInfo, forceRunning?: boolean): SearchApp {
   }
   if (typeof raw.args === "string" && raw.args.length > 0) {
     app.args = raw.args;
+  }
+  if (typeof raw.executable === "string") {
+    const trimmedExe = raw.executable.trim();
+    if (trimmedExe.length > 0) {
+      app.executable = trimmedExe;
+    }
+  }
+  if (Array.isArray(raw.aliases)) {
+    const cleaned = raw.aliases
+      .filter((a): a is string => typeof a === "string")
+      .map((a) => a.trim())
+      .filter((a) => a.length > 0);
+    if (cleaned.length > 0) {
+      app.aliases = cleaned;
+    }
   }
   return app;
 }
@@ -63,6 +112,8 @@ function readStoredApps(): SearchApp[] {
               icon: null,
               is_running: false,
               args: typeof item.args === "string" ? item.args : undefined,
+              executable: typeof item.executable === "string" ? item.executable : undefined,
+              aliases: Array.isArray(item.aliases) ? item.aliases : undefined,
             },
             false
           )
@@ -84,6 +135,8 @@ function writeStoredApps(apps: SearchApp[]): void {
       icon: null,
       is_running: false,
       ...(app.args ? { args: app.args } : {}),
+      ...(app.executable ? { executable: app.executable } : {}),
+      ...(app.aliases && app.aliases.length > 0 ? { aliases: app.aliases } : {}),
     }));
     localStorage.setItem(APPS_CACHE_KEY, JSON.stringify(stripped));
   } catch {
@@ -172,4 +225,51 @@ export async function fetchRunningApps(): Promise<SearchApp[]> {
   } catch {
     return [];
   }
+}
+
+export function scoreAppMatch(
+  app: SearchApp,
+  query: string,
+  localizedName: string,
+  extraAliases?: readonly string[]
+): number {
+  let best = fuzzyScore(app.name, query);
+  if (localizedName && localizedName !== app.name) {
+    best = Math.max(best, fuzzyScore(localizedName, query));
+  }
+
+  const considerSecondary = (candidate: string) => {
+    const s = fuzzyScore(candidate, query);
+    if (s <= 0) return;
+    const adjusted = Math.min(s, 1180);
+    if (adjusted > best) {
+      best = adjusted;
+    }
+  };
+
+  if (app.executable && !isSharedHostWithArgs(app)) {
+    const exe = app.executable.trim();
+    considerSecondary(exe);
+    const lower = exe.toLowerCase();
+    if (
+      (lower.endsWith(".exe") || lower.endsWith(".msc") || lower.endsWith(".cpl")) &&
+      exe.length > 4
+    ) {
+      considerSecondary(exe.slice(0, -4));
+    }
+  }
+
+  if (app.aliases) {
+    for (const alias of app.aliases) {
+      considerSecondary(alias);
+    }
+  }
+
+  if (extraAliases) {
+    for (const alias of extraAliases) {
+      considerSecondary(alias);
+    }
+  }
+
+  return best;
 }

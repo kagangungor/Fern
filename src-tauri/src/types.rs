@@ -99,6 +99,8 @@ pub struct AppInfo {
     pub all_hwnds: Option<Vec<(isize, String)>>, // (hwnd, title)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
 }
 
 #[derive(Clone, Serialize)]

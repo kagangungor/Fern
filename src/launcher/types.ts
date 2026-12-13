@@ -5,6 +5,8 @@ export interface SearchApp {
   is_running: boolean;
   hwnd?: number;
   args?: string;
+  executable?: string | null;
+  aliases?: string[];
 }
 
 export interface FileSearchResult {

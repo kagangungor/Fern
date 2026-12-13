@@ -1,4 +1,6 @@
 pub mod everything;
+pub mod system_tools;
+pub use system_tools::*;
 
 use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
@@ -294,8 +296,24 @@ pub async fn search_files(query: String, limit: Option<usize>) -> Vec<FileSearch
     .unwrap_or_default()
 }
 
+pub(crate) fn is_elevatable_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "exe" | "bat" | "cmd" | "ps1"
+            )
+        })
+        .unwrap_or(false)
+}
+
 #[tauri::command]
-pub fn open_file_path(path: String, reveal_in_folder: bool) -> Result<(), String> {
+pub fn open_file_path(
+    path: String,
+    reveal_in_folder: bool,
+    run_as_admin: Option<bool>,
+) -> Result<(), String> {
     let p = Path::new(&path);
     if !p.exists() {
         return Err("Path does not exist".to_string());
@@ -307,18 +325,59 @@ pub fn open_file_path(path: String, reveal_in_folder: bool) -> Result<(), String
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
+    let elevate = run_as_admin.unwrap_or(false) && !p.is_dir() && is_elevatable_file(p);
+    let wide_dir: Option<Vec<u16>> = p
+        .parent()
+        .filter(|d| d.is_dir())
+        .map(|d| d.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect());
+    let dir_ptr = wide_dir
+        .as_ref()
+        .map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr()));
+
+    if elevate
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("ps1"))
+    {
+        let verb: Vec<u16> = "runas\0".encode_utf16().collect();
+        let exe: Vec<u16> = "powershell.exe\0".encode_utf16().collect();
+        let args_str = format!(
+            "-NoProfile -ExecutionPolicy Bypass -File \"{}\"",
+            path.replace('"', "")
+        );
+        let wide_args: Vec<u16> = args_str.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let res = ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(exe.as_ptr()),
+                PCWSTR(wide_args.as_ptr()),
+                dir_ptr,
+                SW_SHOWNORMAL,
+            );
+            let code = res.0 as isize;
+            if code <= 32 && code != 5 {
+                return Err("Failed to run PowerShell script as administrator".to_string());
+            }
+        }
+        return Ok(());
+    }
+
     let wide_path: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let verb: Vec<u16> = if elevate { "runas\0" } else { "open\0" }
+        .encode_utf16()
+        .collect();
     unsafe {
         let res = ShellExecuteW(
             None,
             PCWSTR(verb.as_ptr()),
             PCWSTR(wide_path.as_ptr()),
             PCWSTR::null(),
-            PCWSTR::null(),
+            dir_ptr,
             SW_SHOWNORMAL,
         );
-        if (res.0 as isize) <= 32 {
+        let code = res.0 as isize;
+        if code <= 32 && !(elevate && code == 5) {
             return Err("Failed to open path".to_string());
         }
     }
@@ -408,5 +467,16 @@ mod tests {
         assert!(is_safe_web_url("http://localhost:1420"));
         assert!(!is_safe_web_url("file:///C:/Windows/System32/cmd.exe"));
         assert!(!is_safe_web_url("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn is_elevatable_file_matches_supported_executables_and_scripts() {
+        assert!(is_elevatable_file(Path::new(r"C:\tools\app.exe")));
+        assert!(is_elevatable_file(Path::new(r"C:\tools\build.BAT")));
+        assert!(is_elevatable_file(Path::new(r"C:\tools\run.cmd")));
+        assert!(is_elevatable_file(Path::new(r"C:\tools\setup.Ps1")));
+        assert!(!is_elevatable_file(Path::new(r"C:\tools\readme.txt")));
+        assert!(!is_elevatable_file(Path::new(r"C:\tools\notes.md")));
+        assert!(!is_elevatable_file(Path::new(r"C:\tools\exe")));
     }
 }

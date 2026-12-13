@@ -287,7 +287,7 @@ pub fn read_pins() -> Option<Vec<AppInfo>> {
                 if apps.iter().any(|a| a.path.eq_ignore_ascii_case(&path)) { continue; }
                 let name = unsafe { store_display_name(&aumid) }
                     .unwrap_or_else(|| aumid.split_once('!').map(|(_, a)| a.to_string()).unwrap_or_else(|| aumid.clone()));
-                apps.push(AppInfo { name, path, icon: None, is_running: false, hwnd: None, executable: None, all_hwnds: None, args: None });
+                apps.push(AppInfo { name, path, icon: None, is_running: false, hwnd: None, executable: None, all_hwnds: None, args: None, aliases: None });
                 continue;
             }
         };
@@ -310,7 +310,7 @@ pub fn read_pins() -> Option<Vec<AppInfo>> {
         };
 
         if path.to_lowercase().starts_with("shell:appsfolder") && apps.iter().any(|a| a.path.eq_ignore_ascii_case(&path)) { continue; }
-        apps.push(AppInfo { name, path, icon: None, is_running: false, hwnd: None, executable, all_hwnds: None, args });
+        apps.push(AppInfo { name, path, icon: None, is_running: false, hwnd: None, executable, all_hwnds: None, args, aliases: None });
     }
     Some(apps)
 }

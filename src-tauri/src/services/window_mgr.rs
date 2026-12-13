@@ -70,15 +70,21 @@ unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
     found
 }
 
+pub(crate) fn own_window_identity(title: &str) -> Option<(&'static str, &'static str)> {
+    let lower = title.to_lowercase();
+    if lower.contains("settings") || lower.contains("ayarlar") || title == "Settings" {
+        Some(("Settings", "fern-settings"))
+    } else if lower.contains("calendar") || lower.contains("takvim") || title == "Calendar" {
+        Some(("Calendar", "fern-calendar"))
+    } else {
+        None
+    }
+}
+
 // "Fern" is an ordinary word, so a window is only ours if our process owns it. Other apps' windows
 // with the same title, or a program of the same name, stay in the dock.
 pub(crate) fn hides_own_window(window_pid: u32, own_pid: u32, title: &str) -> bool {
-    if window_pid != own_pid {
-        return false;
-    }
-    let lower = title.to_lowercase();
-    let is_settings = lower.contains("settings") || lower.contains("ayarlar") || title == "Settings";
-    !is_settings
+    window_pid == own_pid && own_window_identity(title).is_none()
 }
 
 fn should_include_window_title(title_len: i32, window_class: &str, console_windows_enabled: bool) -> bool {
@@ -251,7 +257,9 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                             && crate::utils::get_window_app_user_model_id(hwnd)
                                 .map_or(false, |id| id.eq_ignore_ascii_case("Microsoft.Windows.ControlPanel"));
                         let (final_name, path, exe_name) = if process_id == std::process::id() {
-                            ("Settings".to_string(), "fern-settings".to_string(), None)
+                            let (own_name, own_id) = own_window_identity(&title)
+                                .unwrap_or(("Settings", "fern-settings"));
+                            (own_name.to_string(), own_id.to_string(), None)
                         } else if is_control_panel {
                             let control = format!(r"{}\System32\control.exe", std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
                             (crate::taskbar_pins::shell_app_name("Microsoft.Windows.ControlPanel", "Control Panel"), control, Some("control.exe".to_string()))
@@ -268,6 +276,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                             executable: exe_name,
                             all_hwnds: Some(vec![(hwnd.0 as isize, window_title)]),
                             args: None,
+                            aliases: None,
                         });
                     }
                 }
@@ -286,6 +295,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                         executable: Some("consent.exe".into()),
                         all_hwnds: Some(vec![(hwnd.0 as isize, window_title)]),
                         args: None,
+                        aliases: None,
                     });
                 }
             }
@@ -901,8 +911,22 @@ mod tests {
         assert!(!hides_own_window(10, 10, "Settings"), "our Settings window shows in the dock");
         assert!(!hides_own_window(10, 10, "Fern Settings"), "Fern Settings shows in the dock");
         assert!(!hides_own_window(10, 10, "Ayarlar"), "Ayarlar shows in the dock");
+        assert!(!hides_own_window(10, 10, "Calendar"), "our Calendar window shows in the dock");
+        assert!(!hides_own_window(10, 10, "Fern Calendar"), "Fern Calendar shows in the dock");
+        assert!(!hides_own_window(10, 10, "Takvim"), "Takvim shows in the dock");
         assert!(!hides_own_window(20, 10, "fern"), "another app's window with that title stays");
         assert!(!hides_own_window(20, 10, "Fern Dock"));
+    }
+
+    #[test]
+    fn own_window_identity_distinguishes_settings_and_calendar() {
+        assert_eq!(own_window_identity("Settings"), Some(("Settings", "fern-settings")));
+        assert_eq!(own_window_identity("Ayarlar"), Some(("Settings", "fern-settings")));
+        assert_eq!(own_window_identity("Calendar"), Some(("Calendar", "fern-calendar")));
+        assert_eq!(own_window_identity("Fern Calendar"), Some(("Calendar", "fern-calendar")));
+        assert_eq!(own_window_identity("Takvim"), Some(("Calendar", "fern-calendar")));
+        assert_eq!(own_window_identity("Fern Dock"), None);
+        assert_eq!(own_window_identity("fern"), None);
     }
 
     #[test]

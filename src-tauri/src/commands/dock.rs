@@ -516,6 +516,14 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
         return;
     }
 
+    if app_name == "fern-calendar" {
+        if crate::commands::is_start_menu_open() {
+            let _ = tauri::async_runtime::spawn_blocking(crate::commands::dismiss_start_menu_if_open).await;
+        }
+        crate::on_demand_windows::open(&app, crate::on_demand_windows::CALENDAR);
+        return;
+    }
+
     tauri::async_runtime::spawn_blocking(move || {
         crate::commands::dismiss_start_menu_if_open();
         launch_path(&app_name, args.as_deref());
@@ -527,11 +535,24 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
 #[tauri::command]
 pub async fn launch_new_instance(app_path: String, app_name: Option<String>, args: Option<String>) {
     tauri::async_runtime::spawn_blocking(move || {
-        if app_path == "start" {
+        if app_path == "start" || app_path == "fern-settings" || app_path == "fern-calendar" {
             return;
         }
         let target = pwa_launch_target(&app_path, app_name.as_deref()).unwrap_or(app_path);
         launch_path(&target, args.as_deref());
+    });
+}
+
+/// Starts an app with administrator privileges via Windows UAC (`runas`).
+#[tauri::command]
+pub async fn launch_as_admin(app_path: String, app_name: Option<String>, args: Option<String>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        if app_path == "start" || app_path == "fern-settings" || app_path == "fern-calendar" {
+            return;
+        }
+        crate::commands::dismiss_start_menu_if_open();
+        let target = pwa_launch_target(&app_path, app_name.as_deref()).unwrap_or(app_path);
+        launch_path_inner(&target, args.as_deref(), true);
     });
 }
 
@@ -600,16 +621,44 @@ fn web_app_shortcut(path: &str, args: Option<&str>) -> Option<String> {
     crate::taskbar_pins::shortcut_for_web_app(&app_id, profile.as_deref())
 }
 
+/// Resolves a direct executable alias for packaged apps whose AUMID does not accept `runas`.
+fn elevated_uwp_exe_override(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("microsoft.windowsterminal") || lower.ends_with("\\windowsterminal.exe") {
+        let local_app_data = std::env::var("LOCALAPPDATA").ok()?;
+        let wt = std::path::PathBuf::from(local_app_data)
+            .join("Microsoft")
+            .join("WindowsApps")
+            .join("wt.exe");
+        if wt.exists() {
+            return wt.to_str().map(|s| s.to_string());
+        }
+    }
+    None
+}
+
 /// Opens a path, shortcut or shell app id through the shell.
 fn launch_path(path: &str, args: Option<&str>) {
+    launch_path_inner(path, args, false);
+}
+
+fn launch_path_inner(path: &str, args: Option<&str>, elevate: bool) {
     // ShellExecuteW and IShellFolder (find_aumid_by_family) require STA COM on worker threads.
     let _com = crate::utils::ComGuard::sta();
     if let Some(lnk) = web_app_shortcut(path, args) {
-        return launch_path(&lnk, None);
+        return launch_path_inner(&lnk, None, elevate);
     }
+    if elevate {
+        if let Some(exe_override) = elevated_uwp_exe_override(path) {
+            return launch_path_inner(&exe_override, args, true);
+        }
+    }
+    const SE_ERR_ACCESSDENIED: usize = 5;
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let verb_str = if elevate { "runas" } else { "open" };
+        let wide_verb: Vec<u16> = verb_str.encode_utf16().chain(std::iter::once(0)).collect();
         let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
 
         // Shortcuts and shell app ids go through the shell so args and package identity survive.
@@ -626,18 +675,39 @@ fn launch_path(path: &str, args: Option<&str>) {
             let wide_target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
             let res = ShellExecuteW(
                 None,
-                windows::core::PCWSTR(wide_open.as_ptr()),
+                windows::core::PCWSTR(wide_verb.as_ptr()),
                 windows::core::PCWSTR(wide_target.as_ptr()),
                 None,
                 None,
                 SW_SHOWNORMAL,
             );
-            if res.0 as usize <= 32 {
-                let msg = format!("launch_path: failed to open {} (error {})", target, res.0 as usize);
+            let code = res.0 as usize;
+            if code <= 32 {
+                if elevate && code == SE_ERR_ACCESSDENIED {
+                    return;
+                }
+                let msg = format!(
+                    "launch_path: failed to {} {} (error {})",
+                    verb_str, target, code
+                );
                 eprintln!("{msg}");
                 crate::diagnostics::log(&msg);
                 if target.starts_with("shell:AppsFolder\\") {
-                    open_with_explorer(&target);
+                    if elevate {
+                        let fallback = ShellExecuteW(
+                            None,
+                            windows::core::PCWSTR(wide_open.as_ptr()),
+                            windows::core::PCWSTR(wide_target.as_ptr()),
+                            None,
+                            None,
+                            SW_SHOWNORMAL,
+                        );
+                        if fallback.0 as usize <= 32 {
+                            open_with_explorer(&target);
+                        }
+                    } else {
+                        open_with_explorer(&target);
+                    }
                 }
             }
             return;
@@ -649,22 +719,43 @@ fn launch_path(path: &str, args: Option<&str>) {
                 .map(|id| format!("shell:AppsFolder\\{}", id.trim_start_matches("shell:AppsFolder\\")));
             let uwp_cmd = exact.clone().unwrap_or(derived_cmd);
             let wide_cmd: Vec<u16> = uwp_cmd.encode_utf16().chain(std::iter::once(0)).collect();
-            
+
             let res = ShellExecuteW(
                 None,
-                windows::core::PCWSTR(wide_open.as_ptr()),
+                windows::core::PCWSTR(wide_verb.as_ptr()),
                 windows::core::PCWSTR(wide_cmd.as_ptr()),
                 None,
                 None,
                 SW_SHOWNORMAL,
             );
-            
-            if res.0 as usize <= 32 {
-                let msg = format!("launch_path: failed to open UWP app {} (error {})", uwp_cmd, res.0 as usize);
+
+            let code = res.0 as usize;
+            if code <= 32 {
+                if elevate && code == SE_ERR_ACCESSDENIED {
+                    return;
+                }
+                let msg = format!(
+                    "launch_path: failed to {} UWP app {} (error {})",
+                    verb_str, uwp_cmd, code
+                );
                 eprintln!("{msg}");
                 crate::diagnostics::log(&msg);
                 if uwp_cmd.starts_with("shell:AppsFolder\\") {
-                    open_with_explorer(&uwp_cmd);
+                    if elevate {
+                        let fallback = ShellExecuteW(
+                            None,
+                            windows::core::PCWSTR(wide_open.as_ptr()),
+                            windows::core::PCWSTR(wide_cmd.as_ptr()),
+                            None,
+                            None,
+                            SW_SHOWNORMAL,
+                        );
+                        if fallback.0 as usize <= 32 {
+                            open_with_explorer(&uwp_cmd);
+                        }
+                    } else {
+                        open_with_explorer(&uwp_cmd);
+                    }
                 }
             }
             return;
@@ -682,7 +773,6 @@ fn launch_path(path: &str, args: Option<&str>) {
         }
 
         let wide_path: Vec<u16> = final_path.encode_utf16().chain(std::iter::once(0)).collect();
-        let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
         let wide_args: Option<Vec<u16>> = args
             .filter(|a| !a.trim().is_empty())
             .map(|a| a.encode_utf16().chain(std::iter::once(0)).collect());
@@ -693,15 +783,19 @@ fn launch_path(path: &str, args: Option<&str>) {
 
         let res = ShellExecuteW(
             None,
-            windows::core::PCWSTR(wide_open.as_ptr()),
+            windows::core::PCWSTR(wide_verb.as_ptr()),
             windows::core::PCWSTR(wide_path.as_ptr()),
             wide_args.as_ref().map_or(windows::core::PCWSTR::null(), |a| windows::core::PCWSTR(a.as_ptr())),
             wide_dir.as_ref().map_or(windows::core::PCWSTR::null(), |d| windows::core::PCWSTR(d.as_ptr())),
             SW_SHOWNORMAL,
         );
-        
-        if res.0 as usize <= 32 {
-            let msg = format!("launch_path: failed to open app {} (error {})", final_path, res.0 as usize);
+
+        let code = res.0 as usize;
+        if code <= 32 && !(elevate && code == SE_ERR_ACCESSDENIED) {
+            let msg = format!(
+                "launch_path: failed to {} app {} (error {})",
+                verb_str, final_path, code
+            );
             eprintln!("{msg}");
             crate::diagnostics::log(&msg);
         }
@@ -739,10 +833,10 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
     }
 
     vec![
-        AppInfo { name: crate::taskbar_pins::shell_app_name("Microsoft.Windows.Explorer", "File Explorer"), path: "C:\\Windows\\explorer.exe".into(), icon: None, is_running: false, hwnd: None, executable: Some("explorer.exe".into()), all_hwnds: None, args: None },
-        AppInfo { name: "Microsoft Edge".into(), path: "msedge.exe".into(), icon: None, is_running: false, hwnd: None, executable: Some("msedge.exe".into()), all_hwnds: None, args: None },
-        AppInfo { name: crate::taskbar_pins::shell_app_name("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad"), path: "notepad.exe".into(), icon: None, is_running: false, hwnd: None, executable: Some("notepad.exe".into()), all_hwnds: None, args: None },
-        AppInfo { name: "Settings".into(), path: "fern-settings".into(), icon: None, is_running: false, hwnd: None, executable: None, all_hwnds: None, args: None },
+        AppInfo { name: crate::taskbar_pins::shell_app_name("Microsoft.Windows.Explorer", "File Explorer"), path: "C:\\Windows\\explorer.exe".into(), icon: None, is_running: false, hwnd: None, executable: Some("explorer.exe".into()), all_hwnds: None, args: None, aliases: None },
+        AppInfo { name: "Microsoft Edge".into(), path: "msedge.exe".into(), icon: None, is_running: false, hwnd: None, executable: Some("msedge.exe".into()), all_hwnds: None, args: None, aliases: None },
+        AppInfo { name: crate::taskbar_pins::shell_app_name("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad"), path: "notepad.exe".into(), icon: None, is_running: false, hwnd: None, executable: Some("notepad.exe".into()), all_hwnds: None, args: None, aliases: None },
+        AppInfo { name: "Settings".into(), path: "fern-settings".into(), icon: None, is_running: false, hwnd: None, executable: None, all_hwnds: None, args: None, aliases: None },
     ]
 }
 
