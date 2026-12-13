@@ -1,5 +1,10 @@
 export { useSettings } from "./useSettings";
 export { SettingRow } from "./SettingRow";
+export { SettingGroup } from "./SettingGroup";
+export { SettingsPageHeader } from "./SettingsPageHeader";
+export { SubTabBar } from "./SubTabBar";
+export { DisabledFeatureCard } from "./DisabledFeatureCard";
+export { CategoryBadge } from "./icons";
 export { GeneralTab } from "./GeneralTab";
 export { AppearanceTab } from "./AppearanceTab";
 export { NotchTab } from "./NotchTab";
@@ -12,4 +17,4 @@ export { IntegrationsTab } from "./IntegrationsTab";
 export { ProcessesTab } from "./ProcessesTab";
 export { DiagnosticsTab } from "./DiagnosticsTab";
 export { AboutTab } from "./AboutTab";
-export type { WidgetConfig, SettingsTab, SettingRowProps } from "./types";
+export type { WidgetConfig, SettingsTab, SidebarTabId, NavigateTarget, SettingRowProps } from "./types";

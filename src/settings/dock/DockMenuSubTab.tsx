@@ -1,0 +1,168 @@
+import { SettingGroup } from "../SettingGroup";
+import { SettingRow } from "../SettingRow";
+import { useT } from "../../i18n";
+
+export interface DockMenuSubTabProps {
+  dockShowEndTask: boolean;
+  toggleDockShowEndTask: () => void;
+  dockMenuItems: string[];
+  toggleDockMenuItem: (id: string) => void;
+  hiddenApps: string[];
+  handleUnhideApp: (id: string) => void;
+}
+
+export function DockMenuSubTab({
+  dockShowEndTask,
+  toggleDockShowEndTask,
+  dockMenuItems,
+  toggleDockMenuItem,
+  hiddenApps,
+  handleUnhideApp,
+}: DockMenuSubTabProps) {
+  const t = useT();
+
+  return (
+    <>
+      <SettingGroup id="dock-menu-items" title={t("dock.section.menuItems")}>
+        <SettingRow label={t("dock.showEndTask")} desc={t("dock.showEndTask.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={dockShowEndTask} onChange={toggleDockShowEndTask} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("dockmenu.openCalendar")} desc={t("dock.menuItems.calendar.desc")}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("calendar")}
+              onChange={() => toggleDockMenuItem("calendar")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("dockmenu.openSettings")} desc={t("dock.menuItems.settings.desc")}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("settings")}
+              onChange={() => toggleDockMenuItem("settings")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("dockmenu.taskManager")} desc={t("dock.menuItems.taskmgr.desc")}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("taskmgr")}
+              onChange={() => toggleDockMenuItem("taskmgr")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("general.restart")} desc={t("dock.menuItems.restart.desc")}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("restart")}
+              onChange={() => toggleDockMenuItem("restart")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("dockmenu.clearIconCache")} desc={t("dock.menuItems.clearicons.desc")}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("clearicons")}
+              onChange={() => toggleDockMenuItem("clearicons")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("general.quit")} desc={t("dock.menuItems.quit.desc")} divider={false}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("quit")}
+              onChange={() => toggleDockMenuItem("quit")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup id="dock-hidden-apps" title={t("dock.hiddenApps")}>
+        <div
+          className="setting-item no-icon"
+          style={{
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: "12px",
+            width: "100%",
+            boxSizing: "border-box",
+          }}
+        >
+          <div className="setting-info" style={{ marginRight: 0 }}>
+            <span className="setting-label">{t("dock.hiddenApps")}</span>
+            <span className="setting-desc">{t("dock.hiddenApps.desc")}</span>
+          </div>
+          {hiddenApps.length === 0 ? (
+            <div
+              style={{
+                color: "var(--fern-text-muted, rgba(255,255,255,0.4))",
+                fontSize: "13px",
+                boxSizing: "border-box",
+              }}
+            >
+              {t("dock.hiddenApps.none")}
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                width: "100%",
+                boxSizing: "border-box",
+              }}
+            >
+              {hiddenApps.map((appId) => (
+                <div
+                  key={appId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    background: "var(--fern-group-bg, rgba(255,255,255,0.05))",
+                    border: "1px solid var(--fern-border, rgba(255,255,255,0.06))",
+                    padding: "8px 12px",
+                    borderRadius: "8px",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <span style={{ fontSize: "13px", color: "var(--fern-text, #fff)" }}>
+                    {appId.split(/[\/\\]/).pop()}
+                  </span>
+                  <button
+                    type="button"
+                    className="settings-btn"
+                    onClick={() => handleUnhideApp(appId)}
+                  >
+                    {t("dock.hiddenApps.unhide")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </SettingGroup>
+    </>
+  );
+}

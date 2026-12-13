@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Search, X, ChevronRight } from "lucide-react";
 import { searchSettings, type SearchResult } from "./searchEngine";
-import type { SettingsTab } from "./types";
+import { getSubTabLabelKey } from "./navigation";
+import type { SettingsTab, SidebarTabId } from "./types";
 import { useT } from "../i18n";
 
 interface SettingsSearchProps {
-  onNavigate: (tab: SettingsTab, sectionId?: string) => void;
+  onNavigate: (tab: SettingsTab, subTab?: string, sectionId?: string, targetId?: string) => void;
 }
 
 export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
@@ -20,7 +21,7 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
 
   const handleSelect = useCallback(
     (res: SearchResult) => {
-      onNavigate(res.setting.tab, res.setting.sectionId);
+      onNavigate(res.setting.tab, res.setting.subTab, res.setting.sectionId, res.setting.targetId);
       setIsOpen(false);
       setQuery("");
       inputRef.current?.blur();
@@ -112,23 +113,27 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
       {isOpen && query.trim().length > 0 && (
         <div className="settings-search-dropdown">
           {results.length > 0 ? (
-            results.map((res, idx) => (
-              <div
-                key={res.setting.id}
-                className={`settings-search-result-item ${idx === selectedIndex ? "active" : ""}`}
-                onClick={() => handleSelect(res)}
-                onMouseEnter={() => setSelectedIndex(idx)}
-              >
-                <div className="settings-search-result-info">
-                  <div className="settings-search-result-header">
-                    <span className="settings-search-result-title">{res.title}</span>
-                    <span className="settings-search-result-tab">{t(`tabs.${res.setting.tab}`)}</span>
+            results.map((res, idx) => {
+              const subTabKey = getSubTabLabelKey(res.setting.tab as SidebarTabId, res.setting.subTab);
+              const pathLabel = `${t(`tabs.${res.setting.tab}`)}${subTabKey ? ` › ${t(subTabKey)}` : ""}`;
+              return (
+                <div
+                  key={res.setting.id}
+                  className={`settings-search-result-item ${idx === selectedIndex ? "active" : ""}`}
+                  onClick={() => handleSelect(res)}
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                >
+                  <div className="settings-search-result-info">
+                    <div className="settings-search-result-header">
+                      <span className="settings-search-result-title">{res.title}</span>
+                      <span className="settings-search-result-tab">{pathLabel}</span>
+                    </div>
+                    {res.desc && <div className="settings-search-result-desc">{res.desc}</div>}
                   </div>
-                  {res.desc && <div className="settings-search-result-desc">{res.desc}</div>}
+                  <ChevronRight size={14} className="settings-search-result-arrow" />
                 </div>
-                <ChevronRight size={14} className="settings-search-result-arrow" />
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="settings-search-empty">{t("settings.searchEmpty")}</div>
           )}

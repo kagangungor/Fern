@@ -7,7 +7,7 @@ import { useT } from "../i18n";
 
 const DELAYS = ["0", "100", "200", "300", "500", "800"];
 
-export function PreviewDelay() {
+export function PreviewDelay({ nested = false }: { nested?: boolean } = {}) {
   const t = useT();
   const [value, setValue] = useState(() => {
     const saved = localStorage.getItem("fern-dock-preview-delay");
@@ -21,7 +21,7 @@ export function PreviewDelay() {
   };
 
   return (
-    <SettingRow icon={Timer} label={t("dock.previewDelay")} desc={t("dock.previewDelay.desc")}>
+    <SettingRow icon={Timer} label={t("dock.previewDelay")} desc={t("dock.previewDelay.desc")} nested={nested}>
       <Dropdown
         value={value}
         onChange={change}

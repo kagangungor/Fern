@@ -7,7 +7,7 @@ import { useT } from "../i18n";
 
 const STATES: SoundState[] = ["needs_input", "done", "error"];
 
-export function AgentSounds() {
+export function AgentSounds({ trailingDivider = true }: { trailingDivider?: boolean } = {}) {
   const t = useT();
   const [hasCustom, setHasCustom] = useState<Record<SoundState, boolean>>({
     needs_input: false,
@@ -63,7 +63,7 @@ export function AgentSounds() {
           icon={Volume2}
           label={t(`notch.agent.sound.${state}`)}
           desc={hasCustom[state] ? t("notch.agent.sound.customActive") : t("notch.agent.sound.defaultActive")}
-          divider={idx < STATES.length - 1}
+          divider={trailingDivider || idx < STATES.length - 1}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <button

@@ -1,5 +1,7 @@
 import { LANGUAGES, dateLocale } from "../i18n";
+import { getSubTabLabelKey } from "./navigation";
 import { SETTINGS_SEARCH_INDEX, type SearchableSetting } from "./searchIndex";
+import type { SidebarTabId } from "./types";
 
 export interface SearchResult {
   setting: SearchableSetting;
@@ -70,9 +72,12 @@ function getPrepared(activeLang: string): PreparedSetting[] {
       const label = lang.messages[item.titleKey];
       const desc = item.descKey ? lang.messages[item.descKey] : undefined;
       const tabLabel = lang.messages[`tabs.${item.tab}`];
+      const subTabKey = getSubTabLabelKey(item.tab as SidebarTabId, item.subTab);
+      const subTabLabel = subTabKey ? lang.messages[subTabKey] : undefined;
       if (label) fields.push({ text: normalize(label), weight: 3 * langWeight });
       if (desc) fields.push({ text: normalize(desc), weight: 1 * langWeight });
       if (tabLabel) fields.push({ text: normalize(tabLabel), weight: 0.5 * langWeight });
+      if (subTabLabel) fields.push({ text: normalize(subTabLabel), weight: 0.7 * langWeight });
     }
     if (item.keywords.length > 0) {
       fields.push({ text: normalize(item.keywords.join(" ")), weight: 1.5 });

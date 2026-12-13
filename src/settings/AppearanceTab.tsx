@@ -1,8 +1,7 @@
 import { WindowsAccentSync } from "./WindowsAccentSync";
 import { FeaturePreview } from "./FeaturePreview";
-import { Palette, Droplet, Contrast, Droplets, Square, Maximize2, Layers, SwatchBook, Highlighter } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { SettingSection } from "./SettingSection";
+import { SettingGroup } from "./SettingGroup";
 import { Dropdown } from "./Dropdown";
 import { useT } from "../i18n";
 import { THEME_PRESETS, THEME_STYLES, hexToHsl, hslToHex, type ThemePreset } from "../theme";
@@ -74,8 +73,8 @@ export function AppearanceTab({
   return (
     <>
       <FeaturePreview themeStyle={themeStyle} themeMode={themeMode} />
-      <SettingSection id="appearance-theme" title={t("appearance.theme.group")} defaultOpen>
-        <SettingRow icon={Layers} label={t("appearance.style")} desc={t("appearance.style.desc")} divider={false} />
+      <SettingGroup id="appearance-theme" title={t("appearance.theme.group")}>
+        <SettingRow label={t("appearance.style")} desc={t("appearance.style.desc")} divider={false} />
         <div className="style-tiles" role="radiogroup" aria-label={t("appearance.style")}>
           {THEME_STYLES.map((style) => (
             <button
@@ -98,7 +97,7 @@ export function AppearanceTab({
         </div>
 
         {(themeStyle === "frosted" || themeStyle === "liquid") && (
-          <SettingRow icon={Layers} label={t("appearance.glassWallpaper")} desc={t("appearance.glassWallpaper.desc")}>
+          <SettingRow label={t("appearance.glassWallpaper")} desc={t("appearance.glassWallpaper.desc")} nested>
             <label className="toggle-switch">
               <input type="checkbox" checked={glassWallpaperEnabled} onChange={toggleGlassWallpaper} />
               <span className="slider"></span>
@@ -106,7 +105,7 @@ export function AppearanceTab({
           </SettingRow>
         )}
 
-        <SettingRow icon={Palette} label={t("appearance.mode")} desc={t("appearance.mode.desc")}>
+        <SettingRow label={t("appearance.mode")} desc={t("appearance.mode.desc")}>
           <Dropdown
             value={themeMode}
             onChange={handleThemeModeChange}
@@ -120,7 +119,7 @@ export function AppearanceTab({
           />
         </SettingRow>
 
-        <SettingRow icon={SwatchBook} label={t("appearance.presets")} desc={t("appearance.presets.desc")}>
+        <SettingRow label={t("appearance.presets")} desc={t("appearance.presets.desc")}>
           <div className="preset-swatches">
             {THEME_PRESETS.map((preset) => {
               const name = t(`appearance.preset.${preset.name.toLowerCase()}`);
@@ -142,7 +141,6 @@ export function AppearanceTab({
         </SettingRow>
 
         <SettingRow
-          icon={Highlighter}
           label={t("appearance.accent")}
           desc={isMaterial ? t("appearance.accent.descMaterial") : t("appearance.accent.desc")}
         >
@@ -158,7 +156,7 @@ export function AppearanceTab({
         </SettingRow>
 
         {themeAccent === "custom" && (
-          <SettingRow icon={Droplet} label={t("appearance.accentColor")} desc={t("appearance.accentColor.desc")}>
+          <SettingRow label={t("appearance.accentColor")} desc={t("appearance.accentColor.desc")} nested>
             <div className="color-picker-row">
               <input
                 type="color"
@@ -174,7 +172,7 @@ export function AppearanceTab({
         {showWindowsAccentSync && <WindowsAccentSync accentColor={effectiveWindowsSyncColor} />}
 
         {showCustomColor && (
-          <SettingRow icon={Droplet} label={t("appearance.color")} desc={t("appearance.color.desc")}>
+          <SettingRow label={t("appearance.color")} desc={t("appearance.color.desc")} nested>
             <div className="color-picker-row">
               <input
                 type="color"
@@ -188,7 +186,6 @@ export function AppearanceTab({
         )}
 
         <SettingRow
-          icon={Contrast}
           label={t("appearance.opacity")}
           desc={t("appearance.opacity.desc", { percent: Math.round(themeOpacity * 100) })}
           divider={showAdvancedSliders}
@@ -206,9 +203,9 @@ export function AppearanceTab({
 
         {showAdvancedSliders && (
           <SettingRow
-            icon={Droplets}
             label={t("appearance.saturation")}
             desc={t("appearance.saturation.desc", { percent: Math.round(themeSaturation * 100) })}
+            nested
             divider={false}
           >
             <input
@@ -222,10 +219,10 @@ export function AppearanceTab({
             />
           </SettingRow>
         )}
-      </SettingSection>
+      </SettingGroup>
 
-      <SettingSection id="appearance-display" title={t("appearance.display.group")}>
-        <SettingRow icon={Square} label={t("appearance.corners")} desc={t("appearance.corners.desc")}>
+      <SettingGroup id="appearance-display" title={t("appearance.display.group")}>
+        <SettingRow label={t("appearance.corners")} desc={t("appearance.corners.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={cornersEnabled} onChange={toggleCorners} />
             <span className="slider"></span>
@@ -233,7 +230,6 @@ export function AppearanceTab({
         </SettingRow>
 
         <SettingRow
-          icon={Maximize2}
           label={t("appearance.scale")}
           desc={t("appearance.scale.desc", { percent: Math.round(scale * 100) })}
           divider={false}
@@ -258,7 +254,7 @@ export function AppearanceTab({
             </button>
           </div>
         </SettingRow>
-      </SettingSection>
+      </SettingGroup>
     </>
   );
 }

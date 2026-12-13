@@ -6,17 +6,14 @@ import {
   Clock,
   FolderSearch,
   Globe,
-  HardDrive,
-  LayoutList,
-  Search,
   Terminal,
-  Trash2,
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { SettingSection } from "./SettingSection";
+import { SettingGroup } from "./SettingGroup";
 import { Dropdown } from "./Dropdown";
 import { OrderList } from "./OrderList";
 import { LauncherHotkey } from "./LauncherHotkey";
+import { SolidTrashIcon } from "./icons";
 import { useSettingsSync } from "../hooks/useSettingsSync";
 import { useT } from "../i18n";
 import {
@@ -209,15 +206,13 @@ export function LauncherTab() {
 
   return (
     <>
-      <SettingSection
+      <SettingGroup
         id="launcher-general"
         title={t("launcherSettings.section.general")}
-        defaultOpen
       >
         <LauncherHotkey />
 
         <SettingRow
-          icon={Search}
           label={t("dock.launcherWebEngine")}
           desc={t("dock.launcherWebEngine.desc")}
         >
@@ -232,7 +227,6 @@ export function LauncherTab() {
         </SettingRow>
 
         <SettingRow
-          icon={Globe}
           label={t("launcherSettings.browser")}
           desc={t("launcherSettings.browser.desc")}
           divider={false}
@@ -243,14 +237,13 @@ export function LauncherTab() {
             options={browserOptions}
           />
         </SettingRow>
-      </SettingSection>
+      </SettingGroup>
 
-      <SettingSection
+      <SettingGroup
         id="launcher-idle"
         title={t("launcherSettings.section.idle")}
       >
         <SettingRow
-          icon={LayoutList}
           label={t("launcherSettings.section.idle")}
           desc={t("launcherSettings.section.idle.summary")}
           stacked
@@ -267,7 +260,7 @@ export function LauncherTab() {
         </SettingRow>
 
         <SettingRow
-          icon={Trash2}
+          icon={SolidTrashIcon}
           label={t("launcherSettings.clearRecents")}
           desc={t("launcherSettings.clearRecents.desc")}
           action
@@ -288,14 +281,13 @@ export function LauncherTab() {
               : t("launcherSettings.clearRecents.btn")}
           </span>
         </SettingRow>
-      </SettingSection>
+      </SettingGroup>
 
-      <SettingSection
+      <SettingGroup
         id="launcher-modules"
         title={t("launcherSettings.section.modules")}
       >
         <SettingRow
-          icon={LayoutList}
           label={t("launcherSettings.section.modules")}
           desc={t("launcherSettings.section.modules.summary")}
           stacked
@@ -312,7 +304,6 @@ export function LauncherTab() {
         </SettingRow>
 
         <SettingRow
-          icon={HardDrive}
           label={t("launcherSettings.everythingStatus")}
           desc={
             fileProvider
@@ -345,7 +336,7 @@ export function LauncherTab() {
                 : t("launcherSettings.everythingStatus.badgeOff")}
           </span>
         </SettingRow>
-      </SettingSection>
+      </SettingGroup>
     </>
   );
 }

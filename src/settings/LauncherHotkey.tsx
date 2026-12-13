@@ -83,7 +83,7 @@ export function LauncherHotkey() {
               display: "flex",
               alignItems: "center",
               gap: "6px",
-              padding: "0 16px 10px 44px",
+              padding: "0 16px 10px 16px",
               fontSize: "12px",
               color: "#f59e0b",
             }}

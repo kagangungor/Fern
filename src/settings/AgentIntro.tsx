@@ -39,7 +39,7 @@ export function AgentIntro({ enabled }: { enabled: boolean }) {
   if (!enabled) return null;
   return (
     <>
-      <SettingRow icon={Palette} label={t("agent.intro.title")} desc={t("agent.intro.desc")} divider={!open}>
+      <SettingRow icon={Palette} label={t("agent.intro.title")} desc={t("agent.intro.desc")} divider={false}>
         <button type="button" className="settings-btn" onClick={toggle}>{open ? t("agent.intro.hide") : t("agent.intro.show")}</button>
       </SettingRow>
       {open && (

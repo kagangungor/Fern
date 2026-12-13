@@ -1,4 +1,4 @@
-import type { ComponentType, SVGProps } from "react";
+import type { ComponentType, ReactNode, SVGProps } from "react";
 
 export interface WidgetConfig {
   left: string[];
@@ -17,11 +17,30 @@ export interface MonitorInfo {
 
 export type MonitorMode = "primary" | "all" | "specific";
 
-export type SettingsTab = "general" | "appearance" | "notch" | "dock" | "launcher" | "overlays" | "integrations" | "diagnostics" | "about" | "calendar-sync";
+export type SidebarTabId =
+  | "general"
+  | "appearance"
+  | "notch"
+  | "dock"
+  | "launcher"
+  | "overlays"
+  | "integrations"
+  | "about";
+
+export type SettingsTab = SidebarTabId | "diagnostics" | "calendar-sync";
+
+export interface NavigateTarget {
+  tab: SidebarTabId | "calendar-sync";
+  subTab?: string;
+  sectionId?: string;
+  targetId?: string;
+  openAiCliGuide?: boolean;
+}
 
 export interface SettingRowProps {
   id?: string;
-  icon: ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
+  icon?: ComponentType<SVGProps<SVGSVGElement> & { size?: number; strokeWidth?: number }>;
+  showIcon?: boolean;
   label: string;
   desc?: string;
   action?: boolean;
@@ -30,5 +49,5 @@ export interface SettingRowProps {
   stacked?: boolean;
   nested?: boolean;
   onClick?: () => void;
-  children?: React.ReactNode;
+  children?: ReactNode;
 }

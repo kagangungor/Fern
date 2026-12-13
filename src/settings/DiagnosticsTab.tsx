@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ClipboardCopy, FolderOpen, Crosshair, Sparkles } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { SettingSection } from "./SettingSection";
+import { SettingGroup } from "./SettingGroup";
+import { SolidCopyIcon, SolidFolderIcon, SolidRestartIcon } from "./icons";
 import { useT } from "../i18n";
 
 export function DiagnosticsTab() {
@@ -60,43 +60,43 @@ export function DiagnosticsTab() {
 
   return (
     <>
-      <SettingSection id="diagnostics-system" title={t("about.diagnostics.group")}>
+      <SettingGroup id="diagnostics-system" title={t("about.diagnostics.group")}>
         <SettingRow
-          icon={ClipboardCopy}
+          icon={SolidCopyIcon}
           label={getDiagLabel()}
           desc={t("about.diagnostics.desc")}
           action
           onClick={copyDiagnostics}
         />
         <SettingRow
-          icon={FolderOpen}
+          icon={SolidFolderIcon}
           label={t("about.logs")}
           desc={t("about.logs.desc")}
           action
           onClick={() => invoke("open_log_folder").catch(() => {})}
         />
         <SettingRow
-          icon={Crosshair}
           label={t("about.hitbox")}
           desc={t("about.hitbox.desc")}
+          divider={false}
         >
           <label className="toggle-switch">
             <input type="checkbox" checked={hitboxLogging} onChange={toggleHitboxLogging} />
             <span className="slider"></span>
           </label>
         </SettingRow>
-      </SettingSection>
+      </SettingGroup>
 
-      <SettingSection id="diagnostics-maintenance" title={t("about.data.group")}>
+      <SettingGroup id="diagnostics-maintenance" title={t("about.data.group")}>
         <SettingRow
-          icon={Sparkles}
+          icon={SolidRestartIcon}
           label={getIconCacheLabel()}
           desc={t("about.icons.desc")}
           action
           divider={false}
           onClick={refreshIconCache}
         />
-      </SettingSection>
+      </SettingGroup>
     </>
   );
 }

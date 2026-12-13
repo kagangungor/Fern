@@ -1,10 +1,19 @@
 import { emit } from "@tauri-apps/api/event";
-import { Compass, Download, FlaskConical, RefreshCw, FileDown, Upload, RotateCcw, Trash2 } from "lucide-react";
 import { AnnouncementsBanner } from "./AnnouncementsBanner";
+import { DiagnosticsTab } from "./DiagnosticsTab";
 import { SettingRow } from "./SettingRow";
+import { SettingGroup } from "./SettingGroup";
+import {
+  SolidCompassIcon,
+  SolidExportIcon,
+  SolidImportIcon,
+  SolidRestartIcon,
+  SolidTrashIcon,
+} from "./icons";
 import { useT } from "../i18n";
 
 interface AboutTabProps {
+  activeSubTab?: string;
   appVersion: string;
   autoUpdate: boolean;
   toggleAutoUpdate: () => void;
@@ -26,6 +35,7 @@ interface AboutTabProps {
 }
 
 export function AboutTab({
+  activeSubTab = "overview",
   appVersion,
   autoUpdate,
   toggleAutoUpdate,
@@ -46,7 +56,6 @@ export function AboutTab({
   handleUninstallFern,
 }: AboutTabProps) {
   const t = useT();
-
 
   const getUpdateLabel = () => {
     switch (updateStatus) {
@@ -125,6 +134,53 @@ export function AboutTab({
     return t("about.uninstall.desc");
   };
 
+  if (activeSubTab === "diagnostics") {
+    return <DiagnosticsTab />;
+  }
+
+  if (activeSubTab === "backup") {
+    return (
+      <>
+        <SettingGroup id="about-backup" title={t("settings.group.backup")}>
+          <SettingRow
+            icon={SolidExportIcon}
+            label={getExportLabel()}
+            desc={t("about.export.desc")}
+            action
+            onClick={handleExportSettings}
+          />
+          <SettingRow
+            icon={SolidImportIcon}
+            label={getImportLabel()}
+            desc={t("about.import.desc")}
+            action
+            divider={false}
+            onClick={handleImportSettings}
+          />
+        </SettingGroup>
+
+        <SettingGroup id="about-danger" title={t("about.danger.group")} danger>
+          <SettingRow
+            icon={SolidRestartIcon}
+            label={getResetLabel()}
+            desc={getResetDesc()}
+            action
+            danger
+            onClick={handleResetSettings}
+          />
+          <SettingRow
+            icon={SolidTrashIcon}
+            label={getUninstallLabel()}
+            desc={getUninstallDesc()}
+            action
+            danger
+            divider={false}
+            onClick={handleUninstallFern}
+          />
+        </SettingGroup>
+      </>
+    );
+  }
 
   return (
     <div className="about-tab-container">
@@ -143,16 +199,15 @@ export function AboutTab({
 
       <AnnouncementsBanner />
 
-      <div className="setting-group-label">{t("about.updates.group")}</div>
-      <div className="setting-group">
-        <SettingRow icon={Download} label={t("about.autoUpdate")} desc={t("about.autoUpdate.desc")}>
+      <SettingGroup id="about-updates" title={t("about.updates.group")}>
+        <SettingRow label={t("about.autoUpdate")} desc={t("about.autoUpdate.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={autoUpdate} onChange={toggleAutoUpdate} />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
-        <SettingRow icon={FlaskConical} label={t("about.prerelease")} desc={t("about.prerelease.desc")}>
+        <SettingRow label={t("about.prerelease")} desc={t("about.prerelease.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={prereleaseChannel} onChange={togglePrereleaseChannel} />
             <span className="slider"></span>
@@ -160,50 +215,22 @@ export function AboutTab({
         </SettingRow>
 
         <SettingRow
-          icon={RefreshCw}
+          icon={SolidRestartIcon}
           label={getUpdateLabel()}
           desc={getUpdateDesc()}
           action
-          divider={false}
           onClick={() => (updateStatus === "available" ? installUpdate() : checkForUpdates())}
         />
-      </div>
-
-      <div className="setting-group-label setting-group-label--spaced">
-        {t("about.data.group")}
-      </div>
-      <div className="setting-group">
-        <SettingRow icon={Compass} label={t("about.tour")} desc={t("about.tour.desc")} action onClick={() => emit("start-tour")} />
-        <SettingRow icon={FileDown} label={getExportLabel()} desc={t("about.export.desc")} action onClick={handleExportSettings} />
-        <SettingRow icon={Upload} label={getImportLabel()} desc={t("about.import.desc")} action onClick={handleImportSettings} />
 
         <SettingRow
-          icon={RotateCcw}
-          label={getResetLabel()}
-          desc={getResetDesc()}
+          icon={SolidCompassIcon}
+          label={t("about.tour")}
+          desc={t("about.tour.desc")}
           action
           divider={false}
-          danger={resetStatus === "confirm"}
-          onClick={handleResetSettings}
+          onClick={() => emit("start-tour")}
         />
-      </div>
-
-
-
-      <div className="setting-group-label setting-group-label--spaced">
-        {t("about.danger.group")}
-      </div>
-      <div className="setting-group">
-        <SettingRow
-          icon={Trash2}
-          label={getUninstallLabel()}
-          desc={getUninstallDesc()}
-          action
-          divider={false}
-          danger={uninstallStatus === "confirm" || uninstallStatus === "error"}
-          onClick={handleUninstallFern}
-        />
-      </div>
+      </SettingGroup>
 
       <div className="about-footer">
         <p>{t("about.footer")}</p>

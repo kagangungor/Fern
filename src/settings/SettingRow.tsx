@@ -3,6 +3,7 @@ import type { SettingRowProps } from "./types";
 export function SettingRow({
   id,
   icon: Icon,
+  showIcon = false,
   label,
   desc,
   action,
@@ -13,12 +14,15 @@ export function SettingRow({
   onClick,
   children,
 }: SettingRowProps) {
+  const renderIcon = Boolean(Icon && (showIcon || action || danger));
+
   const className = [
     "setting-item",
     action ? "action" : "",
     danger ? "danger" : "",
     stacked ? "stacked" : "",
     nested ? "nested" : "",
+    renderIcon ? "has-icon" : "no-icon",
   ]
     .filter(Boolean)
     .join(" ");
@@ -26,9 +30,11 @@ export function SettingRow({
   return (
     <>
       <div id={id} className={className} onClick={onClick}>
-        <div className="setting-icon-bg">
-          <Icon size={14} strokeWidth={1.5} />
-        </div>
+        {renderIcon && Icon && (
+          <div className={`setting-icon-bg${danger ? " setting-icon-bg--danger" : ""}`}>
+            <Icon size={15} strokeWidth={1.75} />
+          </div>
+        )}
         <div className="setting-info">
           <span className="setting-label">{label}</span>
           {desc && <span className="setting-desc">{desc}</span>}

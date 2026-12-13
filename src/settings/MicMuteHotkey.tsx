@@ -5,7 +5,7 @@ import { SettingRow } from "./SettingRow";
 import { ShortcutRecorder } from "./ShortcutRecorder";
 import { useT } from "../i18n";
 
-export function MicMuteHotkey() {
+export function MicMuteHotkey({ divider = false }: { divider?: boolean } = {}) {
   const t = useT();
   const [value, setValue] = useState(() => {
     const saved = localStorage.getItem("fern-mic-mute-hotkey");
@@ -21,7 +21,7 @@ export function MicMuteHotkey() {
   };
 
   return (
-    <SettingRow icon={Mic} label={t("meeting.micHotkey")} desc={t("meeting.micHotkey.desc")}>
+    <SettingRow icon={Mic} label={t("meeting.micHotkey")} desc={t("meeting.micHotkey.desc")} divider={divider}>
       <ShortcutRecorder value={value} onCommit={commit} />
     </SettingRow>
   );

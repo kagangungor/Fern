@@ -5,7 +5,7 @@ import { Shield } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { useT } from "../i18n";
 
-export function PrivacyAuraSetting() {
+export function PrivacyAuraSetting({ divider = false }: { divider?: boolean } = {}) {
   const t = useT();
   const [auraEnabled, setAuraEnabled] = useState(() => {
     const saved = localStorage.getItem("fern-privacy-aura-enabled");
@@ -21,7 +21,7 @@ export function PrivacyAuraSetting() {
   };
 
   return (
-    <SettingRow icon={Shield} label={t("meeting.privacyAura")} desc={t("meeting.privacyAura.desc")}>
+    <SettingRow icon={Shield} label={t("meeting.privacyAura")} desc={t("meeting.privacyAura.desc")} divider={divider}>
       <label className="toggle-switch">
         <input type="checkbox" checked={auraEnabled} onChange={toggle} />
         <span className="slider"></span>

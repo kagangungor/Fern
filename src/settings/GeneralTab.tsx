@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Power, Download, Clock, CalendarDays, BatteryWarning, RefreshCw, LogOut, Languages, MemoryStick, Cpu, Gamepad2, Keyboard } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { SettingSection } from "./SettingSection";
+import { SettingGroup } from "./SettingGroup";
 import { Dropdown } from "./Dropdown";
+import { SolidRestartIcon, SolidQuitIcon } from "./icons";
 import { LANGUAGES, getLanguagePreference, setLanguagePreference, useT } from "../i18n";
 
 interface GeneralTabProps {
@@ -60,26 +60,26 @@ export function GeneralTab({
   ];
   return (
     <>
-      <SettingSection id="general-system" title={t("general.system")} defaultOpen>
-        <SettingRow icon={Power} label={t("general.launchAtLogin")} desc={t("general.launchAtLogin.desc")}>
+      <SettingGroup id="general-system" title={t("general.system")}>
+        <SettingRow label={t("general.launchAtLogin")} desc={t("general.launchAtLogin.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={autostart} onChange={toggleAutostart} />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
-        <SettingRow icon={Download} label={t("general.updateIndicator")} desc={t("general.updateIndicator.desc")}>
+        <SettingRow label={t("general.updateIndicator")} desc={t("general.updateIndicator.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={showUpdateIndicator} onChange={toggleUpdateIndicator} />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
-        <SettingRow icon={Languages} label={t("general.language")} desc={t("general.language.desc")}>
+        <SettingRow label={t("general.language")} desc={t("general.language.desc")}>
           <Dropdown value={getLanguagePreference()} options={languageOptions} onChange={setLanguagePreference} />
         </SettingRow>
 
-        <SettingRow icon={CalendarDays} label={t("general.weekStart")} desc={t("general.weekStart.desc")}>
+        <SettingRow label={t("general.weekStart")} desc={t("general.weekStart.desc")}>
           <Dropdown
             value={weekStart}
             options={[
@@ -91,15 +91,40 @@ export function GeneralTab({
           />
         </SettingRow>
 
-        <SettingRow icon={Clock} label={t("general.time24h")} desc={t("general.time24h.desc")}>
+        <SettingRow label={t("general.time24h")} desc={t("general.time24h.desc")} divider={hasBattery}>
           <label className="toggle-switch">
             <input type="checkbox" checked={timeFormat24h} onChange={toggleTimeFormat24h} />
             <span className="slider"></span>
           </label>
         </SettingRow>
 
+        {hasBattery && (
+          <SettingRow
+            label={t("general.lowBattery")}
+            desc={t("general.lowBattery.desc", { percent: lowBatteryThreshold })}
+            divider={false}
+          >
+            <input
+              type="range"
+              min="5"
+              max="50"
+              step="5"
+              value={lowBatteryThreshold}
+              onChange={(e) => handleThresholdChange(parseInt(e.target.value))}
+              className="settings-slider"
+            />
+          </SettingRow>
+        )}
+      </SettingGroup>
+
+      <SettingGroup
+        id="general-advanced"
+        title={t("settings.advanced.performance")}
+        collapsible
+        defaultOpen={false}
+        collapsedSummary={t("settings.advanced.performance.summary")}
+      >
         <SettingRow
-          icon={MemoryStick}
           label={t("general.memorySaver")}
           desc={t("general.memorySaver.desc")}
         >
@@ -110,7 +135,6 @@ export function GeneralTab({
         </SettingRow>
 
         <SettingRow
-          icon={Gamepad2}
           label={t("general.directFlipProtection")}
           desc={t("general.directFlipProtection.desc")}
           divider={!directFlipProtection}
@@ -124,7 +148,6 @@ export function GeneralTab({
         {directFlipProtection && (
           <SettingRow
             id="setting-direct-flip-pause-hooks"
-            icon={Keyboard}
             label={t("general.directFlipPauseHooks")}
             desc={t("general.directFlipPauseHooks.desc")}
             nested
@@ -137,15 +160,14 @@ export function GeneralTab({
         )}
 
         <SettingRow
-          icon={Cpu}
           label={t("general.webviewDisableGpu")}
           desc={t("general.webviewDisableGpu.desc")}
-          divider={hasBattery}
+          divider={false}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             {gpuToggleDirty && (
               <button type="button" className="settings-btn" onClick={restartFern}>
-                <RefreshCw size={12} strokeWidth={1.75} />
+                <SolidRestartIcon size={12} />
                 {t("general.webviewDisableGpu.restartNow")}
               </button>
             )}
@@ -162,31 +184,12 @@ export function GeneralTab({
             </label>
           </div>
         </SettingRow>
+      </SettingGroup>
 
-        {hasBattery && (
-          <SettingRow
-            icon={BatteryWarning}
-            label={t("general.lowBattery")}
-            desc={t("general.lowBattery.desc", { percent: lowBatteryThreshold })}
-            divider={false}
-          >
-            <input
-              type="range"
-              min="5"
-              max="50"
-              step="5"
-              value={lowBatteryThreshold}
-              onChange={(e) => handleThresholdChange(parseInt(e.target.value))}
-              className="settings-slider"
-            />
-          </SettingRow>
-        )}
-      </SettingSection>
-
-      <SettingSection id="general-app" title={t("general.app")}>
-        <SettingRow icon={RefreshCw} label={t("general.restart")} desc={t("general.restart.desc")} action onClick={restartFern} />
-        <SettingRow icon={LogOut} label={t("general.quit")} desc={t("general.quit.desc")} action danger onClick={quitFern} divider={false} />
-      </SettingSection>
+      <SettingGroup id="general-app" title={t("general.app")}>
+        <SettingRow icon={SolidRestartIcon} label={t("general.restart")} desc={t("general.restart.desc")} action onClick={restartFern} />
+        <SettingRow icon={SolidQuitIcon} label={t("general.quit")} desc={t("general.quit.desc")} action danger onClick={quitFern} divider={false} />
+      </SettingGroup>
     </>
   );
 }

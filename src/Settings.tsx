@@ -2,7 +2,6 @@ import { StrictMode, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Settings, Palette, PanelTop, Monitor, Search, Layers, Plug, Activity, Info } from "lucide-react";
 import { WindowControls } from "./components/WindowControls";
 import {
   useSettings,
@@ -14,26 +13,24 @@ import {
   LauncherTab,
   OverlaysTab,
   IntegrationsTab,
-  DiagnosticsTab,
   AboutTab,
 } from "./settings/index";
 import { SettingsSearch } from "./settings/SettingsSearch";
-import type { SettingsTab } from "./settings/index";
+import { SettingsPageHeader } from "./settings/SettingsPageHeader";
+import { CategoryBadge } from "./settings/icons";
+import {
+  SIDEBAR_GROUPS,
+  TAB_SUBTABS,
+  DEFAULT_SUB_TABS,
+  normalizeNavigationTarget,
+  resolveDeepLink,
+} from "./settings/navigation";
+import type { SettingsTab, SidebarTabId } from "./settings/types";
 import { initTheme } from "./theme";
 import { useT } from "./i18n";
 import "./Settings.css";
 
-const TABS: { id: SettingsTab; labelKey: string; icon: typeof Settings }[] = [
-  { id: "general", labelKey: "tabs.general", icon: Settings },
-  { id: "appearance", labelKey: "tabs.appearance", icon: Palette },
-  { id: "notch", labelKey: "tabs.notch", icon: PanelTop },
-  { id: "dock", labelKey: "tabs.dock", icon: Monitor },
-  { id: "launcher", labelKey: "tabs.launcher", icon: Search },
-  { id: "overlays", labelKey: "tabs.overlays", icon: Layers },
-  { id: "integrations", labelKey: "tabs.integrations", icon: Plug },
-  { id: "diagnostics", labelKey: "tabs.diagnostics", icon: Activity },
-  { id: "about", labelKey: "tabs.about", icon: Info },
-];
+const ALL_SIDEBAR_TABS = SIDEBAR_GROUPS.flatMap((g) => g.tabs);
 
 function smoothScrollTo(container: HTMLElement, target: HTMLElement, duration = 320) {
   const containerRect = container.getBoundingClientRect();
@@ -62,22 +59,29 @@ function smoothScrollTo(container: HTMLElement, target: HTMLElement, duration = 
 
 function SettingsApp() {
   const t = useT();
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  const [activeTab, setActiveTab] = useState<SidebarTabId | "calendar-sync">("general");
+  const [subTabs, setSubTabs] = useState<Record<string, string>>(() => ({ ...DEFAULT_SUB_TABS }));
   const [aiCliGuideToken, setAiCliGuideToken] = useState(0);
   const settings = useSettings();
 
-  const handleNavigate = (tab: SettingsTab, sectionId?: string, targetId?: string) => {
-    setActiveTab(tab);
-    if (sectionId || targetId) {
-      if (sectionId) {
-        window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: sectionId }));
+  const handleNavigate = (tab: SettingsTab, subTab?: string, sectionId?: string, targetId?: string) => {
+    const resolved = normalizeNavigationTarget(tab, subTab, sectionId, targetId);
+    setActiveTab(resolved.tab);
+    if (resolved.subTab) {
+      const subTabOwner = resolved.tab === "calendar-sync" ? "notch" : resolved.tab;
+      setSubTabs((prev) => ({ ...prev, [subTabOwner]: resolved.subTab! }));
+    }
+    if (resolved.sectionId || resolved.targetId) {
+      if (resolved.sectionId) {
+        window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: resolved.sectionId }));
         setTimeout(() => {
-          window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: sectionId }));
+          window.dispatchEvent(new CustomEvent("fern-expand-section", { detail: resolved.sectionId }));
         }, 40);
       }
       setTimeout(() => {
-        const lookupId = targetId ?? sectionId;
-        const el = lookupId ? document.getElementById(lookupId) : null;
+        const el =
+          (resolved.targetId ? document.getElementById(resolved.targetId) : null) ??
+          (resolved.sectionId ? document.getElementById(resolved.sectionId) : null);
         const container = document.querySelector<HTMLElement>(".settings-content");
         if (el && container) {
           smoothScrollTo(container, el);
@@ -96,12 +100,12 @@ function SettingsApp() {
 
   useEffect(() => {
     const navigate = (page: string | null) => {
-      if (page === "calendar-sync") {
-        setActiveTab("calendar-sync");
-      } else if (page === "ai-cli-guide") {
+      const resolved = resolveDeepLink(page);
+      if (!resolved) return;
+      if (resolved.openAiCliGuide) {
         setAiCliGuideToken((n) => n + 1);
-        handleNavigate("integrations", "integrations-ai-chat");
       }
+      handleNavigate(resolved.tab, resolved.subTab, resolved.sectionId, resolved.targetId);
     };
     const unlisten = listen<string>("settings-navigate", (e) => navigate(e.payload));
     // This window is created on demand, so the page it was opened for was requested before the listener existed.
@@ -123,20 +127,49 @@ function SettingsApp() {
   }, []);
 
   const safeScale = settings.scale > 0 ? settings.scale : 1;
+  const activeMeta = activeTab !== "calendar-sync" ? ALL_SIDEBAR_TABS.find((item) => item.id === activeTab) : undefined;
+  const activeSubTabDefs = activeTab !== "calendar-sync" ? TAB_SUBTABS[activeTab] : undefined;
+  const masterToggle =
+    activeTab === "notch"
+      ? {
+          checked: settings.notchEnabled,
+          onChange: settings.toggleNotchEnabled,
+          labelOn: t("settings.master.on"),
+          labelOff: t("settings.master.off"),
+        }
+      : activeTab === "dock"
+        ? {
+            checked: settings.dockEnabled,
+            onChange: settings.toggleDock,
+            labelOn: t("settings.master.on"),
+            labelOff: t("settings.master.off"),
+          }
+        : undefined;
 
   return (
     <div
       className="settings-container"
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        width: `${100 / safeScale}vw`,
-        height: `${100 / safeScale}vh`,
-        transform: `scale(${safeScale})`,
-        transformOrigin: "0 0",
-        borderRadius: `${8 / safeScale}px`,
-      }}
+      style={
+        safeScale !== 1
+          ? {
+              position: "fixed",
+              top: 0,
+              left: 0,
+              width: `${100 / safeScale}vw`,
+              height: `${100 / safeScale}vh`,
+              transform: `scale(${safeScale})`,
+              transformOrigin: "0 0",
+              borderRadius: `${8 / safeScale}px`,
+            }
+          : {
+              position: "fixed",
+              top: 0,
+              left: 0,
+              width: "100vw",
+              height: "100vh",
+              borderRadius: "8px",
+            }
+      }
     >
       <div className="title-bar" data-tauri-drag-region>
         <span className="title-text" data-tauri-drag-region>
@@ -148,21 +181,47 @@ function SettingsApp() {
       <div className="settings-body">
         <div className="settings-sidebar">
           <SettingsSearch onNavigate={handleNavigate} />
-          {TABS.map(({ id, labelKey, icon: Icon }) => (
-            <button
-              key={id}
-              className={`sidebar-tab ${activeTab === id || (id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
-              onClick={() => setActiveTab(id)}
-            >
-              <div className="sidebar-tab-icon">
-                <Icon size={14} strokeWidth={1.5} />
+          <div className="sidebar-groups">
+            {SIDEBAR_GROUPS.map((group) => (
+              <div key={group.id} className="sidebar-group">
+                <div className="sidebar-group-label">{t(group.labelKey)}</div>
+                {group.tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`sidebar-tab ${activeTab === tab.id || (tab.id === "notch" && activeTab === "calendar-sync") ? "active" : ""}`}
+                    onClick={() => setActiveTab(tab.id)}
+                  >
+                    <CategoryBadge tab={tab.id} size="sm" />
+                    <span>{t(tab.labelKey)}</span>
+                  </button>
+                ))}
               </div>
-              <span>{t(labelKey)}</span>
-            </button>
-          ))}
+            ))}
+          </div>
         </div>
 
-        <div className="settings-content">
+        <div className="settings-main">
+          {activeTab !== "calendar-sync" && activeMeta && (
+            <SettingsPageHeader
+              tab={activeTab}
+              title={t(activeMeta.labelKey)}
+              desc={t(activeMeta.descKey)}
+              masterToggle={masterToggle}
+              subTabs={
+                activeSubTabDefs
+                  ? {
+                      items: activeSubTabDefs,
+                      activeId: subTabs[activeTab] ?? DEFAULT_SUB_TABS[activeTab],
+                      onSelect: (id) => setSubTabs((prev) => ({ ...prev, [activeTab]: id })),
+                    }
+                  : undefined
+              }
+            />
+          )}
+
+          <div className="settings-content">
+            <div className="settings-content-inner">
           {activeTab === "general" && (
             <GeneralTab
               autostart={settings.autostart}
@@ -213,9 +272,11 @@ function SettingsApp() {
               toggleGlassWallpaper={settings.toggleGlassWallpaper}
             />
           )}
-          {activeTab === "calendar-sync" && <CalendarSyncPage onBack={() => setActiveTab("notch")} />}
+          {activeTab === "calendar-sync" && <CalendarSyncPage onBack={() => handleNavigate("notch", "calendar")} />}
           {activeTab === "notch" && (
             <NotchTab
+              activeSubTab={subTabs.notch ?? DEFAULT_SUB_TABS.notch}
+              onNavigate={handleNavigate}
               onOpenCalendarSync={() => setActiveTab("calendar-sync")}
               notchEnabled={settings.notchEnabled}
               toggleNotchEnabled={settings.toggleNotchEnabled}
@@ -309,20 +370,13 @@ function SettingsApp() {
               statusWidgets={settings.statusWidgets}
               handleWidgetsChange={settings.handleWidgetsChange}
               hasBattery={settings.hasBattery}
-              agentApiEnabled={settings.agentApiEnabled}
-              toggleAgentApi={settings.toggleAgentApi}
-              agentSoundsEnabled={settings.agentSoundsEnabled}
-              toggleAgentSounds={settings.toggleAgentSounds}
-              agentMascotEnabled={settings.agentMascotEnabled}
-              toggleAgentMascot={settings.toggleAgentMascot}
-              agentKeepVisible={settings.agentKeepVisible}
-              toggleAgentKeepVisible={settings.toggleAgentKeepVisible}
               notchEdgeDelay={settings.notchEdgeDelay}
               handleNotchEdgeDelayChange={settings.handleNotchEdgeDelayChange}
             />
           )}
           {activeTab === "integrations" && (
             <IntegrationsTab
+              activeSubTab={subTabs.integrations ?? DEFAULT_SUB_TABS.integrations}
               agentApiEnabled={settings.agentApiEnabled}
               toggleAgentApi={settings.toggleAgentApi}
               agentSoundsEnabled={settings.agentSoundsEnabled}
@@ -336,6 +390,7 @@ function SettingsApp() {
           )}
           {activeTab === "dock" && (
             <DockTab
+              activeSubTab={subTabs.dock ?? DEFAULT_SUB_TABS.dock}
               dockEnabled={settings.dockEnabled}
               toggleDock={settings.toggleDock}
               dockMode={settings.dockMode}
@@ -403,6 +458,7 @@ function SettingsApp() {
           {activeTab === "launcher" && <LauncherTab />}
           {activeTab === "overlays" && (
             <OverlaysTab
+              activeSubTab={subTabs.overlays ?? DEFAULT_SUB_TABS.overlays}
               volumeOverlayEnabled={settings.volumeOverlayEnabled}
               toggleVolumeOverlay={settings.toggleVolumeOverlay}
               volumeEdgeEnabled={settings.volumeEdgeEnabled}
@@ -439,9 +495,9 @@ function SettingsApp() {
               onNavigate={handleNavigate}
             />
           )}
-          {activeTab === "diagnostics" && <DiagnosticsTab />}
           {activeTab === "about" && (
             <AboutTab
+              activeSubTab={subTabs.about ?? DEFAULT_SUB_TABS.about}
               appVersion={settings.appVersion}
               autoUpdate={settings.autoUpdate}
               toggleAutoUpdate={settings.toggleAutoUpdate}
@@ -462,6 +518,8 @@ function SettingsApp() {
               handleUninstallFern={settings.handleUninstallFern}
             />
           )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

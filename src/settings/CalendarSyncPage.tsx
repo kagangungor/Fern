@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CalendarDays, ChevronLeft, CloudCog, Link2, Plus, RefreshCw, Timer, Trash2, Unplug } from "lucide-react";
+import { CalendarDays, ChevronLeft, Link2, Plus, RefreshCw, Trash2, Unplug } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { Dropdown } from "./Dropdown";
 import { useCaldav } from "../hooks/useCaldav";
@@ -133,7 +133,7 @@ export function CalendarSyncPage({ onBack }: { onBack: () => void }) {
     <>
       <div className="caldav-page-header">
         <button className="caldav-back" onClick={onBack}>
-          <ChevronLeft size={14} /> {t("notch.group")}
+          <ChevronLeft size={14} /> {t("notch.group")} › {t("settings.subtab.notch.calendar")}
         </button>
         <div className="caldav-actions">
           {sources > 0 && (
@@ -152,7 +152,6 @@ export function CalendarSyncPage({ onBack }: { onBack: () => void }) {
       <div className="setting-group-label">{t("notch.calendarSync")}</div>
       <div className="setting-group setting-group--menu">
         <SettingRow
-          icon={Timer}
           label={t("calsync.interval")}
           desc={status}
           divider={false}
@@ -181,7 +180,6 @@ export function CalendarSyncPage({ onBack }: { onBack: () => void }) {
         {state.links.map((link) => (
           <div key={link.id}>
             <SettingRow
-              icon={Link2}
               label={link.name}
               desc={t("calsync.link.desc", { provider: PROVIDER_LABELS[link.provider] ?? t("calsync.link.other"), events: link.events, ago: timeAgo(link.syncedAt, t) })}
             >
@@ -258,7 +256,6 @@ export function CalendarSyncPage({ onBack }: { onBack: () => void }) {
       <div className="setting-group-label setting-group-label--spaced">{t("calsync.account.group")}</div>
       <div className="setting-group">
         <SettingRow
-          icon={CloudCog}
           label={t("calsync.account")}
           desc={
             state.account

@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  Bot,
   CheckCircle2,
   CircleDashed,
   ExternalLink,
-  Eye,
-  KeyRound,
   RefreshCw,
-  Smile,
-  Sparkles,
-  Terminal,
   Trash2,
-  Volume2,
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { SettingSection } from "./SettingSection";
+import { SettingGroup } from "./SettingGroup";
 import { AgentSounds } from "./AgentSounds";
 import { AgentIntro } from "./AgentIntro";
 import { AiCliGuide } from "./AiCliGuide";
@@ -41,6 +34,7 @@ interface IntegrationStatus {
 }
 
 interface IntegrationsTabProps {
+  activeSubTab?: string;
   agentApiEnabled: boolean;
   toggleAgentApi: () => void;
   agentSoundsEnabled: boolean;
@@ -53,6 +47,7 @@ interface IntegrationsTabProps {
 }
 
 export function IntegrationsTab({
+  activeSubTab = "ai-chat",
   agentApiEnabled,
   toggleAgentApi,
   agentSoundsEnabled,
@@ -183,10 +178,14 @@ export function IntegrationsTab({
     }
   };
 
-  return (
-    <>
-      <SettingSection id="integrations-agents" title={t("notch.agent.group")} defaultOpen>
-        <SettingRow icon={Bot} label={t("notch.agent.enable")} desc={t("integrations.agent.desc")}>
+  if (activeSubTab === "agent") {
+    return (
+      <SettingGroup id="integrations-agents" title={t("notch.agent.group")}>
+        <SettingRow
+          label={t("notch.agent.enable")}
+          desc={t("integrations.agent.desc")}
+          divider={agentApiEnabled}
+        >
           <label className="toggle-switch">
             <input type="checkbox" checked={agentApiEnabled} onChange={toggleAgentApi} />
             <span className="slider"></span>
@@ -195,19 +194,19 @@ export function IntegrationsTab({
 
         {agentApiEnabled && (
           <>
-            <SettingRow icon={Smile} label={t("notch.agent.mascot")} desc={t("notch.agent.mascot.desc")}>
+            <SettingRow label={t("notch.agent.mascot")} desc={t("notch.agent.mascot.desc")} nested>
               <label className="toggle-switch">
                 <input type="checkbox" checked={agentMascotEnabled} onChange={toggleAgentMascot} />
                 <span className="slider"></span>
               </label>
             </SettingRow>
-            <SettingRow icon={Eye} label={t("notch.agent.keepVisible")} desc={t("notch.agent.keepVisible.desc")}>
+            <SettingRow label={t("notch.agent.keepVisible")} desc={t("notch.agent.keepVisible.desc")} nested>
               <label className="toggle-switch">
                 <input type="checkbox" checked={agentKeepVisible} onChange={toggleAgentKeepVisible} />
                 <span className="slider"></span>
               </label>
             </SettingRow>
-            <SettingRow icon={Volume2} label={t("notch.agent.sounds")} desc={t("notch.agent.sounds.desc")}>
+            <SettingRow label={t("notch.agent.sounds")} desc={t("notch.agent.sounds.desc")} nested>
               <label className="toggle-switch">
                 <input type="checkbox" checked={agentSoundsEnabled} onChange={toggleAgentSounds} />
                 <span className="slider"></span>
@@ -217,130 +216,18 @@ export function IntegrationsTab({
             <AgentIntro enabled={agentApiEnabled} />
           </>
         )}
-      </SettingSection>
+      </SettingGroup>
+    );
+  }
 
-      <SettingSection id="integrations-ai-chat" title={t("integrations.ai.group")} defaultOpen>
-        <SettingRow icon={Sparkles} label={t("integrations.ai.provider")} desc={t("integrations.ai.provider.desc")}>
-          <Dropdown
-            value={aiProvider}
-            onChange={changeAiProvider}
-            options={AI_PROVIDERS.map(({ id, label }) => ({ value: id, label }))}
-          />
-        </SettingRow>
-
-        <SettingRow icon={Terminal} label={t("integrations.ai.backend")} desc={t("integrations.ai.backend.desc")}>
-          <Dropdown
-            value={aiBackend}
-            onChange={changeAiBackend}
-            options={[
-              { value: "auto", label: t("integrations.ai.backend.auto") },
-              { value: "api", label: t("integrations.ai.backend.api") },
-              { value: "cli", label: t("integrations.ai.backend.cli") },
-            ]}
-          />
-        </SettingRow>
-
-        <SettingRow icon={RefreshCw} label={t("integrations.ai.rescan")} desc={t("integrations.ai.rescan.desc")}>
-          <button type="button" className="settings-btn" onClick={() => refreshAi(true)}>
-            <RefreshCw size={13} />
-            <span>{t("ai.setup.rescanCli")}</span>
-          </button>
-        </SettingRow>
-
-        <AiCliGuide status={aiStatus} autoOpenToken={aiCliGuideOpenToken} />
-
-        {AI_PROVIDERS.map(({ id }, idx) => {
-          const st = aiStatus?.providers.find((p) => p.id === id);
-          const statusParts: string[] = [];
-          if (st?.has_api_key) statusParts.push(t("integrations.ai.keySaved"));
-          if (st?.cli_installed) statusParts.push(t("integrations.ai.cliDetected"));
-          const desc = statusParts.length > 0 ? statusParts.join(" · ") : t("ai.backend.none");
-          const modelEntries = modelsFor(id, models[id]);
-          const busy = aiBusyProvider === id;
-
-          return (
-            <SettingRow
-              key={id}
-              icon={KeyRound}
-              label={aiProviderLabel(id)}
-              desc={desc}
-              stacked
-              divider={idx < AI_PROVIDERS.length - 1}
-            >
-              <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <input
-                    type="password"
-                    className="settings-input"
-                    style={{ flex: 1, minWidth: 180 }}
-                    value={keyDrafts[id]}
-                    onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [id]: e.target.value }))}
-                    placeholder={
-                      st?.has_api_key
-                        ? t("ai.setup.keyReplacePlaceholder")
-                        : t("ai.setup.keyPlaceholder", { provider: aiProviderLabel(id) })
-                    }
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <button
-                    type="button"
-                    className="settings-btn"
-                    disabled={busy || !keyDrafts[id].trim()}
-                    onClick={() => void handleSaveKey(id)}
-                  >
-                    <span>{t("ai.setup.save")}</span>
-                  </button>
-                  {st?.has_api_key && (
-                    <button
-                      type="button"
-                      className="settings-btn"
-                      disabled={busy}
-                      onClick={() => void handleDeleteKey(id)}
-                      title={t("ai.setup.deleteKey")}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="settings-btn"
-                    onClick={() => invoke("ai_open_console", { provider: id }).catch(() => {})}
-                    title={t("ai.setup.getKey")}
-                  >
-                    <ExternalLink size={13} />
-                  </button>
-                </div>
-
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                    <label className="toggle-switch" style={{ transform: "scale(0.8)", transformOrigin: "left center" }}>
-                      <input
-                        type="checkbox"
-                        checked={sessionOnlyMap[id]}
-                        onChange={(e) => setSessionOnlyMap((prev) => ({ ...prev, [id]: e.target.checked }))}
-                      />
-                      <span className="slider"></span>
-                    </label>
-                    <span style={{ fontSize: 12, opacity: 0.72 }}>{t("ai.setup.sessionOnly")}</span>
-                  </div>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 12, opacity: 0.7 }}>{t("ai.setup.model")}:</span>
-                    <Dropdown
-                      value={models[id]}
-                      onChange={(val) => changeAiModel(id, val)}
-                      options={modelEntries.map((m) => ({ value: m.id, label: m.label }))}
-                    />
-                  </div>
-                </div>
-              </div>
-            </SettingRow>
-          );
-        })}
-      </SettingSection>
-
-      <SettingSection id="integrations-clients" title={t("integrations.clients.group")} defaultOpen>
-        <SettingRow icon={RefreshCw} label={t("integrations.refresh")} desc={t("integrations.refresh.desc")}>
+  if (activeSubTab === "clients") {
+    return (
+      <SettingGroup id="integrations-clients" title={t("integrations.clients.group")}>
+        <SettingRow
+          label={t("integrations.refresh")}
+          desc={t("integrations.refresh.desc")}
+          divider={items.length > 0}
+        >
           <button type="button" className="settings-btn" onClick={refresh}>
             <RefreshCw size={13} />
             <span>{t("integrations.refreshBtn")}</span>
@@ -358,7 +245,6 @@ export function IntegrationsTab({
           return (
             <SettingRow
               key={item.id}
-              icon={Terminal}
               label={item.name}
               desc={desc}
               divider={idx < items.length - 1}
@@ -381,7 +267,128 @@ export function IntegrationsTab({
             </SettingRow>
           );
         })}
-      </SettingSection>
-    </>
+      </SettingGroup>
+    );
+  }
+
+  return (
+    <SettingGroup id="integrations-ai-chat" title={t("integrations.ai.group")}>
+      <SettingRow label={t("integrations.ai.provider")} desc={t("integrations.ai.provider.desc")}>
+        <Dropdown
+          value={aiProvider}
+          onChange={changeAiProvider}
+          options={AI_PROVIDERS.map(({ id, label }) => ({ value: id, label }))}
+        />
+      </SettingRow>
+
+      <SettingRow label={t("integrations.ai.backend")} desc={t("integrations.ai.backend.desc")}>
+        <Dropdown
+          value={aiBackend}
+          onChange={changeAiBackend}
+          options={[
+            { value: "auto", label: t("integrations.ai.backend.auto") },
+            { value: "api", label: t("integrations.ai.backend.api") },
+            { value: "cli", label: t("integrations.ai.backend.cli") },
+          ]}
+        />
+      </SettingRow>
+
+      <SettingRow label={t("integrations.ai.rescan")} desc={t("integrations.ai.rescan.desc")}>
+        <button type="button" className="settings-btn" onClick={() => refreshAi(true)}>
+          <RefreshCw size={13} />
+          <span>{t("ai.setup.rescanCli")}</span>
+        </button>
+      </SettingRow>
+
+      <AiCliGuide status={aiStatus} autoOpenToken={aiCliGuideOpenToken} />
+
+      {AI_PROVIDERS.map(({ id }, idx) => {
+        const st = aiStatus?.providers.find((p) => p.id === id);
+        const statusParts: string[] = [];
+        if (st?.has_api_key) statusParts.push(t("integrations.ai.keySaved"));
+        if (st?.cli_installed) statusParts.push(t("integrations.ai.cliDetected"));
+        const desc = statusParts.length > 0 ? statusParts.join(" · ") : t("ai.backend.none");
+        const modelEntries = modelsFor(id, models[id]);
+        const busy = aiBusyProvider === id;
+
+        return (
+          <SettingRow
+            key={id}
+            label={aiProviderLabel(id)}
+            desc={desc}
+            stacked
+            divider={idx < AI_PROVIDERS.length - 1}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, width: "100%" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <input
+                  type="password"
+                  className="settings-input"
+                  style={{ flex: 1, minWidth: 180 }}
+                  value={keyDrafts[id]}
+                  onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [id]: e.target.value }))}
+                  placeholder={
+                    st?.has_api_key
+                      ? t("ai.setup.keyReplacePlaceholder")
+                      : t("ai.setup.keyPlaceholder", { provider: aiProviderLabel(id) })
+                  }
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="settings-btn"
+                  disabled={busy || !keyDrafts[id].trim()}
+                  onClick={() => void handleSaveKey(id)}
+                >
+                  <span>{t("ai.setup.save")}</span>
+                </button>
+                {st?.has_api_key && (
+                  <button
+                    type="button"
+                    className="settings-btn"
+                    disabled={busy}
+                    onClick={() => void handleDeleteKey(id)}
+                    title={t("ai.setup.deleteKey")}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="settings-btn"
+                  onClick={() => invoke("ai_open_console", { provider: id }).catch(() => {})}
+                  title={t("ai.setup.getKey")}
+                >
+                  <ExternalLink size={13} />
+                </button>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <label className="toggle-switch" style={{ transform: "scale(0.8)", transformOrigin: "left center" }}>
+                    <input
+                      type="checkbox"
+                      checked={sessionOnlyMap[id]}
+                      onChange={(e) => setSessionOnlyMap((prev) => ({ ...prev, [id]: e.target.checked }))}
+                    />
+                    <span className="slider"></span>
+                  </label>
+                  <span style={{ fontSize: 12, opacity: 0.72 }}>{t("ai.setup.sessionOnly")}</span>
+                </div>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 12, opacity: 0.7 }}>{t("ai.setup.model")}:</span>
+                  <Dropdown
+                    value={models[id]}
+                    onChange={(val) => changeAiModel(id, val)}
+                    options={modelEntries.map((m) => ({ value: m.id, label: m.label }))}
+                  />
+                </div>
+              </div>
+            </div>
+          </SettingRow>
+        );
+      })}
+    </SettingGroup>
   );
 }

@@ -1,8 +1,22 @@
 import type { ReactNode } from "react";
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type Modifier,
+} from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, RotateCcw } from "lucide-react";
+
+const restrictToVertical: Modifier = ({ transform }) => ({
+  ...transform,
+  x: 0,
+});
 
 type Props = {
   ids: readonly string[];
@@ -35,8 +49,8 @@ function Row({
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
+    transform: CSS.Translate.toString(transform),
+    transition: isDragging ? "none" : transition,
     zIndex: isDragging ? 5 : undefined,
   };
   return (
@@ -72,7 +86,13 @@ export function OrderList({ ids, label, icon, onReorder, onReset, resetLabel, en
 
   return (
     <div className="panel-order-list">
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToVertical]}
+        autoScroll={{ layoutShiftCompensation: false, threshold: { x: 0, y: 0.12 } }}
+        onDragEnd={onDragEnd}
+      >
         <SortableContext items={list} strategy={verticalListSortingStrategy}>
           {list.map((id, index) => (
             <Row

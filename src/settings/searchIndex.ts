@@ -3,7 +3,9 @@ import type { SettingsTab } from "./types";
 export interface SearchableSetting {
   id: string;
   tab: SettingsTab;
+  subTab?: string;
   sectionId?: string;
+  targetId?: string;
   titleKey: string;
   descKey?: string;
   keywords: string[];
@@ -54,7 +56,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "general-memory-saver",
     tab: "general",
-    sectionId: "general-system",
+    sectionId: "general-advanced",
     titleKey: "general.memorySaver",
     descKey: "general.memorySaver.desc",
     keywords: ["memory", "ram", "bellek", "tasarruf", "saver"],
@@ -62,7 +64,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "general-direct-flip-protection",
     tab: "general",
-    sectionId: "general-system",
+    sectionId: "general-advanced",
     titleKey: "general.directFlipProtection",
     descKey: "general.directFlipProtection.desc",
     keywords: ["dwm", "direct-flip", "direct flip", "fullscreen", "game", "fps", "vrr", "gsync", "tam ekran", "oyun", "performans"],
@@ -70,7 +72,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "general-direct-flip-pause-hooks",
     tab: "general",
-    sectionId: "general-system",
+    sectionId: "general-advanced",
+    targetId: "setting-direct-flip-pause-hooks",
     titleKey: "general.directFlipPauseHooks",
     descKey: "general.directFlipPauseHooks.desc",
     keywords: ["game", "game mode", "hook", "input", "anti-cheat", "latency", "fullscreen", "oyun", "oyun modu", "klavye", "fare", "gecikme", "tam ekran"],
@@ -78,7 +81,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "general-webview-disable-gpu",
     tab: "general",
-    sectionId: "general-system",
+    sectionId: "general-advanced",
     titleKey: "general.webviewDisableGpu",
     descKey: "general.webviewDisableGpu.desc",
     keywords: ["gpu", "webview", "hardware", "donanim", "ram", "memory", "bellek", "performance", "performans"],
@@ -135,7 +138,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "appearance-scale",
     tab: "appearance",
-    sectionId: "appearance-theme",
+    sectionId: "appearance-display",
     titleKey: "appearance.scale",
     descKey: "appearance.scale.desc",
     keywords: ["scale", "ölçek", "boyut", "zoom", "size", "büyüt", "küçült"],
@@ -153,6 +156,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-enabled",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "notch.enabled",
     descKey: "notch.enabled.desc",
@@ -161,6 +165,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-mode",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "notch.behavior",
     descKey: "notch.behavior.desc",
@@ -169,6 +174,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-edge-area",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "edgeArea.label",
     descKey: "edgeArea.notch.desc",
@@ -177,6 +183,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-float",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "notch.float",
     descKey: "notch.float.desc",
@@ -185,6 +192,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-respect-workarea",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "notch.respectWorkArea",
     descKey: "notch.respectWorkArea.desc",
@@ -193,7 +201,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-panel-cc",
     tab: "notch",
-    sectionId: "notch-panels",
+    subTab: "panels",
+    sectionId: "notch-panel-order",
     titleKey: "notch.panelControlCenter",
     descKey: "notch.panelControlCenter.desc",
     keywords: ["control center", "denetim merkezi", "cc", "panel", "ses", "parlaklık"],
@@ -201,7 +210,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-panel-shelf",
     tab: "notch",
-    sectionId: "notch-panels",
+    subTab: "panels",
+    sectionId: "notch-panel-order",
     titleKey: "notch.panelShelf",
     descKey: "notch.panelShelf.desc",
     keywords: ["shelf", "raf", "dosya", "drop", "sürükle", "clipboard"],
@@ -209,7 +219,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-panel-status",
     tab: "notch",
-    sectionId: "notch-panels",
+    subTab: "panels",
+    sectionId: "notch-panel-order",
     titleKey: "notch.panelStatus",
     descKey: "notch.panelStatus.desc",
     keywords: ["status", "durum", "panel", "widget", "pil", "hava"],
@@ -217,6 +228,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-scroll-direction",
     tab: "notch",
+    subTab: "panels",
     sectionId: "notch-panels",
     titleKey: "notch.scrollDirection",
     descKey: "notch.scrollDirection.desc",
@@ -225,7 +237,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-panel-order",
     tab: "notch",
-    sectionId: "notch-panels",
+    subTab: "panels",
+    sectionId: "notch-panel-order",
     titleKey: "notch.panelOrder",
     descKey: "notch.panelOrder.desc",
     keywords: ["order", "sıra", "reorder", "sıralama", "paneller"],
@@ -233,6 +246,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-music",
     tab: "notch",
+    subTab: "music",
     sectionId: "notch-music",
     titleKey: "notch.musicMode",
     descKey: "notch.musicMode.desc",
@@ -241,6 +255,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-weather",
     tab: "notch",
+    subTab: "widgets",
     sectionId: "notch-widgets",
     titleKey: "notch.weather",
     descKey: "notch.weather.auto",
@@ -249,7 +264,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-date",
     tab: "notch",
-    sectionId: "notch-calendar",
+    subTab: "calendar",
+    sectionId: "notch-clock-date",
     titleKey: "notch.date",
     descKey: "notch.date.desc",
     keywords: ["date", "tarih", "clock", "saat", "gün", "day", "weekday"],
@@ -257,7 +273,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-date-format",
     tab: "notch",
-    sectionId: "notch-calendar",
+    subTab: "calendar",
+    sectionId: "notch-clock-date",
     titleKey: "notch.dateFormat",
     descKey: "notch.dateFormat.desc",
     keywords: ["date", "format", "tarih", "biçim", "weekday", "gün"],
@@ -265,22 +282,16 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-date-position",
     tab: "notch",
-    sectionId: "notch-calendar",
+    subTab: "calendar",
+    sectionId: "notch-clock-date",
     titleKey: "notch.datePosition",
     descKey: "notch.datePosition.desc",
     keywords: ["date", "position", "tarih", "konum", "left", "right", "sol", "sağ"],
   },
   {
-    id: "notch-agent",
-    tab: "notch",
-    sectionId: "notch-agent",
-    titleKey: "notch.agent.enable",
-    descKey: "notch.agent.enable.desc",
-    keywords: ["agent", "agent api", "agent api v2", "ajan", "yapay zeka", "claude", "claude code", "codex", "opencode", "ai", "ask", "soru", "hook", "mcp"],
-  },
-  {
     id: "notch-privacy-aura",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "meeting.privacyAura",
     descKey: "meeting.privacyAura.desc",
@@ -289,6 +300,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-hotkey",
     tab: "notch",
+    subTab: "widgets",
     sectionId: "notch-hotkeys",
     titleKey: "notch.hotkey",
     descKey: "notch.hotkey.desc",
@@ -297,6 +309,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-cycle-hotkey",
     tab: "notch",
+    subTab: "widgets",
     sectionId: "notch-hotkeys",
     titleKey: "notch.cycleHotkey",
     descKey: "notch.cycleHotkey.desc",
@@ -305,6 +318,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-open-with",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "notch.openWith",
     descKey: "notch.openWith.desc",
@@ -313,6 +327,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-position",
     tab: "notch",
+    subTab: "layout",
     sectionId: "notch-display",
     titleKey: "notch.position",
     descKey: "notch.position.desc",
@@ -321,6 +336,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-ai-hotkey",
     tab: "notch",
+    subTab: "widgets",
     sectionId: "notch-hotkeys",
     titleKey: "notch.aiHotkey",
     descKey: "notch.aiHotkey.desc",
@@ -329,6 +345,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "notch-mic-hotkey",
     tab: "notch",
+    subTab: "widgets",
     sectionId: "notch-hotkeys",
     titleKey: "meeting.micHotkey",
     descKey: "meeting.micHotkey.desc",
@@ -339,6 +356,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-mode",
     tab: "dock",
+    subTab: "behavior",
     sectionId: "dock-main",
     titleKey: "dock.behavior",
     descKey: "dock.behavior.desc",
@@ -347,6 +365,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-reserve-space",
     tab: "dock",
+    subTab: "behavior",
     sectionId: "dock-main",
     titleKey: "dock.reserveSpace",
     descKey: "dock.reserveSpace.desc",
@@ -355,6 +374,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-split-profiles",
     tab: "dock",
+    subTab: "behavior",
     sectionId: "dock-main",
     titleKey: "dock.splitProfiles",
     descKey: "dock.splitProfiles.desc",
@@ -363,6 +383,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-edge-area",
     tab: "dock",
+    subTab: "behavior",
     sectionId: "dock-main",
     titleKey: "edgeArea.label",
     descKey: "edgeArea.dock.desc",
@@ -371,6 +392,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-hide-on-start",
     tab: "dock",
+    subTab: "behavior",
     sectionId: "dock-main",
     titleKey: "dock.hideOnStart",
     descKey: "dock.hideOnStart.desc",
@@ -379,7 +401,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-preview",
     tab: "dock",
-    sectionId: "dock-shortcuts",
+    subTab: "behavior",
+    sectionId: "dock-interaction",
     titleKey: "dock.previews",
     descKey: "dock.previews.desc",
     keywords: ["preview", "önizleme", "thumbnail", "canlı", "hover", "pencere"],
@@ -387,6 +410,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-search-launcher",
     tab: "dock",
+    subTab: "items",
     sectionId: "dock-shortcuts",
     titleKey: "dock.searchLauncher",
     descKey: "dock.searchLauncher.desc",
@@ -451,6 +475,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-indicator",
     tab: "dock",
+    subTab: "style",
     sectionId: "dock-style",
     titleKey: "dock.indicator",
     descKey: "dock.indicator.desc",
@@ -459,7 +484,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-show-end-task",
     tab: "dock",
-    sectionId: "dock-style",
+    subTab: "menu",
+    sectionId: "dock-menu-items",
     titleKey: "dock.showEndTask",
     descKey: "dock.showEndTask.desc",
     keywords: ["end task", "görevi sonlandır", "sonlandır", "görev", "kapat", "kill", "force close", "terminate"],
@@ -467,6 +493,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-icon-only",
     tab: "dock",
+    subTab: "style",
     sectionId: "dock-style",
     titleKey: "dock.iconOnly",
     descKey: "dock.iconOnly.desc",
@@ -475,6 +502,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-strip-dark-plate",
     tab: "dock",
+    subTab: "style",
     sectionId: "dock-style",
     titleKey: "dock.stripDarkPlate",
     descKey: "dock.stripDarkPlate.desc",
@@ -483,7 +511,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-start-icon",
     tab: "dock",
-    sectionId: "dock-style",
+    subTab: "style",
+    sectionId: "dock-start-icon",
     titleKey: "dock.startIcon",
     descKey: "dock.startIcon.desc",
     keywords: ["start icon", "başlat", "logo", "fern", "windows"],
@@ -491,6 +520,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-float",
     tab: "dock",
+    subTab: "style",
     sectionId: "dock-style",
     titleKey: "dock.float",
     descKey: "dock.float.desc",
@@ -499,6 +529,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-menu-items",
     tab: "dock",
+    subTab: "menu",
     sectionId: "dock-menu-items",
     titleKey: "dock.section.menuItems",
     descKey: "dock.section.menuItems.desc",
@@ -507,6 +538,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "dock-hidden-apps",
     tab: "dock",
+    subTab: "menu",
     sectionId: "dock-hidden-apps",
     titleKey: "dock.hiddenApps",
     descKey: "dock.hiddenApps.desc",
@@ -517,6 +549,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-volume",
     tab: "overlays",
+    subTab: "hud",
     sectionId: "overlays-main",
     titleKey: "overlays.volume",
     descKey: "overlays.volume.desc",
@@ -525,6 +558,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-brightness",
     tab: "overlays",
+    subTab: "hud",
     sectionId: "overlays-main",
     titleKey: "overlays.brightness",
     descKey: "overlays.brightness.desc",
@@ -533,7 +567,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-edge-area",
     tab: "overlays",
-    sectionId: "overlays-main",
+    subTab: "hud",
+    sectionId: "overlays-edge",
     titleKey: "edgeArea.label",
     descKey: "edgeArea.overlay.desc",
     keywords: ["edge", "hover", "narrow", "full", "corner", "kenar", "tetikleme", "yakını", "alan", "overlay", "bindirme", "volume", "brightness", "ses", "parlaklık"],
@@ -541,6 +576,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-media-toast",
     tab: "overlays",
+    subTab: "toast",
     sectionId: "overlays-media-toast",
     titleKey: "overlays.mediaToast.enabled",
     descKey: "overlays.mediaToast.enabled.desc",
@@ -549,6 +585,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-media-toast-fullscreen",
     tab: "overlays",
+    subTab: "toast",
     sectionId: "overlays-media-toast",
     titleKey: "overlays.mediaToast.overFullscreen",
     descKey: "overlays.mediaToast.overFullscreen.desc",
@@ -557,7 +594,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-media-toast-prev-hotkey",
     tab: "overlays",
-    sectionId: "overlays-media-toast",
+    subTab: "toast",
+    sectionId: "overlays-media-hotkeys",
     titleKey: "overlays.mediaToast.prevHotkey",
     descKey: "overlays.mediaToast.prevHotkey.desc",
     keywords: ["media", "spotify", "toast", "shortcut", "hotkey", "previous", "prev", "skip", "şarkı", "kısayol", "önceki"],
@@ -565,7 +603,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "overlays-media-toast-next-hotkey",
     tab: "overlays",
-    sectionId: "overlays-media-toast",
+    subTab: "toast",
+    sectionId: "overlays-media-hotkeys",
     titleKey: "overlays.mediaToast.nextHotkey",
     descKey: "overlays.mediaToast.nextHotkey.desc",
     keywords: ["media", "spotify", "toast", "shortcut", "hotkey", "next", "skip", "şarkı", "kısayol", "sonraki"],
@@ -575,14 +614,16 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-agent-api",
     tab: "integrations",
+    subTab: "agent",
     sectionId: "integrations-agents",
     titleKey: "notch.agent.enable",
     descKey: "integrations.agent.desc",
-    keywords: ["agent", "agent api", "agent api v2", "ajan", "claude code", "codex", "opencode", "hooks", "mcp", "yapay zeka", "entegre", "entegrasyonlar"],
+    keywords: ["agent", "agent api", "agent api v2", "ajan", "claude", "claude code", "codex", "opencode", "ai", "ask", "soru", "hook", "hooks", "mcp", "yapay zeka", "entegre", "entegrasyonlar"],
   },
   {
     id: "integrations-agent-sounds",
     tab: "integrations",
+    subTab: "agent",
     sectionId: "integrations-agents",
     titleKey: "notch.agent.sounds",
     descKey: "notch.agent.sounds.desc",
@@ -591,6 +632,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-agent-mascot",
     tab: "integrations",
+    subTab: "agent",
     sectionId: "integrations-agents",
     titleKey: "notch.agent.mascot",
     descKey: "notch.agent.mascot.desc",
@@ -599,6 +641,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-agent-keep-visible",
     tab: "integrations",
+    subTab: "agent",
     sectionId: "integrations-agents",
     titleKey: "notch.agent.keepVisible",
     descKey: "notch.agent.keepVisible.desc",
@@ -607,6 +650,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-ai-provider",
     tab: "integrations",
+    subTab: "ai-chat",
     sectionId: "integrations-ai-chat",
     titleKey: "integrations.ai.provider",
     descKey: "integrations.ai.provider.desc",
@@ -615,6 +659,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-ai-backend",
     tab: "integrations",
+    subTab: "ai-chat",
     sectionId: "integrations-ai-chat",
     titleKey: "integrations.ai.backend",
     descKey: "integrations.ai.backend.desc",
@@ -623,6 +668,7 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-ai-rescan",
     tab: "integrations",
+    subTab: "ai-chat",
     sectionId: "integrations-ai-chat",
     titleKey: "integrations.ai.rescan",
     descKey: "integrations.ai.rescan.desc",
@@ -631,16 +677,18 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "integrations-clients",
     tab: "integrations",
+    subTab: "clients",
     sectionId: "integrations-clients",
     titleKey: "integrations.clients.group",
     descKey: "integrations.refresh.desc",
     keywords: ["agent api", "agent api v2", "cli", "hooks", "claude code", "codex", "opencode", "bağlı", "entegrasyon"],
   },
 
-  // Diagnostics Tab
+  // About Tab (Overview, Backup & Diagnostics)
   {
     id: "diagnostics-copy",
-    tab: "diagnostics",
+    tab: "about",
+    subTab: "diagnostics",
     sectionId: "diagnostics-system",
     titleKey: "about.diagnostics.copy",
     descKey: "about.diagnostics.desc",
@@ -648,7 +696,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   },
   {
     id: "diagnostics-logs",
-    tab: "diagnostics",
+    tab: "about",
+    subTab: "diagnostics",
     sectionId: "diagnostics-system",
     titleKey: "about.logs",
     descKey: "about.logs.desc",
@@ -656,23 +705,26 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   },
   {
     id: "diagnostics-icons",
-    tab: "diagnostics",
+    tab: "about",
+    subTab: "diagnostics",
     sectionId: "diagnostics-maintenance",
     titleKey: "about.icons",
     descKey: "about.icons.desc",
     keywords: ["clear icons", "önbellek", "simge", "cache", "yenile"],
   },
-
-  // About Tab
   {
     id: "about-version",
     tab: "about",
+    subTab: "overview",
+    sectionId: "about-updates",
     titleKey: "about.update.check",
     keywords: ["version", "sürüm", "güncelleme", "update"],
   },
   {
     id: "about-backup",
     tab: "about",
+    subTab: "backup",
+    sectionId: "about-backup",
     titleKey: "about.export",
     descKey: "about.export.desc",
     keywords: ["backup", "yedek", "dışa aktar", "içe aktar", "export", "import"],
@@ -680,6 +732,8 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
   {
     id: "about-reset",
     tab: "about",
+    subTab: "backup",
+    sectionId: "about-danger",
     titleKey: "about.reset",
     descKey: "about.reset.desc",
     keywords: ["reset", "sıfırla", "varsayılan"],
