@@ -1,7 +1,8 @@
 import type React from 'react';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
+import { AppWindow, Check, FolderOpen, Plus, Search, X } from 'lucide-react';
 import { useT, localizeAppName } from '../i18n';
 import type { AppInfo } from './types';
 import { itemKey, isSameApp } from './identity';
@@ -28,6 +29,7 @@ export function AddAppPopup({
   isPickingProgramRef?: React.MutableRefObject<boolean>;
 }) {
   const t = useT();
+  const reducedMotion = useReducedMotion();
   const [apps, setApps] = useState<AppInfo[]>(() => cachedInstalledApps ?? []);
 
   const handleBrowse = async () => {
@@ -91,9 +93,9 @@ export function AddAppPopup({
     [runningApps, pinned]
   );
 
-  const sections = useMemo(() => {
+  const flat = useMemo(() => {
     const s = debouncedSearch.trim().toLowerCase();
-    // No query: running apps, then everything installed, minus what's pinned.
+    // No query: running apps first, then everything installed, minus what's pinned.
     // The backend already drops helper entries.
     if (!s) {
       const runningIds = new Set(runningSuggestions.map((a) => itemKey(a)));
@@ -105,11 +107,7 @@ export function AddAppPopup({
             !runningIds.has(itemKey(a))
         )
         .slice(0, 60);
-      const out: { title: string | null; items: AppInfo[] }[] = [];
-      if (runningSuggestions.length > 0)
-        out.push({ title: t("dockmenu.running"), items: runningSuggestions });
-      if (rest.length > 0) out.push({ title: t("dockmenu.allApps"), items: rest });
-      return out;
+      return [...runningSuggestions, ...rest];
     }
     const starts: AppInfo[] = [];
     const contains: AppInfo[] = [];
@@ -131,12 +129,8 @@ export function AddAppPopup({
     const byName = (x: AppInfo, y: AppInfo) => x.name.localeCompare(y.name);
     starts.sort(byName);
     contains.sort(byName);
-    return [{ title: null, items: [...starts, ...contains].slice(0, 50) }];
+    return [...starts, ...contains].slice(0, 50);
   }, [apps, debouncedSearch, pinned, runningApps, runningSuggestions]);
-
-  // Flat selectable list; section headers are not selectable.
-  const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
-  const flatIndex = useMemo(() => new Map(flat.map((a, i) => [a, i])), [flat]);
 
   // Keep selection in range as results narrow.
   useEffect(() => {
@@ -266,36 +260,34 @@ export function AddAppPopup({
     return () => observer.disconnect();
   }, [flat, loading]);
 
+  const selectedApp = flat[selectedIndex];
+  const selectedAlreadyPinned = selectedApp
+    ? pinned.some((p) => isSameApp(p, selectedApp))
+    : false;
+
   return (
     <div className="add-popup-anchor" style={{ zoom: scale, bottom }}>
       <motion.div
         ref={containerRef}
         className="add-app-popup"
         style={{ transformOrigin: "bottom center" }}
-        initial={{ opacity: 0, scaleY: 0 }}
-        animate={{ opacity: 1, scaleY: 1 }}
-        exit={{ opacity: 0, scaleY: 0, transition: { duration: 0.16, ease: "easeIn" } }}
-        transition={{
-          opacity: { duration: 0.15 },
-          scaleY: { type: "spring", stiffness: 300, damping: 28, mass: 0.9 }
-        }}
+        initial={reducedMotion ? false : { opacity: 0, scale: 0.985, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={
+          reducedMotion
+            ? { opacity: 0 }
+            : { opacity: 0, scale: 0.985, y: 4, transition: { duration: 0.12, ease: "easeIn" } }
+        }
+        transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="popup-search-row">
-          <svg
+          <Search
             className="popup-search-icon"
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
+            size={16}
+            strokeWidth={2}
+            aria-hidden="true"
+          />
           <input
             ref={inputRef}
             type="text"
@@ -303,11 +295,38 @@ export function AddAppPopup({
             placeholder={t("dockmenu.searchApps")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
           />
+          {search.length > 0 && (
+            <button
+              type="button"
+              tabIndex={-1}
+              className="popup-clear-btn"
+              aria-label={t("launcher.clearSearch")}
+              onClick={() => {
+                setSearch("");
+                setDebouncedSearch("");
+                inputRef.current?.focus();
+              }}
+            >
+              <X size={13} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            className="popup-esc-pill"
+            aria-label={t("launcher.hint.close")}
+            onClick={onClose}
+          >
+            ESC
+          </button>
         </div>
-        <div className="popup-apps-scroll" ref={listRef}>
+        <div className="popup-apps-scroll" ref={listRef} role="listbox">
           {loading ? (
-            <div aria-hidden>
+            <div className="popup-skeleton-list" aria-hidden>
               {Array.from({ length: 8 }, (_, i) => (
                 <div className="popup-app-row popup-skeleton-row" key={i}>
                   <div className="popup-app-icon popup-skeleton-box" />
@@ -316,47 +335,55 @@ export function AddAppPopup({
               ))}
             </div>
           ) : flat.length > 0 ? (
-            sections.map((sec) => (
-              <div key={sec.title ?? "all"}>
-                {sec.title && <div className="popup-section-label">{sec.title}</div>}
-                {sec.items.map((app) => {
-                  const gi = flatIndex.get(app) ?? 0;
-                  const icon = app.icon || listIcons[app.path];
-                  const alreadyPinned = pinned.some((p) => isSameApp(p, app));
-                  return (
-                    <div
-                      key={`${app.path}::${app.name}`}
-                      data-idx={gi}
-                      className={`popup-app-row${gi === selectedIndex ? " selected" : ""}${alreadyPinned ? " is-pinned" : ""}`}
-                      onClick={() => (alreadyPinned ? onClose() : onAdd(app))}
-                      onMouseEnter={() => {
-                        selectionSourceRef.current = "mouse";
-                        setSelectedIndex(gi);
-                      }}
-                    >
-                      <div className="popup-app-icon">
-                        {icon ? (
-                          <img
-                            key={icon}
-                            src={icon}
-                            alt=""
-                            draggable={false}
-                            style={{ opacity: 0 }}
-                            onLoad={(e) => {
-                              e.currentTarget.style.opacity = "1";
-                            }}
-                          />
-                        ) : (
-                          <span className="popup-app-initial">{app.name[0]}</span>
-                        )}
-                      </div>
-                      <span className="popup-app-name">{localizeAppName(app.name)}</span>
-                      <span className="popup-app-pin">{alreadyPinned ? "✓" : "+"}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            ))
+            flat.map((app, idx) => {
+              const icon = app.icon || listIcons[app.path];
+              const alreadyPinned = pinned.some((p) => isSameApp(p, app));
+              const isRunning =
+                app.is_running || runningApps.some((r) => isSameApp(r, app));
+              const isSelected = idx === selectedIndex;
+              return (
+                <div
+                  key={`${app.path}::${app.name}`}
+                  data-idx={idx}
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`popup-app-row${isSelected ? " selected" : ""}${alreadyPinned ? " is-pinned" : ""}`}
+                  onClick={() => (alreadyPinned ? onClose() : onAdd(app))}
+                  onMouseEnter={() => {
+                    selectionSourceRef.current = "mouse";
+                    setSelectedIndex(idx);
+                  }}
+                >
+                  <div className={`popup-app-icon${icon ? " has-icon" : ""}`}>
+                    {icon ? (
+                      <img
+                        key={icon}
+                        src={icon}
+                        alt=""
+                        draggable={false}
+                        style={{ opacity: 0 }}
+                        onLoad={(e) => {
+                          e.currentTarget.style.opacity = "1";
+                        }}
+                      />
+                    ) : (
+                      <AppWindow size={15} strokeWidth={2} aria-hidden="true" />
+                    )}
+                  </div>
+                  <span className="popup-app-name">{localizeAppName(app.name)}</span>
+                  {isRunning && (
+                    <span className="popup-running-dot" aria-hidden="true" />
+                  )}
+                  <span className="popup-app-pin" aria-hidden="true">
+                    {alreadyPinned ? (
+                      <Check size={14} strokeWidth={2.4} />
+                    ) : (
+                      <Plus size={14} strokeWidth={2.2} />
+                    )}
+                  </span>
+                </div>
+              );
+            })
           ) : (
             <div className="popup-empty">
               {debouncedSearch.trim()
@@ -365,8 +392,32 @@ export function AddAppPopup({
             </div>
           )}
         </div>
-        <div className="popup-browse-row" onClick={handleBrowse}>
-          {t("dockmenu.browseProgram")}
+        <div className="popup-footer">
+          <button
+            type="button"
+            tabIndex={-1}
+            className="popup-browse-btn"
+            onClick={handleBrowse}
+          >
+            <FolderOpen size={13} strokeWidth={2} aria-hidden="true" />
+            <span>{t("dockmenu.browseProgram")}</span>
+          </button>
+          {flat.length > 0 && (
+            <div className="popup-footer-hints">
+              <span className="popup-hint">
+                <span className="popup-kbd-group">
+                  <kbd>↑</kbd>
+                  <kbd>↓</kbd>
+                </span>
+              </span>
+              {!selectedAlreadyPinned && (
+                <span className="popup-hint is-primary">
+                  <kbd>↵</kbd>
+                  <span>{t("dockmenu.pin")}</span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </motion.div>
     </div>

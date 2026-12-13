@@ -150,7 +150,11 @@ const Dock = memo(function Dock() {
   );
   const displayName = (app: AppInfo) =>
     resolveDockDisplayName(app, itemKey(app), dockNames, (name) =>
-      app.path === 'fern-settings' && name === 'Settings' ? t('settings.title') : localizeAppName(name)
+      app.path === 'fern-settings' && name === 'Settings'
+        ? t('settings.title')
+        : app.path === 'fern-calendar' && name === 'Calendar'
+          ? t('calendar.title')
+          : localizeAppName(name)
     );
   const saveName = (app: AppInfo, name: string) => {
     const next = applyDockNameOverride(dockNames, itemKey(app), localizeAppName(app.name), name);
@@ -769,6 +773,7 @@ const Dock = memo(function Dock() {
   }, [isDragging, windowsPollMs]);
 
   const fetchIcon = async (path: string, name?: string, hwnd?: number, retryCount = 0) => {
+    if (path === 'fern-calendar') return;
     const isHost = isBrowserHost(path);
     const cacheKey = isHost && name ? `${path}:${name.toLowerCase()}` : (hwnd ? `${path}-${hwnd}` : path);
     
@@ -1557,7 +1562,11 @@ const Dock = memo(function Dock() {
     const isHost = isBrowserHost(app.path);
     const cacheKey = isHost ? `${app.path}:${app.name.toLowerCase()}` : (app.hwnd ? `${app.path}-${app.hwnd}` : app.path);
     const allowPathFallback = !isHost || !app.is_running;
-    const icon = customIcons[cacheKey] || (allowPathFallback && customIcons[app.path]) || iconsRef.current[cacheKey] || (allowPathFallback && iconsRef.current[app.path]) || app.icon;
+    const customIcon = customIcons[cacheKey] || (allowPathFallback ? customIcons[app.path] : undefined);
+    if (app.path === 'fern-calendar' && !customIcon) {
+      return <CalendarIcon />;
+    }
+    const icon = customIcon || iconsRef.current[cacheKey] || (allowPathFallback && iconsRef.current[app.path]) || app.icon;
     const isFernOrSettings = isFernWindow(app);
     return (icon || isFernOrSettings) ? (
       <DockAppIcon src={isFernOrSettings ? "/fern.png" : (icon ?? undefined)} alt={displayName(app)} fern={isFernOrSettings} />
@@ -1993,18 +2002,18 @@ const Dock = memo(function Dock() {
                   {volumeHuds[itemKey(app)]?.visible && (
                     <motion.div
                       className="dock-app-volume-hud"
-                      initial={{ opacity: 0, y: 6, scale: 0.92 }}
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 3, scale: 0.95, transition: { duration: 0.1 } }}
-                      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                      exit={{ opacity: 0, y: 3, scale: 0.97, transition: { duration: 0.1, ease: 'easeIn' } }}
+                      transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
                     >
                       <div className="dock-app-volume-hud-header">
                         {volumeHuds[itemKey(app)].muted || volumeHuds[itemKey(app)].currentVol === 0 ? (
-                          <VolumeX size={12} className="dock-app-volume-hud-icon muted" />
+                          <VolumeX size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon muted" />
                         ) : volumeHuds[itemKey(app)].currentVol < 0.5 ? (
-                          <Volume1 size={12} className="dock-app-volume-hud-icon" />
+                          <Volume1 size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon" />
                         ) : (
-                          <Volume2 size={12} className="dock-app-volume-hud-icon" />
+                          <Volume2 size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon" />
                         )}
                         <span className="dock-app-volume-hud-pct">
                           {Math.round(volumeHuds[itemKey(app)].currentVol * 100)}%
@@ -2122,18 +2131,18 @@ const Dock = memo(function Dock() {
                     {volumeHuds[itemKey(app)]?.visible && (
                       <motion.div
                         className="dock-app-volume-hud"
-                        initial={{ opacity: 0, y: 6, scale: 0.92 }}
+                        initial={{ opacity: 0, y: 6, scale: 0.96 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 3, scale: 0.95, transition: { duration: 0.1 } }}
-                        transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                        exit={{ opacity: 0, y: 3, scale: 0.97, transition: { duration: 0.1, ease: 'easeIn' } }}
+                        transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
                       >
                         <div className="dock-app-volume-hud-header">
                           {volumeHuds[itemKey(app)].muted || volumeHuds[itemKey(app)].currentVol === 0 ? (
-                            <VolumeX size={12} className="dock-app-volume-hud-icon muted" />
+                            <VolumeX size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon muted" />
                           ) : volumeHuds[itemKey(app)].currentVol < 0.5 ? (
-                            <Volume1 size={12} className="dock-app-volume-hud-icon" />
+                            <Volume1 size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon" />
                           ) : (
-                            <Volume2 size={12} className="dock-app-volume-hud-icon" />
+                            <Volume2 size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon" />
                           )}
                           <span className="dock-app-volume-hud-pct">
                             {Math.round(volumeHuds[itemKey(app)].currentVol * 100)}%
@@ -2242,18 +2251,18 @@ const Dock = memo(function Dock() {
                   {volumeHuds[itemKey(app)]?.visible && (
                     <motion.div
                       className="dock-app-volume-hud"
-                      initial={{ opacity: 0, y: 6, scale: 0.92 }}
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 3, scale: 0.95, transition: { duration: 0.1 } }}
-                      transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                      exit={{ opacity: 0, y: 3, scale: 0.97, transition: { duration: 0.1, ease: 'easeIn' } }}
+                      transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
                     >
                       <div className="dock-app-volume-hud-header">
                         {volumeHuds[itemKey(app)].muted || volumeHuds[itemKey(app)].currentVol === 0 ? (
-                          <VolumeX size={12} className="dock-app-volume-hud-icon muted" />
+                          <VolumeX size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon muted" />
                         ) : volumeHuds[itemKey(app)].currentVol < 0.5 ? (
-                          <Volume1 size={12} className="dock-app-volume-hud-icon" />
+                          <Volume1 size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon" />
                         ) : (
-                          <Volume2 size={12} className="dock-app-volume-hud-icon" />
+                          <Volume2 size={13} strokeWidth={2.1} aria-hidden="true" className="dock-app-volume-hud-icon" />
                         )}
                         <span className="dock-app-volume-hud-pct">
                           {Math.round(volumeHuds[itemKey(app)].currentVol * 100)}%
