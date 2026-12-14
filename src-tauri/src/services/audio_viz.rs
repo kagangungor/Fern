@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use crate::types::*;
 use crate::state::*;
 use crate::utils::*;
@@ -219,6 +219,8 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                         }
 
                         let mut device_invalidated = false;
+                        // Only the newest frame of a wake-up is visible, so the rest are not sent.
+                        let mut latest_frame: Option<[f32; NUM_BANDS]> = None;
                         loop {
                             let packet_length = match capture_client.GetNextPacketSize() {
                                 Ok(len) => len,
@@ -292,12 +294,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                                             output[band_idx] = output[band_idx].clamp(0.18, 1.0);
                                             prev_values[band_idx] = output[band_idx];
                                         }
-                                        let payload = AudioVisualizationData { frequencies: output.to_vec() };
-                                        for (label, _) in app_handle.webview_windows() {
-                                            if crate::state::is_notch_label(&label) {
-                                                let _ = app_handle.emit_to(label.as_str(), "audio-visualization", payload.clone());
-                                            }
-                                        }
+                                        latest_frame = Some(output);
                                         buffer_pos = 0;
                                     }
                                 }
@@ -305,6 +302,19 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                             }
                         }
                         
+                        if let Some(frame) = latest_frame {
+                            let payload = AudioVisualizationData { frequencies: frame.to_vec() };
+                            // One emit for every notch: Tauri evals each emit into every webview that listens
+                            // to the event, so a separate emit per notch reached each notch once per monitor.
+                            let _ = app_handle.emit_filter("audio-visualization", payload, |target| match target {
+                                tauri::EventTarget::AnyLabel { label }
+                                | tauri::EventTarget::Window { label }
+                                | tauri::EventTarget::Webview { label }
+                                | tauri::EventTarget::WebviewWindow { label } => crate::state::is_notch_label(label),
+                                _ => false,
+                            });
+                        }
+
                         if device_invalidated {
                             return Err("Device invalidated".into());
                         }

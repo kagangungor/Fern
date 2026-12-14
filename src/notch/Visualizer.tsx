@@ -1,35 +1,41 @@
-import { memo, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { memo, useEffect, useRef } from "react";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+
+const IDLE_LEVEL = 0.18;
 
 export const Visualizer = memo(function Visualizer({ isPlaying, bars = 5, height = 20 }: { isPlaying: boolean; bars?: number; height?: number }) {
-  const [audioData, setAudioData] = useState<number[]>(new Array(bars).fill(0.18));
+  const barRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
-    if (!isPlaying) {
-      setAudioData(new Array(bars).fill(0.18));
-      return;
-    }
+    if (!isPlaying) return;
 
-    const unlisten = listen<{ frequencies: number[] }>("audio-visualization", (event) => {
-      let data = event.payload.frequencies;
-      if (data.length > bars) data = data.slice(0, bars);
-      while (data.length < bars) data.push(0.18);
-      setAudioData(data);
+    // Scoped to this window: a global listener also gets the frames sent to the other monitors' notches.
+    // Frames arrive ~20/s, so bars are written directly instead of re-rendering through React state.
+    let active = true;
+    const unlisten = getCurrentWebviewWindow().listen<{ frequencies: number[] }>("audio-visualization", (event) => {
+      if (!active) return;
+      const data = event.payload.frequencies;
+      for (let i = 0; i < bars; i++) {
+        const bar = barRefs.current[i];
+        if (bar) bar.style.transform = `scaleY(${Math.max(0.2, data[i] ?? IDLE_LEVEL)})`;
+      }
     });
 
     return () => {
+      active = false;
       unlisten.then(fn => fn());
     };
   }, [isPlaying, bars]);
 
   return (
     <div className="visualizer-horizontal" style={{ height: `${height}px`, width: `${bars * 6}px` }}>
-      {audioData.map((value, i) => (
+      {Array.from({ length: bars }, (_, i) => (
         <div
           key={i}
+          ref={el => { barRefs.current[i] = el; }}
           className="bar-horizontal"
           style={{
-            transform: `scaleY(${isPlaying ? Math.max(0.2, value) : 0.1})`,
+            transform: `scaleY(${isPlaying ? Math.max(0.2, IDLE_LEVEL) : 0.1})`,
             opacity: isPlaying ? 0.95 : 0.5,
             transition: "transform 75ms linear, opacity 150ms ease",
           }}
