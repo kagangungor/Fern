@@ -5,9 +5,19 @@ import svgr from "vite-plugin-svgr";
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
+// Dev only: React's development build records every component render with performance.measure,
+// and the browser keeps those entries forever, so long `tauri dev` sessions grow by MBs a minute.
+const clearDevPerformanceEntries = {
+  name: "clear-dev-performance-entries",
+  apply: "serve" as const,
+  transformIndexHtml: () => [
+    { tag: "script", children: "setInterval(() => performance.clearMeasures(), 10000);", injectTo: "head" as const },
+  ],
+};
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react(), svgr()],
+  plugins: [react(), svgr(), clearDevPerformanceEntries],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

@@ -51,6 +51,8 @@ mod ai;
 mod platform;
 mod settings_schema;
 mod media_toast;
+#[cfg(debug_assertions)]
+mod webview_stats;
 
 use tauri::Manager;
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
@@ -440,6 +442,8 @@ fn main() {
             }
 
             watch_webview_processes(app.handle());
+            #[cfg(debug_assertions)]
+            webview_stats::start(app.handle().clone());
             setup_mouse_hook(app.handle().clone());
             diagnostics::watch_main_thread(app.handle().clone());
             setup_display_change_monitor(app.handle().clone());

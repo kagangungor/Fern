@@ -29,6 +29,8 @@ cd src-tauri && cargo test --bin fern
 
 To try a release build, run `bun run tauri build --no-bundle`. The exe is `src-tauri/target/release/fern.exe`.
 
+To look into memory or CPU use, start a dev build with `FERN_WEBVIEW_STATS=1` set (PowerShell: `$env:FERN_WEBVIEW_STATS=1; bun run tauri dev`). Every 5 minutes the log then gets `webview-stats:` lines with each window's memory, CPU and most re-rendered components. Debug builds only.
+
 ## Pull requests
 
 - Keep one change per pull request. A small, focused change is reviewed much faster.
