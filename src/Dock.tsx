@@ -79,6 +79,7 @@ const ITEM_ANIMATE = { opacity: 1, scale: 1 };
 const ITEM_EXIT = { opacity: 0, scale: 0.8, transition: { duration: 0.15 } };
 
 const tourDockAction = () => { emit('tour-dock-action').catch(() => {}); };
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 const Dock = memo(function Dock() {
   const rest = useRestState();
@@ -94,6 +95,8 @@ const Dock = memo(function Dock() {
   const [trayAppNames, setTrayAppNames] = useState<string[]>([]);
   const [activeApps, setActiveApps] = useState<AppInfo[]>([]);
   const iconsRef = useRef<Record<string, string>>({});
+  // Per-window icon keys, dropped once their window is gone.
+  const windowIconKeysRef = useRef<Set<string>>(new Set());
   const [, setIconsTick] = useState(0); 
   const [dockMode, setDockMode] = useState(() => {
     const raw = localStorage.getItem("fern-dock-mode") || "smart";
@@ -727,14 +730,23 @@ const Dock = memo(function Dock() {
       const running = await invoke<AppInfo[]>('get_active_windows');
       // Drop out-of-order responses, an old poll must not bring back closed apps.
       if (seq !== pollSeq) return;
-      setActiveApps(running);
+      // Polls mostly return what is already shown; keeping the old arrays then skips a re-render of the whole dock.
+      setActiveApps(prev => sameJson(prev, running) ? prev : running);
 
       setActiveOrder(prev => {
         const newPaths = running.map(r => appIdentity(r.path, r.executable, r.name));
         const existingPaths = prev.filter(p => newPaths.includes(p));
         const addedPaths = newPaths.filter(p => !prev.includes(p));
-        return [...existingPaths, ...addedPaths];
+        const next = [...existingPaths, ...addedPaths];
+        return sameJson(prev, next) ? prev : next;
       });
+
+      const liveWindowKeys = new Set(running.filter(app => app.hwnd).map(app => `${app.path}-${app.hwnd}`));
+      for (const key of windowIconKeysRef.current) {
+        if (liveWindowKeys.has(key)) continue;
+        windowIconKeysRef.current.delete(key);
+        delete iconsRef.current[key];
+      }
 
       running.forEach(app => fetchIcon(app.path, app.name, app.hwnd));
     };
@@ -782,6 +794,7 @@ const Dock = memo(function Dock() {
       const icon = await invoke<string | null>('get_app_icon', { path, name: name || null, hwnd: hwnd || null });
       if (icon) {
         iconsRef.current[cacheKey] = icon;
+        if (!isHost && hwnd) windowIconKeysRef.current.add(cacheKey);
         if (!isHost) iconsRef.current[path] = icon;
         setIconsTick(t => t + 1);
       } else if (!hwnd && retryCount < 3) {
@@ -803,6 +816,7 @@ const Dock = memo(function Dock() {
     try {
       await invoke('clear_icon_cache');
       iconsRef.current = {};
+      windowIconKeysRef.current.clear();
       setIconsTick(t => t + 1);
       pinnedApps.forEach(app => fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined));
     } catch (e) {
@@ -907,7 +921,9 @@ const Dock = memo(function Dock() {
   };
 
   useEffect(() => {
-    const pollTray = () => invoke<string[]>('get_tray_app_names').then(setTrayAppNames).catch(() => {});
+    const pollTray = () => invoke<string[]>('get_tray_app_names')
+      .then(names => setTrayAppNames(prev => sameJson(prev, names) ? prev : names))
+      .catch(() => {});
     pollTray();
     const id = setInterval(pollTray, 5000);
     return () => clearInterval(id);
