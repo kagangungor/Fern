@@ -215,10 +215,11 @@ pub(super) fn toggle_start_menu() {
         return;
     }
     LAST_START_TOGGLE_MS.store(now, Ordering::Relaxed);
-    let open_at_press = crate::state::START_OPEN_AT_PRESS.swap(false, Ordering::Relaxed);
+    let foreground_at_press = crate::state::FOREGROUND_AT_PRESS.swap(0, Ordering::Relaxed);
 
     tauri::async_runtime::spawn_blocking(move || {
         use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_LWIN};
+        let open_at_press = foreground_at_press != 0 && is_start_menu_window(HWND(foreground_at_press as *mut _));
         if is_start_menu_open() {
             send_key_tap(VK_ESCAPE, 0);
         } else if !open_at_press && !ask_explorer_to_open_start() {

@@ -598,7 +598,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
         }
     }
     if code >= 0 && wparam.0 == WM_LBUTTONDOWN as usize && !SHUTTING_DOWN.load(Ordering::Relaxed) {
-        crate::state::START_OPEN_AT_PRESS.store(crate::commands::is_start_menu_open(), Ordering::Relaxed);
+        crate::state::FOREGROUND_AT_PRESS.store(windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize, Ordering::Relaxed);
         let pt = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
         if in_show_desktop_corner(pt.x, pt.y) {
             std::thread::spawn(|| crate::commands::send_win_chord(windows::Win32::UI::Input::KeyboardAndMouse::VK_D));

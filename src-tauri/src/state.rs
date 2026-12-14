@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicI64}, Mutex, OnceLock};
+use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicI64, AtomicIsize}, Mutex, OnceLock};
 use std::sync::mpsc::Sender;
 use std::collections::HashMap;
 use crate::types::{SystemCommand, IntRect, AppInfo, MediaInfo};
@@ -13,7 +13,9 @@ pub static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 pub static RELAUNCHED: AtomicBool = AtomicBool::new(false);
 pub static KEYBOARD_FOCUS_LABEL: Mutex<Option<String>> = Mutex::new(None);
 pub static LAST_MEDIA: Mutex<Option<MediaInfo>> = Mutex::new(None);
-pub static START_OPEN_AT_PRESS: AtomicBool = AtomicBool::new(false);
+/// The foreground window at the last left press. The mouse hook only records it, checking whether
+/// it is Start there would slow down every click in the system.
+pub static FOREGROUND_AT_PRESS: AtomicIsize = AtomicIsize::new(0);
 
 macro_rules! label_map {
     ($fn_name:ident, $val_ty:ty) => {
