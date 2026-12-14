@@ -28,6 +28,8 @@ export interface MediaInfo {
   duration_ms?: number;
   seek_enabled?: boolean;
   position_updated_at?: number;
+  /** Sent instead of `artwork` when it hasn't changed since the last update. */
+  artwork_unchanged?: boolean;
 }
 
 // A device that just connected or disconnected, shown briefly in the Dynamic Island

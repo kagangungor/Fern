@@ -42,9 +42,8 @@ import {
 import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, VolumeLowIcon, VolumeHighIcon, VolumeLevelIcon, MusicNoteIcon } from "./icons";
 import { CompactMediaPlayer } from "./CompactMediaPlayer";
 import { artAccent } from "./music/palette";
-import { SyncedLyricsView } from "./components/SyncedLyricsView";
+import { LiveSyncedLyricsView } from "./components/SyncedLyricsView";
 import { useLyrics } from "./hooks/useLyrics";
-import { useMediaPosition } from "./hooks/useMediaPosition";
 import { useWeather } from "./hooks/useWeather";
 import { useSettingsSync } from "./hooks/useSettingsSync";
 import { useTrailingThrottle } from "./hooks/useTrailingThrottle";
@@ -716,10 +715,6 @@ function App() {
     isLyricsOpen && mediaInfo.has_media && settingsMusicModeEnabled && fernMode === 'music',
     settingsLyricsEnabled
   );
-  const {
-    displayPosition: classicDisplayPosition,
-    handleSeekToMs: handleClassicLyricsSeek,
-  } = useMediaPosition(mediaInfo, isPlaying);
 
   const refreshNotchMode = () => {
     invoke<string>('get_notch_mode_for_window').then(setNotchMode).catch(() => {});
@@ -1740,10 +1735,12 @@ function App() {
 
   // Native Windows Media Controls - Listen for updates from background worker
   useEffect(() => {
-    const applyMedia = (info: MediaInfo | null) => {
-      if (!info) return;
+    const applyMedia = (incoming: MediaInfo | null) => {
+      if (!incoming) return;
 
       const prev = mediaInfoRef.current;
+      const { artwork_unchanged, ...rest } = incoming;
+      const info: MediaInfo = artwork_unchanged ? { ...rest, artwork: prev.artwork } : rest;
       const prevArt = prev.artwork?.[0];
       const nextArt = info.artwork?.[0];
       const artChanged = prevArt !== nextArt;
@@ -2789,11 +2786,11 @@ function App() {
                             exit={{ height: 0, opacity: 0 }}
                             transition={{ type: "spring", stiffness: 450, damping: 30 }}
                           >
-                            <SyncedLyricsView
+                            <LiveSyncedLyricsView
+                              media={mediaInfo}
+                              isPlaying={isPlaying}
                               lyrics={lyrics}
                               loading={lyricsLoading}
-                              currentTimeMs={classicDisplayPosition}
-                              onSeek={handleClassicLyricsSeek}
                               canSeek={settingsLyricsSeekEnabled}
                             />
                           </motion.div>

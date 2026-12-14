@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useMemo } from 'react';
 import { Music2 } from 'lucide-react';
 import { useT } from '../i18n';
+import { useMediaPosition, type MediaTimingInfo } from '../hooks/useMediaPosition';
 import './SyncedLyricsView.css';
 
 export interface LyricLine {
@@ -159,3 +160,9 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
     </div>
   );
 };
+
+// Owns the playback clock so its 250 ms ticks re-render only the lyrics, not the whole notch.
+export function LiveSyncedLyricsView({ media, isPlaying, ...rest }: Omit<SyncedLyricsViewProps, 'currentTimeMs' | 'onSeek'> & { media: MediaTimingInfo; isPlaying: boolean }) {
+  const { displayPosition, handleSeekToMs } = useMediaPosition(media, isPlaying);
+  return <SyncedLyricsView {...rest} currentTimeMs={displayPosition} onSeek={handleSeekToMs} />;
+}

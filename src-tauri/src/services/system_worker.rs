@@ -28,6 +28,33 @@ struct MediaSessionCandidate {
     last_updated_ticks: i64,
 }
 
+/// `media-update` payload. Artwork is a large data URL, so it is only sent when it changes;
+/// `artwork_unchanged` tells the notch to keep the one it has.
+#[derive(serde::Serialize, Clone)]
+struct MediaUpdateEvent {
+    #[serde(flatten)]
+    info: MediaInfo,
+    artwork_unchanged: bool,
+}
+
+impl MediaUpdateEvent {
+    fn new(current: &MediaInfo, artwork_unchanged: bool) -> Self {
+        let info = MediaInfo {
+            title: current.title.clone(),
+            artist: current.artist.clone(),
+            is_playing: current.is_playing,
+            has_media: current.has_media,
+            artwork: if artwork_unchanged { None } else { current.artwork.clone() },
+            position_ms: current.position_ms,
+            duration_ms: current.duration_ms,
+            seek_enabled: current.seek_enabled,
+            position_updated_at: current.position_updated_at,
+            source_id: current.source_id.clone(),
+        };
+        Self { info, artwork_unchanged }
+    }
+}
+
 fn choose_media_session_index(
     entries: &[MediaSessionCandidate],
     selected_source: Option<&str>,
@@ -458,7 +485,9 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         if let Ok(mut guard) = crate::state::LAST_MEDIA.lock() {
                             *guard = Some(current.clone());
                         }
-                        let _ = handle_system.emit("media-update", current.clone());
+                        let artwork_unchanged = art_str.is_some()
+                            && last_emitted_info.as_ref().is_some_and(|(_, _, _, _, art, _, _)| art == &art_str);
+                        let _ = handle_system.emit("media-update", MediaUpdateEvent::new(&current, artwork_unchanged));
                         ANY_MEDIA_PLAYING.store(current.is_playing, Ordering::Relaxed);
                         last_emitted_info = Some((current.title.clone(), current.artist.clone(), current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
                     }
@@ -1484,6 +1513,19 @@ fn maximized_owner_monitor(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn media_update_sends_artwork_only_when_it_changed() {
+        let info = MediaInfo { title: "t".into(), artist: "a".into(), is_playing: true, has_media: true, artwork: Some(vec!["data:image/png;base64,AAAA".into()]), position_ms: 5, duration_ms: 10, seek_enabled: true, position_updated_at: 1, source_id: "s".into() };
+        let same = serde_json::to_value(MediaUpdateEvent::new(&info, true)).unwrap();
+        assert!(same["artwork"].is_null());
+        assert_eq!(same["artwork_unchanged"], true);
+        assert_eq!(same["title"], "t");
+        assert_eq!(same["position_ms"], 5);
+        let changed = serde_json::to_value(MediaUpdateEvent::new(&info, false)).unwrap();
+        assert_eq!(changed["artwork"][0], "data:image/png;base64,AAAA");
+        assert_eq!(changed["artwork_unchanged"], false);
+    }
 
     #[test]
     fn start_leaves_the_notch_as_it_was() {
