@@ -145,20 +145,18 @@ body {
   border-radius: 8px;
   background: transparent;
   border: none;
-  color: var(--text-color);
+  color: color-mix(in srgb, var(--text-color) 82%, transparent);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s ease, opacity 0.15s ease, color 0.15s ease;
   width: 100%;
   box-sizing: border-box;
-  opacity: 0.82;
 }
 
 .sidebar-tab:hover {
   background: rgba(255, 255, 255, 0.05);
-  opacity: 1;
+  color: var(--text-color);
 }
 
 .light-mode .sidebar-tab:hover {
@@ -169,7 +167,6 @@ body {
   background: rgba(255, 255, 255, 0.085);
   color: var(--text-color);
   font-weight: 600;
-  opacity: 1;
 }
 
 .sidebar-tab.active::before {
@@ -201,7 +198,7 @@ body {
 
 .sidebar-tab:active {
   background: rgba(255, 255, 255, 0.12);
-  opacity: 1;
+  color: var(--text-color);
 }
 
 .light-mode .sidebar-tab:active {
@@ -427,7 +424,6 @@ body {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .settings-subtab:hover {
