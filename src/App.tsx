@@ -33,8 +33,10 @@ import { playAgentSound } from "./agentSounds";
 import {
   AgentLeft,
   AgentPanel,
-  mergeAgentActivity,
+  agentSessionKey,
+  resolveSelectedAgentSession,
   shouldAgentAutoOpen,
+  shouldAutoCloseAgentPanel,
   shouldCollapseAgentPanelFromPeer,
   type AgentActivity,
   type AgentPanelCollapseEvent,
@@ -142,6 +144,13 @@ import { TitleMarquee } from "./notch/TitleMarquee";
 import { TimeDisplay } from "./notch/TimeDisplay";
 import { DeviceBatteryRing, DeviceBudsBattery } from "./notch/DeviceAlerts";
 import { UpdateActivity } from "./notch/UpdateActivity";
+import {
+  AI_PANEL_ENTER_TRANSITION,
+  NOTCH_RECT_RESIZE_THROTTLE_MS,
+  resolveNotchSizeTransition,
+  shouldUseSmoothAiSpring,
+  shouldUseSmoothMusicSpring,
+} from "./notch/notchTransition";
 
 export { Visualizer };
 
@@ -347,14 +356,20 @@ function App() {
   const collapseNotchRef = useRef<() => void>(() => {});
   const shelfHoldsOpenRef = useRef<() => boolean>(() => false);
   const [isNotchHovered, setIsNotchHovered] = useState(false);
-  const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null);
+  const [agentSessions, setAgentSessions] = useState<AgentActivity[]>([]);
+  const [selectedAgentSessionId, setSelectedAgentSessionId] = useState<string | null>(null);
+  const [userPickedAgentSession, setUserPickedAgentSession] = useState(false);
+  const agentActivity = useMemo(
+    () => resolveSelectedAgentSession(agentSessions, selectedAgentSessionId),
+    [agentSessions, selectedAgentSessionId],
+  );
   const agentActivityRef = useRef<AgentActivity | null>(null);
   agentActivityRef.current = agentActivity;
+  const lastAgentSoundKeysRef = useRef<Map<string, string>>(new Map());
   const [settingsAgentMascot, setSettingsAgentMascot] = useState(() => localStorage.getItem("fern-agent-mascot") !== "false");
   const [settingsAgentKeepVisible, setSettingsAgentKeepVisible] = useState(() => localStorage.getItem("fern-agent-keep-visible") === "true");
   const [agentPicks, setAgentPicks] = useState<{ id: number; choices: number[] }>({ id: 0, choices: [] });
   const [agentPanelHeight, setAgentPanelHeight] = useState<number | null>(null);
-  const lastAgentKey = useRef("");
   const windowLabelRef = useRef("");
   windowLabelRef.current = windowLabel;
 
@@ -381,8 +396,9 @@ function App() {
   const connectedDevices = useConnectedDevices(windowLabel === "main");
 
   const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
-  const agentHoldsNotchVisible = isNotchWindow && !!agentActivity && (
-    settingsAgentKeepVisible || shouldAgentAutoOpen(agentActivity)
+  const anyAgentNeedsYou = isNotchWindow && agentSessions.some((s) => shouldAgentAutoOpen(s));
+  const agentHoldsNotchVisible = isNotchWindow && agentSessions.length > 0 && (
+    settingsAgentKeepVisible || anyAgentNeedsYou
   );
   const isHidden = !isVisible ||
     (notchMode !== 'fixed' && isFullscreen) ||
@@ -1237,7 +1253,7 @@ function App() {
     if (fernMode === 'command-center' && (showConnections || ccView !== 'main')) return;
     if (fernMode === 'devices') return;
     const target = e.target as HTMLElement;
-    if (target.closest('.cv-root, .cv-list, .cal-scroll, .timer-column, .shelf-row, .connected-devices-panel, .ai-messages, .ai-composer, .ai-setup')) return;
+    if (target.closest('.cv-root, .cv-list, .cal-scroll, .timer-column, .shelf-row, .connected-devices-panel, .ai-messages, .ai-composer, .ai-setup, .agent-sessions-bar')) return;
     const scroller = target.closest('.cal-scroll') as HTMLElement | null;
     if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
 
@@ -1263,19 +1279,23 @@ function App() {
     if (notch < 120 || notch % 120 !== 0) wheelGestureLockRef.current = true;
 
     const availableModes = availableNotchModes();
+    const wheelModes: Array<PanelId | 'agent'> =
+      isNotchWindow && agentSessions.length > 0 ? ['agent', ...availableModes] : availableModes;
 
-    if (fernMode === 'agent') {
-      if (availableModes[0]) {
+    const currentIndex = (wheelModes as readonly string[]).indexOf(fernMode);
+    if (currentIndex === -1) {
+      if (fernMode === 'agent' && availableModes[0]) {
         notifyAgentPanelCollapsed();
         setFernMode(availableModes[0]);
       }
       return;
     }
-        const currentIndex = (availableModes as readonly string[]).indexOf(fernMode);
-    if (currentIndex === -1) return;
 
-    const nextIndex = (currentIndex + direction + availableModes.length) % availableModes.length;
-    const nextMode = availableModes[nextIndex];
+    const nextIndex = (currentIndex + direction + wheelModes.length) % wheelModes.length;
+    const nextMode = wheelModes[nextIndex];
+    if (fernMode === 'agent' && nextMode !== 'agent') {
+      notifyAgentPanelCollapsed();
+    }
     manualMusicRef.current = nextMode === 'music';
     if (nextMode === 'ai') setAiSizeMode(getInitialAiSizeMode());
     setFernMode(nextMode);
@@ -1673,17 +1693,49 @@ function App() {
   }, []);
 
   useEffect(() => {
-    let clear: ReturnType<typeof setTimeout> | undefined;
-    const unlisten = listen<AgentActivity | null>("agent-activity", (event) => {
-      clearTimeout(clear);
-      const next = event.payload;
-      const key = next ? `${next.state}:${next.ask?.id ?? ""}` : "";
-      if (windowLabelRef.current === 'main' && next && !next.quiet && key !== lastAgentKey.current && (next.state === 'needs_input' || next.state === 'done' || next.state === 'error')) {
-        playAgentSound(next.state);
+    const applySessions = (incoming: AgentActivity[], playSounds: boolean) => {
+      const list = Array.isArray(incoming) ? incoming : [];
+      const seen = lastAgentSoundKeysRef.current;
+      const activeIds = new Set<string>();
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const sid = agentSessionKey(s, i);
+        activeIds.add(sid);
+        const stateKey = `${s.state}:${s.ask?.id ?? ""}`;
+        if (
+          playSounds &&
+          windowLabelRef.current === 'main' &&
+          !s.quiet &&
+          seen.get(sid) !== stateKey &&
+          (s.state === 'needs_input' || s.state === 'done' || s.state === 'error')
+        ) {
+          playAgentSound(s.state);
+        }
+        seen.set(sid, stateKey);
       }
-      lastAgentKey.current = key;
-      setAgentActivity((prev) => mergeAgentActivity(prev, next));
-      if (next && next.state === "done") clear = setTimeout(() => setAgentActivity(null), 8000);
+      for (const sid of Array.from(seen.keys())) {
+        if (!activeIds.has(sid)) seen.delete(sid);
+      }
+      setAgentSessions(list);
+      setSelectedAgentSessionId((prev) => {
+        if (list.length === 0) return null;
+        const urgent = list.find((s) => Boolean(s.ask));
+        if (urgent?.session_id && urgent.session_id !== prev) {
+          return urgent.session_id;
+        }
+        if (prev && list.some((s, i) => agentSessionKey(s, i) === prev)) {
+          return prev;
+        }
+        return agentSessionKey(list[0], 0);
+      });
+    };
+
+    invoke<AgentActivity[]>("get_agent_sessions")
+      .then((list) => applySessions(list, false))
+      .catch(() => {});
+
+    const unlisten = listen<AgentActivity[]>("agent-sessions", (event) => {
+      applySessions(event.payload, true);
     });
     const unlistenCollapse = listen<AgentPanelCollapseEvent>("agent-panel-collapsed", (event) => {
       if (!shouldCollapseAgentPanelFromPeer(
@@ -1698,7 +1750,6 @@ function App() {
       setFernMode(compactTargetModeRef.current);
     });
     return () => {
-      clearTimeout(clear);
       unlisten.then((fn) => fn());
       unlistenCollapse.then((fn) => fn());
     };
@@ -2154,7 +2205,7 @@ function App() {
   const camActive = privacyState.cam_active;
 
   // Calculate width dynamically based on enabled features
-  const agentNeedsYou = isNotchWindow && shouldAgentAutoOpen(agentActivity);
+  const agentNeedsYou = anyAgentNeedsYou;
   const agentWings = settingsAgentMascot && !!agentActivity && isNotchWindow && !isHovered && (fernMode === 'status' || isMusicMode);
 
   useEffect(() => {
@@ -2164,13 +2215,14 @@ function App() {
   }, [agentNeedsYou, agentActivity?.ask?.id, agentActivity?.state]);
 
   useEffect(() => {
-    if (fernMode === 'agent' && (!agentActivity || agentActivity.state === 'working' || agentActivity.state === 'tool' || agentActivity.state === 'done')) {
+    if (shouldAutoCloseAgentPanel(fernMode, agentSessions, agentActivity, isHovered, userPickedAgentSession)) {
       setFernMode('status');
     }
     if (fernMode !== 'agent') {
       setAgentPanelHeight(null);
+      if (userPickedAgentSession) setUserPickedAgentSession(false);
     }
-  }, [fernMode, agentActivity]);
+  }, [fernMode, agentSessions, agentActivity, isHovered, userPickedAgentSession]);
 
   const getDynamicWidth = () => {
     if (fernMode === 'device' && deviceAlert) return 330;
@@ -2311,6 +2363,16 @@ function App() {
 
   const isCalendarMode = fernMode === 'calendar';
 
+  const isExpandedMusic = isHovered && isMusicMode && !isCalendarMode;
+  const isExpandedAi = isHovered && fernMode === 'ai';
+  const prevHoveredRef = useRef(false);
+  const useSmoothMusicSpring = shouldUseSmoothMusicSpring(prevHoveredRef.current, isExpandedMusic);
+  const useSmoothAiSpring = shouldUseSmoothAiSpring(prevHoveredRef.current, isExpandedAi);
+  useEffect(() => {
+    prevHoveredRef.current = isHovered;
+  }, [isHovered]);
+  const notchSizeTransition = resolveNotchSizeTransition(useSmoothMusicSpring, useSmoothAiSpring);
+
   // Close compact media player expansions when notch is unhovered or mode changes
   useEffect(() => {
     if (mediaLayout === 'compact') {
@@ -2360,15 +2422,37 @@ function App() {
       }
     };
 
+    let lastResizeCall = 0;
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const throttledUpdateRect = () => {
+      const now = performance.now();
+      const elapsed = now - lastResizeCall;
+      if (elapsed >= NOTCH_RECT_RESIZE_THROTTLE_MS) {
+        lastResizeCall = now;
+        if (resizeTimer) {
+          clearTimeout(resizeTimer);
+          resizeTimer = null;
+        }
+        updateRect();
+        return;
+      }
+      if (resizeTimer) return;
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        lastResizeCall = performance.now();
+        updateRect();
+      }, NOTCH_RECT_RESIZE_THROTTLE_MS - elapsed);
+    };
+
     updateRect();
-    window.addEventListener('resize', updateRect);
-    const observer = new ResizeObserver(updateRect);
+    window.addEventListener('resize', throttledUpdateRect);
+    const observer = new ResizeObserver(throttledUpdateRect);
     if (fernRef.current) observer.observe(fernRef.current);
 
     let rafId: number;
     const chaseStart = performance.now();
     const chase = () => {
-      updateRect();
+      throttledUpdateRect();
       if (performance.now() - chaseStart < 700) {
         rafId = requestAnimationFrame(chase);
       }
@@ -2379,17 +2463,23 @@ function App() {
     const poll = pollMs === null ? undefined : setInterval(updateRect, pollMs);
 
     return () => {
-      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('resize', throttledUpdateRect);
       observer.disconnect();
+      if (resizeTimer) clearTimeout(resizeTimer);
       if (poll !== undefined) clearInterval(poll);
       cancelAnimationFrame(rafId);
     };
-  }, [isExpanded, isHidden, notchEnabled, notchFloatGap, notchOffset, clampedOffset, windowLabel, scale, tourActive, tourStep, fernMode, ccView, rest]);
+  }, [isExpanded, isHidden, notchEnabled, notchFloatGap, notchOffset, clampedOffset, windowLabel, scale, tourActive, tourStep, fernMode, ccView, rest, isLyricsOpen, mediaLayout, compactVolumeExpanded]);
 
   const expandNotch = () => {
     clearTimeout(shelfCollapseTimer.current);
     clearTimeout(keyboardCloseTimer.current);
     setIsHovered(true);
+    invoke<AgentActivity[]>("get_agent_sessions")
+      .then((list) => {
+        if (Array.isArray(list)) setAgentSessions(list);
+      })
+      .catch(() => {});
     if (!tourActive && fernMode !== 'ai' && !shouldPreserveModeOnHover(fernMode)) {
       const available = availableNotchModes(false);
       const remembered = settingsRememberMode
@@ -2430,6 +2520,7 @@ function App() {
       setFernMode(targetMode);
     } else if (fernMode === 'command-center' || fernMode === 'calendar' || fernMode === 'status' || fernMode === 'shelf' || fernMode === 'agent') {
       if (fernMode === 'agent') notifyAgentPanelCollapsed();
+      setUserPickedAgentSession(false);
       setFernMode(targetMode);
     }
   };
@@ -2552,8 +2643,8 @@ function App() {
         }}
         style={{ originY: 0, marginTop: notchFloatGap, ...musicTint }}
         transition={{
-          width: { type: "spring", stiffness: 400, damping: 38 },
-          height: { type: "spring", stiffness: 450, damping: 29 },
+          width: notchSizeTransition.width,
+          height: notchSizeTransition.height,
           y: { type: "spring", stiffness: 550, damping: 45, mass: 0.8, restDelta: 0.001 },
           opacity: { duration: 0.2 },
           borderTopLeftRadius: { type: "spring", stiffness: 1000, damping: 40 },
@@ -2591,9 +2682,9 @@ function App() {
                 <motion.div
                   key="expanded-music"
                   className="expanded-music-container"
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.16, ease: "easeOut", delay: 0.08 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={PANEL_ENTER_TRANSITION}
                 >
                     {mediaLayout === 'compact' ? (
                       <CompactMediaPlayer
@@ -2777,35 +2868,36 @@ function App() {
                         </div>
                       </div>
 
-                      <AnimatePresence>
-                        {isLyricsOpen && settingsLyricsEnabled && (
-                          <motion.div
-                            className="cmp-lyrics-drawer"
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 118, opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ type: "spring", stiffness: 450, damping: 30 }}
-                          >
-                            <LiveSyncedLyricsView
-                              media={mediaInfo}
-                              isPlaying={isPlaying}
-                              lyrics={lyrics}
-                              loading={lyricsLoading}
-                              canSeek={settingsLyricsSeekEnabled}
-                            />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
+                      <div className="cmp-lyrics-slot">
+                        <AnimatePresence initial={false}>
+                          {isLyricsOpen && settingsLyricsEnabled && (
+                            <motion.div
+                              className="cmp-lyrics-drawer"
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1, transition: { duration: 0.16, delay: 0.06, ease: "easeOut" } }}
+                              exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeIn" } }}
+                            >
+                              <LiveSyncedLyricsView
+                                media={mediaInfo}
+                                isPlaying={isPlaying}
+                                lyrics={lyrics}
+                                loading={lyricsLoading}
+                                canSeek={settingsLyricsSeekEnabled}
+                              />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
                     </div>
                     )}
                   </motion.div>
                 ) : (
                   <motion.div
                     key="standard-view-group"
-                    initial={{ opacity: 0, y: -5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 5, transition: { duration: 0.1 } }}
-                    transition={{ duration: 0.2 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                    transition={{ duration: 0.14, ease: "easeOut" }}
                     style={{ width: '100%', flexShrink: 0 }}
                   >
                     <div className="main-row" style={fernMode === "device" || deviceAlertOnScreen ? { visibility: "hidden" } : undefined}>
@@ -2850,7 +2942,7 @@ function App() {
                             {/* Left: update activity (takes priority), visualizer (music), or weather (command-center, calendar) */}
                             <div className="side-content left">
                               {agentWings && agentActivity ? (
-                                <AgentLeft activity={agentActivity} dot={false} />
+                                <AgentLeft activity={agentActivity} dot={false} count={agentSessions.length} />
                               ) : updateAvailable && showUpdateIndicator ? (
                                 <AnimatePresence>
                                   <motion.div
@@ -3403,15 +3495,15 @@ function App() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={PANEL_EXIT}
-                    transition={PANEL_ENTER_TRANSITION}
+                    transition={AI_PANEL_ENTER_TRANSITION}
                     style={{
                       position: 'absolute',
                       top: 36,
-                      left: '50%',
-                      x: '-50%',
-                      width: Math.max(0, pillWidth - 24),
+                      left: 0,
+                      width: '100%',
                       height: Math.max(0, pillHeight - 36),
                       zIndex: 2,
+                      willChange: 'opacity',
                     }}
                   >
                     <NotchAiChat
@@ -3473,18 +3565,41 @@ function App() {
                   >
                     <AgentPanel
                       activity={agentActivity}
+                      sessions={agentSessions}
+                      onSelectSession={(sid) => {
+                        setUserPickedAgentSession(true);
+                        setSelectedAgentSessionId(sid);
+                      }}
                       picks={agentPicks.id === agentActivity.ask?.id ? agentPicks.choices : []}
                       onPick={(choices) => setAgentPicks({ id: agentActivity.ask?.id ?? 0, choices })}
                       onOpen={() => { if (agentActivity.window) invoke('focus_agent_window', { window: agentActivity.window }).catch(() => { }); }}
                       onDismiss={() => {
-                        invoke('agent_dismiss').catch(() => { });
-                        setAgentActivity(null);
-                        setFernMode('status');
+                        const targetSid = agentActivity.session_id ?? null;
+                        invoke('agent_dismiss', { sessionId: targetSid }).catch(() => { });
+                        const remaining = targetSid
+                          ? agentSessions.filter((s, i) => agentSessionKey(s, i) !== targetSid)
+                          : [];
+                        setAgentSessions(remaining);
+                        if (remaining.length === 0) {
+                          setSelectedAgentSessionId(null);
+                          setFernMode('status');
+                        } else {
+                          setSelectedAgentSessionId(agentSessionKey(remaining[0], 0));
+                        }
                       }}
                       onAnswer={(allow, choices) => {
                         if (agentActivity.ask) invoke('agent_answer', { id: agentActivity.ask.id, allow, choices }).catch(() => { });
-                        setAgentActivity({ ...agentActivity, state: 'working', ask: undefined });
-                        setFernMode('status');
+                        const targetSid = agentActivity.session_id;
+                        const updated = agentSessions.map((s) =>
+                          s.session_id === targetSid ? { ...s, state: 'working' as const, ask: undefined } : s
+                        );
+                        setAgentSessions(updated);
+                        const nextAsk = updated.find((s) => Boolean(s.ask));
+                        if (nextAsk?.session_id) {
+                          setSelectedAgentSessionId(nextAsk.session_id);
+                        } else {
+                          setFernMode('status');
+                        }
                       }}
                       onContentHeight={setAgentPanelHeight}
                     />

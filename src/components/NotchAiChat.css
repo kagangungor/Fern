@@ -218,7 +218,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1;
-  transform: translateY(1px);
+  padding-top: 1px;
 }
 
 .ai-chat-panel .ai-header-model-icon {
@@ -843,8 +843,9 @@
 }
 
 .ai-chat-panel .ai-empty-mascot {
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 27px;
+  flex-shrink: 0;
   image-rendering: pixelated;
   opacity: 0.92;
 }

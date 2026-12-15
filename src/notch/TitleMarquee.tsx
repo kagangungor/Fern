@@ -1,43 +1,56 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  computeMarqueeMetrics,
+  marqueeMetricsEqual,
+  MARQUEE_MIN_DURATION,
+  MARQUEE_RESIZE_DEBOUNCE_MS,
+  MARQUEE_SPEED,
+  type MarqueeMetrics,
+} from "./marqueeMetrics";
 
-export const MARQUEE_SPEED = 30; // px/s — constant for all titles
-export const MARQUEE_MIN_DURATION = 5; // floor so short titles don't flicker
+export { MARQUEE_SPEED, MARQUEE_MIN_DURATION };
 
 export const TitleMarquee = ({ title }: { title: string }) => {
   const textRef = useRef<HTMLSpanElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isOverflowing, setIsOverflowing] = useState(false);
-  const [scrollDistance, setScrollDistance] = useState(0);
-  const [scrollDuration, setScrollDuration] = useState(8);
+  const [metrics, setMetrics] = useState<MarqueeMetrics>({
+    isOverflowing: false,
+    scrollDistance: 0,
+    scrollDuration: 8,
+  });
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const check = () => {
-      if (textRef.current && containerRef.current) {
-        const textWidth = textRef.current.scrollWidth;
-        const containerWidth = containerRef.current.clientWidth;
-        const overflow = textWidth > containerWidth;
-        setIsOverflowing(overflow);
-        if (overflow) {
-          const distance = textWidth - containerWidth;
-          setScrollDistance(distance);
-          setScrollDuration(Math.max(distance / MARQUEE_SPEED, MARQUEE_MIN_DURATION));
-        }
-      }
+      if (!textRef.current || !containerRef.current) return;
+      const next = computeMarqueeMetrics(textRef.current.scrollWidth, containerRef.current.clientWidth);
+      setMetrics((prev) => (marqueeMetricsEqual(prev, next) ? prev : next));
     };
+    const scheduleCheck = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        check();
+      }, MARQUEE_RESIZE_DEBOUNCE_MS);
+    };
+
     check();
-    const observer = new ResizeObserver(check);
+    const observer = new ResizeObserver(scheduleCheck);
     if (containerRef.current) observer.observe(containerRef.current);
-    return () => observer.disconnect();
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+    };
   }, [title]);
 
   return (
     <div ref={containerRef} className="premium-title-wrap" style={{ width: '100%', overflow: 'hidden' }}>
       <span
         ref={textRef}
-        className={`premium-title ${isOverflowing ? 'marquee' : ''}`}
+        className={`premium-title ${metrics.isOverflowing ? 'marquee' : ''}`}
         style={{
-          '--scroll-distance': isOverflowing ? `-${scrollDistance}px` : undefined,
-          '--scroll-duration': `${scrollDuration}s`,
+          '--scroll-distance': metrics.isOverflowing ? `-${metrics.scrollDistance}px` : undefined,
+          '--scroll-duration': `${metrics.scrollDuration}s`,
         } as CSSProperties}
       >
         {title}

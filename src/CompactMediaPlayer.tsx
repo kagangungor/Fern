@@ -7,6 +7,13 @@ import { PlayIcon, PauseIcon, SkipBackIcon, SkipForwardIcon, MusicNoteIcon, Spea
 import { Mic2 } from 'lucide-react';
 import { SyncedLyricsView, type LyricsPayload } from './components/SyncedLyricsView';
 import { useMediaPosition } from './hooks/useMediaPosition';
+import {
+  computeMarqueeMetrics,
+  marqueeMetricsEqual,
+  MARQUEE_RESIZE_DEBOUNCE_MS,
+  type MarqueeMetrics,
+} from './notch/marqueeMetrics';
+import { resolveCompactLyricsSlotHeight } from './notch/notchTransition';
 
 interface MediaInfo {
   title: string;
@@ -45,44 +52,47 @@ interface CompactMediaPlayerProps {
   canSeekLyrics?: boolean;
 }
 
-const MARQUEE_SPEED = 30;
-const MARQUEE_MIN_DURATION = 5;
-
 function TitleMarquee({ title }: { title: string }) {
   const textRef = useRef<HTMLSpanElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isOverflowing, setIsOverflowing] = useState(false);
-  const [scrollDistance, setScrollDistance] = useState(0);
-  const [scrollDuration, setScrollDuration] = useState(8);
+  const [metrics, setMetrics] = useState<MarqueeMetrics>({
+    isOverflowing: false,
+    scrollDistance: 0,
+    scrollDuration: 8,
+  });
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const check = () => {
-      if (textRef.current && containerRef.current) {
-        const textWidth = textRef.current.scrollWidth;
-        const containerWidth = containerRef.current.clientWidth;
-        const overflow = textWidth > containerWidth;
-        setIsOverflowing(overflow);
-        if (overflow) {
-          const distance = textWidth - containerWidth;
-          setScrollDistance(distance);
-          setScrollDuration(Math.max(distance / MARQUEE_SPEED, MARQUEE_MIN_DURATION));
-        }
-      }
+      if (!textRef.current || !containerRef.current) return;
+      const next = computeMarqueeMetrics(textRef.current.scrollWidth, containerRef.current.clientWidth);
+      setMetrics((prev) => (marqueeMetricsEqual(prev, next) ? prev : next));
     };
+    const scheduleCheck = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        check();
+      }, MARQUEE_RESIZE_DEBOUNCE_MS);
+    };
+
     check();
-    const observer = new ResizeObserver(check);
+    const observer = new ResizeObserver(scheduleCheck);
     if (containerRef.current) observer.observe(containerRef.current);
-    return () => observer.disconnect();
+    return () => {
+      if (timer) clearTimeout(timer);
+      observer.disconnect();
+    };
   }, [title]);
 
   return (
     <div ref={containerRef} className="cmp-marquee-wrap">
       <span
         ref={textRef}
-        className={`cmp-title ${isOverflowing ? 'cmp-marquee' : ''}`}
+        className={`cmp-title ${metrics.isOverflowing ? 'cmp-marquee' : ''}`}
         style={{
-          '--scroll-distance': isOverflowing ? `-${scrollDistance}px` : undefined,
-          '--scroll-duration': `${scrollDuration}s`,
+          '--scroll-distance': metrics.isOverflowing ? `-${metrics.scrollDistance}px` : undefined,
+          '--scroll-duration': `${metrics.scrollDuration}s`,
         } as React.CSSProperties}
       >
         {title}
@@ -140,8 +150,18 @@ export function CompactMediaPlayer({
     onVolumeChange(Math.min(1, Math.max(0, Math.round((volume + change) * 100) / 100)));
   };
   const seekRef = useRef<HTMLInputElement>(null);
+  const initialLyricsOpenRef = useRef(isLyricsOpen);
+  const hasToggledLyricsRef = useRef(false);
+  if (isLyricsOpen !== initialLyricsOpenRef.current) {
+    hasToggledLyricsRef.current = true;
+  }
 
   const durationMs = mediaInfo.duration_ms ?? 0;
+  const fixedLyricsSlotHeight = resolveCompactLyricsSlotHeight(
+    isLyricsOpen,
+    durationMs > 0,
+    hasToggledLyricsRef.current
+  );
   const seekEnabled = mediaInfo.seek_enabled ?? false;
   const {
     displayPosition,
@@ -206,26 +226,34 @@ export function CompactMediaPlayer({
         </div>
       </div>
 
-      {/* Synced Lyrics Drawer */}
-      <AnimatePresence>
-        {isLyricsOpen && (
-          <motion.div
-            className="cmp-lyrics-drawer"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 118, opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 450, damping: 30 }}
-          >
-            <SyncedLyricsView
-              lyrics={lyrics}
-              loading={lyricsLoading}
-              currentTimeMs={displayPosition}
-              onSeek={handleSeekToMs}
-              canSeek={canSeekLyrics}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Synced Lyrics Drawer (fixed on tab entry so counter/controls stay put; flex-driven on lyrics toggle) */}
+      <div
+        className="cmp-lyrics-slot"
+        style={
+          fixedLyricsSlotHeight !== null
+            ? { flex: `0 0 ${fixedLyricsSlotHeight}px`, height: fixedLyricsSlotHeight }
+            : undefined
+        }
+      >
+        <AnimatePresence initial={false}>
+          {isLyricsOpen && (
+            <motion.div
+              className="cmp-lyrics-drawer"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1, transition: { duration: 0.16, delay: 0.06, ease: "easeOut" } }}
+              exit={{ opacity: 0, transition: { duration: 0.1, ease: "easeIn" } }}
+            >
+              <SyncedLyricsView
+                lyrics={lyrics}
+                loading={lyricsLoading}
+                currentTimeMs={displayPosition}
+                onSeek={handleSeekToMs}
+                canSeek={canSeekLyrics}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Row 2: Progress bar */}
       {durationMs > 0 && (
