@@ -1,5 +1,10 @@
-import { Video, VideoOff, Mic, MicOff, Headphones, HeadphoneOff, PhoneOff } from 'lucide-react';
-import type { AppInfo, CommActionKind, CommThumbarProfile, CommToggleState } from './types';
+import { Video, Mic, Headphones, PhoneOff } from 'lucide-react';
+import type {
+  AppInfo,
+  CommActionKind,
+  CommThumbarProfile,
+  PrivacyStatusPayload,
+} from './types';
 
 export const COMM_THUMBAR_PROFILES: CommThumbarProfile[] = [
   {
@@ -22,46 +27,26 @@ export function commProfileForApp(app: AppInfo): CommThumbarProfile | null {
   );
 }
 
-export const DEFAULT_COMM_TOGGLE: CommToggleState = {
-  cameraOn: false,
-  micMuted: false,
-  deafened: false,
-  micBeforeDeafen: false,
-};
-
-export const commToggleStateByHwnd = new Map<number, CommToggleState>();
-
-export function nextCommToggleState(prev: CommToggleState, kind: CommActionKind): CommToggleState {
-  if (kind === 'camera') {
-    return { ...prev, cameraOn: !prev.cameraOn };
-  }
-  if (kind === 'mic') {
-    if (prev.deafened) {
-      return { ...prev, micMuted: false, deafened: false, micBeforeDeafen: false };
-    }
-    const nextMuted = !prev.micMuted;
-    return { ...prev, micMuted: nextMuted, deafened: false, micBeforeDeafen: nextMuted };
-  }
-  if (kind === 'deafen') {
-    if (!prev.deafened) {
-      return { ...prev, micMuted: true, deafened: true, micBeforeDeafen: prev.micMuted };
-    }
-    return { ...prev, micMuted: prev.micBeforeDeafen, deafened: false, micBeforeDeafen: false };
-  }
-  if (kind === 'disconnect') {
-    return { ...DEFAULT_COMM_TOGGLE };
-  }
-  return prev;
+export function isCommProfileActive(
+  profile: CommThumbarProfile | null,
+  privacy: PrivacyStatusPayload | null
+): boolean {
+  if (!profile || !privacy) return false;
+  if (!privacy.mic_active && !privacy.cam_active) return false;
+  return privacy.active_apps.some((name) => {
+    const lower = name.toLowerCase();
+    return profile.matchTokens.some((tok) => lower.includes(tok));
+  });
 }
 
-export function CommActionIcon({ kind, toggled }: { kind: CommActionKind; toggled: boolean }) {
+export function CommActionIcon({ kind }: { kind: CommActionKind }) {
   switch (kind) {
     case 'camera':
-      return toggled ? <Video size={14} /> : <VideoOff size={14} />;
+      return <Video size={14} />;
     case 'mic':
-      return toggled ? <MicOff size={14} /> : <Mic size={14} />;
+      return <Mic size={14} />;
     case 'deafen':
-      return toggled ? <HeadphoneOff size={14} /> : <Headphones size={14} />;
+      return <Headphones size={14} />;
     case 'disconnect':
       return <PhoneOff size={14} />;
   }

@@ -45,11 +45,10 @@ export interface CommThumbarProfile {
   actions: CommThumbarAction[];
 }
 
-export interface CommToggleState {
-  cameraOn: boolean;
-  micMuted: boolean;
-  deafened: boolean;
-  micBeforeDeafen: boolean;
+export interface PrivacyStatusPayload {
+  mic_active: boolean;
+  cam_active: boolean;
+  active_apps: string[];
 }
 
 export interface DockPreviewTooltipProps {

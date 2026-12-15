@@ -3,12 +3,10 @@ import { motion, useIsPresent } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useT, localizeAppName } from '../i18n';
-import type { DockPreviewTooltipProps } from './types';
+import type { DockPreviewTooltipProps, PrivacyStatusPayload } from './types';
 import {
   commProfileForApp,
-  DEFAULT_COMM_TOGGLE,
-  commToggleStateByHwnd,
-  nextCommToggleState,
+  isCommProfileActive,
   CommActionIcon,
 } from './commThumbar';
 
@@ -28,8 +26,18 @@ export function DockPreviewTooltip({
 }: DockPreviewTooltipProps) {
   const t = useT();
   const commProfile = useMemo(() => commProfileForApp(app), [app]);
-  const [privacy, setPrivacy] = useState<{ mic_active: boolean; cam_active: boolean; active_apps: string[] } | null>(null);
-  const [, setToggleTick] = useState(0);
+  const [privacy, setPrivacy] = useState<PrivacyStatusPayload | null>(null);
+  const triggerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [triggeredKey, setTriggeredKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (triggerTimerRef.current !== null) {
+        clearTimeout(triggerTimerRef.current);
+        triggerTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!commProfile) {
@@ -37,12 +45,12 @@ export function DockPreviewTooltip({
       return;
     }
     let alive = true;
-    invoke<{ mic_active: boolean; cam_active: boolean; active_apps: string[] }>('get_privacy_status')
+    invoke<PrivacyStatusPayload>('get_privacy_status')
       .then((status) => {
         if (alive) setPrivacy(status);
       })
       .catch(() => {});
-    const unlisten = listen<{ mic_active: boolean; cam_active: boolean; active_apps: string[] }>(
+    const unlisten = listen<PrivacyStatusPayload>(
       'privacy-status-changed',
       (event) => {
         if (alive) setPrivacy(event.payload);
@@ -54,22 +62,7 @@ export function DockPreviewTooltip({
     };
   }, [commProfile]);
 
-  const showCommActions = Boolean(
-    commProfile &&
-      privacy &&
-      (privacy.mic_active || privacy.cam_active) &&
-      privacy.active_apps.some((name) =>
-        commProfile.matchTokens.some((tok) => name.toLowerCase().includes(tok))
-      )
-  );
-
-  useEffect(() => {
-    if (privacy !== null && !showCommActions) {
-      for (const p of previews) {
-        commToggleStateByHwnd.delete(p.hwnd);
-      }
-    }
-  }, [privacy, showCommActions, previews]);
+  const showCommActions = isCommProfileActive(commProfile, privacy);
 
   const isPresent = useIsPresent();
   const sessionIdRef = useRef<number>(0);
@@ -343,46 +336,34 @@ export function DockPreviewTooltip({
                   onClick={(e) => e.stopPropagation()}
                 >
                   {commProfile.actions.map((action) => {
-                    const toggleState = commToggleStateByHwnd.get(prev.hwnd) ?? {
-                      ...DEFAULT_COMM_TOGGLE,
-                      cameraOn: Boolean(privacy?.cam_active),
-                    };
-                    const isCameraActive = action.kind === 'camera' && toggleState.cameraOn;
-                    const isMuted =
-                      (action.kind === 'mic' && toggleState.micMuted) ||
-                      (action.kind === 'deafen' && toggleState.deafened);
-                    const iconToggled = action.kind === 'camera' ? isCameraActive : isMuted;
+                    const actionKey = `${prev.hwnd}:${action.index}`;
+                    const isTriggered = triggeredKey === actionKey;
                     return (
                       <button
                         key={action.index}
                         type="button"
-                        className={`preview-thumbar-btn${isCameraActive ? ' is-active' : ''}${isMuted ? ' is-muted' : ''}${action.danger ? ' is-danger' : ''}`}
+                        className={`preview-thumbar-btn${isTriggered ? ' is-triggered' : ''}${action.danger ? ' is-danger' : ''}`}
                         title={t(action.labelKey)}
                         aria-label={t(action.labelKey)}
-                        aria-pressed={action.kind === 'disconnect' ? undefined : iconToggled}
                         onClick={(e) => {
                           e.stopPropagation();
-                          const prevToggle = commToggleStateByHwnd.get(prev.hwnd);
-                          if (action.kind === 'disconnect') {
-                            commToggleStateByHwnd.delete(prev.hwnd);
-                          } else {
-                            commToggleStateByHwnd.set(
-                              prev.hwnd,
-                              nextCommToggleState(toggleState, action.kind)
-                            );
+                          if (!action.danger) {
+                            if (triggerTimerRef.current !== null) {
+                              clearTimeout(triggerTimerRef.current);
+                            }
+                            setTriggeredKey(actionKey);
+                            triggerTimerRef.current = setTimeout(() => {
+                              triggerTimerRef.current = null;
+                              setTriggeredKey((cur) => (cur === actionKey ? null : cur));
+                            }, 180);
                           }
-                          setToggleTick((n) => n + 1);
                           invoke('trigger_thumbar_button', {
                             hwnd: prev.hwnd,
                             buttonIndex: action.index,
-                          }).catch(() => {
-                            if (prevToggle) commToggleStateByHwnd.set(prev.hwnd, prevToggle);
-                            else commToggleStateByHwnd.delete(prev.hwnd);
-                            setToggleTick((n) => n + 1);
-                          });
+                          }).catch(() => {});
                         }}
                       >
-                        <CommActionIcon kind={action.kind} toggled={iconToggled} />
+                        <CommActionIcon kind={action.kind} />
                       </button>
                     );
                   })}
