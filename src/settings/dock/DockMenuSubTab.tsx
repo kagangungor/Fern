@@ -44,6 +44,17 @@ export function DockMenuSubTab({
           </label>
         </SettingRow>
 
+        <SettingRow label={t("cc.dockMode")} desc={t("dock.menuItems.dockmode.desc")}>
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={dockMenuItems.includes("dockmode")}
+              onChange={() => toggleDockMenuItem("dockmode")}
+            />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
         <SettingRow label={t("dockmenu.openCalendar")} desc={t("dock.menuItems.calendar.desc")}>
           <label className="toggle-switch">
             <input

@@ -137,7 +137,7 @@ export function sessionForApp(app: AppInfo, sessions: AppMediaSession[]): AppMed
   return sessions.find((s) => s.app_id.toLowerCase().replace(/\.exe$/, "").includes(exe));
 }
 
-export const FERN_MENU_IDS = ["calendar", "settings", "taskmgr", "restart", "clearicons", "quit"];
+export const FERN_MENU_IDS = ["dockmode", "calendar", "settings", "taskmgr", "restart", "clearicons", "quit"];
 
 export function parseMenuItems(val: unknown): string[] {
   try {

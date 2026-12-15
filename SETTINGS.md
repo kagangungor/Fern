@@ -45,7 +45,8 @@ Edit `settings.json` with any text editor while Fern is running. Changes are app
 | `fern-dock-mixed-reorder` | `"true"` / `"false"` | `"false"` | `"false"` = pinned and running icons stay in two separate groups with a divider between them. `"true"` = a single group — any icon, pinned or not, can be dragged anywhere. |
 | `fern-dock-attention-enabled` | `"true"` / `"false"` | `"true"` | Show notification badges or unread counts on dock icons for applications requesting attention. |
 | `fern-dock-hide-delay` | string (`"300"` / `"500"` / `"800"` / `"1200"` / `"2000"`) | `"800"` | Delay in milliseconds before the dock hides after the cursor leaves (in smart or peek mode). |
-| `fern-dock-native-menu` | `"true"` / `"false"` | `"false"` | Add a **Windows Menu...** entry to Dock app right-click menus (Open, Run as administrator, Send to, Properties; launcher-unsafe verbs like Delete/Cut/Copy/Link/Rename are stripped). Shift+Right-Click opens the native menu directly. |
+| `fern-dock-native-menu` | `"true"` / `"false"` | `"false"` | Add a **Windows Menu** entry to Dock app right-click menus (Open, Run as administrator, Send to, Properties; launcher-unsafe verbs like Delete/Cut/Copy/Link/Rename are stripped). Shift+Right-Click opens the native menu directly. |
+| `fern-dock-menu-items` | JSON array of IDs | `["dockmode","calendar","settings","taskmgr","restart","clearicons","quit"]` | Which Fern items appear in the Dock right-click menu (directly on empty dock / Start button, and inside the **Fern** submenu on apps). |
 | `fern-dock-edge-area` | `"full"` / `"narrow"` | `"full"` | Smart and peek dock only. `"full"` wakes anywhere along the bottom edge; `"narrow"` only within 60 px of the dock's horizontal span, ignoring corners. |
 
 ### Notch

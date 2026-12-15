@@ -213,6 +213,7 @@ fn main() {
             open_app,
             launch_new_instance,
             launch_as_admin,
+            open_file_location,
             update_dock_rect,
             update_notch_rect,
             focus_agent_window,

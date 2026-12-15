@@ -487,100 +487,388 @@ body {
   text-transform: uppercase;
 }
 
-/* Context Menu */
-.context-menu {
-  position: fixed;
-  background: var(--fern-bg-expanded, rgba(40, 40, 40, 0.95));
-  border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.1));
-  border-radius: 12px;
-  padding: 6px;
-  z-index: 9999;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  min-width: 160px;
+/* Context Menu — Fern surface system (aligned with AddAppPopup & Quick Launcher) */
+.fern-ctx-anchor {
+  pointer-events: none;
+}
+
+.fern-ctx-menu {
+  --ctx-text: var(--fern-text, rgba(255, 255, 255, 0.94));
+  --ctx-text-muted: color-mix(in srgb, var(--fern-text, #ffffff) 52%, transparent);
+  --ctx-text-faint: color-mix(in srgb, var(--fern-text, #ffffff) 38%, transparent);
+  --ctx-icon: color-mix(in srgb, var(--fern-text, #ffffff) 68%, transparent);
+  --ctx-hover: color-mix(in srgb, var(--fern-text, #ffffff) 9%, transparent);
+  --ctx-subtle: color-mix(in srgb, var(--fern-text, #ffffff) 5%, transparent);
+  --ctx-hairline: color-mix(in srgb, var(--fern-text, #ffffff) 8%, transparent);
+  --ctx-border: color-mix(in srgb, var(--fern-text, #ffffff) 11%, transparent);
+  --ctx-danger: #f87171;
+  --ctx-danger-hover: rgba(239, 68, 68, 0.16);
+  --ctx-seg-active-bg: color-mix(in srgb, var(--fern-text, #ffffff) 14%, transparent);
+  --ctx-seg-active-text: var(--fern-text, #ffffff);
+
+  position: relative;
   pointer-events: auto;
+  min-width: 224px;
+  max-width: 288px;
+  padding: 6px;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   font-family: inherit;
+  color: var(--ctx-text);
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(16, 16, 20, 0.94)) 92%,
+    rgba(24, 24, 28, 0.96)
+  );
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.045) 0%,
+    rgba(255, 255, 255, 0) 48px
+  );
+  border: 1px solid var(--ctx-border);
+  box-shadow:
+    0 18px 38px -8px rgba(0, 0, 0, 0.54),
+    0 4px 14px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
 }
 
-.menu-item {
-  padding: 8px 12px;
-  color: var(--fern-text, white);
-  font-size: 13px;
+:root.light-mode .fern-ctx-menu {
+  --ctx-text-muted: rgba(28, 28, 34, 0.54);
+  --ctx-text-faint: rgba(28, 28, 34, 0.42);
+  --ctx-icon: rgba(28, 28, 34, 0.64);
+  --ctx-hover: rgba(0, 0, 0, 0.06);
+  --ctx-subtle: rgba(0, 0, 0, 0.045);
+  --ctx-hairline: rgba(0, 0, 0, 0.075);
+  --ctx-border: rgba(0, 0, 0, 0.12);
+  --ctx-danger: #dc2626;
+  --ctx-danger-hover: rgba(220, 38, 38, 0.11);
+  --ctx-seg-active-bg: rgba(255, 255, 255, 0.92);
+  --ctx-seg-active-text: #111827;
+
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(248, 248, 250, 0.94)) 92%,
+    rgba(250, 250, 252, 0.96)
+  );
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0) 48px
+  );
+  border-color: var(--ctx-border);
+  box-shadow:
+    0 16px 34px -8px rgba(0, 0, 0, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:root.style-frosted .fern-ctx-menu {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(18, 18, 24, 0.86)) 82%,
+    rgba(16, 16, 22, 0.88)
+  );
+  background-image:
+    var(--surface-grain),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
+  background-repeat: repeat, no-repeat;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+:root.style-frosted.light-mode .fern-ctx-menu {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(250, 250, 252, 0.88)) 82%,
+    rgba(252, 252, 255, 0.9)
+  );
+  background-image:
+    var(--surface-grain),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0.22));
+  border-color: rgba(0, 0, 0, 0.15);
+}
+
+:root.style-liquid .fern-ctx-menu {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(16, 16, 22, 0.82)) 76%,
+    rgba(14, 14, 20, 0.86)
+  );
+  background-image:
+    radial-gradient(
+      120% 140% at 50% -15%,
+      rgba(255, 255, 255, 0.16),
+      rgba(255, 255, 255, 0) 55%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 45%);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root.style-liquid.light-mode .fern-ctx-menu {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(250, 250, 254, 0.86)) 76%,
+    rgba(252, 252, 255, 0.88)
+  );
+  background-image:
+    radial-gradient(
+      120% 140% at 50% -15%,
+      rgba(255, 255, 255, 0.56),
+      rgba(255, 255, 255, 0) 55%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 45%);
+  border-color: rgba(0, 0, 0, 0.16);
+}
+
+:root.style-material .fern-ctx-menu {
+  background-color: var(--fern-bg-panel, var(--fern-bg, rgba(22, 22, 28, 0.96)));
+  background-image: none;
+  border-color: var(--fern-border, rgba(255, 255, 255, 0.14));
+}
+
+.fern-ctx-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 9px 7px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--ctx-hairline);
+}
+
+.fern-ctx-header-icon {
+  width: 22px;
+  height: 22px;
   border-radius: 6px;
-  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--ctx-subtle);
+  color: var(--ctx-icon);
+  overflow: hidden;
+}
+
+.fern-ctx-header-icon.brand {
+  background: transparent;
+}
+
+.fern-ctx-header-icon.brand img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.fern-ctx-header-icon.app {
+  background: transparent;
+}
+
+.fern-ctx-header-icon.app img {
+  width: 19px;
+  height: 19px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.fern-ctx-header-icon.app svg {
+  width: 17px;
+  height: 17px;
+}
+
+.fern-ctx-header-icon.app .fallback-icon {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.fern-ctx-header-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ctx-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.fern-ctx-item {
+  position: relative;
+  width: 100%;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.25;
+  color: var(--ctx-text);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  box-sizing: border-box;
+  outline: none;
 }
 
-.menu-item:hover {
-  background: var(--fern-border, rgba(255, 255, 255, 0.12));
+.fern-ctx-item:hover,
+.fern-ctx-item:focus-visible,
+.fern-ctx-item.has-submenu.submenu-open {
+  background: var(--ctx-hover);
 }
 
-.menu-item.quit:hover {
-  background: #ef4444;
+.fern-ctx-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--ctx-border);
 }
 
-.menu-divider {
+.fern-ctx-ico {
+  color: var(--ctx-icon);
+  flex-shrink: 0;
+}
+
+.fern-ctx-item:hover .fern-ctx-ico,
+.fern-ctx-item:focus-visible .fern-ctx-ico,
+.fern-ctx-item.has-submenu.submenu-open .fern-ctx-ico {
+  color: var(--ctx-text);
+}
+
+.fern-ctx-brand-ico {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.fern-ctx-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.fern-ctx-chevron {
+  margin-left: 10px;
+  color: var(--ctx-text-muted);
+  flex-shrink: 0;
+}
+
+.fern-ctx-item.danger {
+  color: var(--ctx-danger);
+}
+
+.fern-ctx-item.danger .fern-ctx-ico {
+  color: var(--ctx-danger);
+  opacity: 0.9;
+}
+
+.fern-ctx-item.danger:hover,
+.fern-ctx-item.danger:focus-visible {
+  background: var(--ctx-danger-hover);
+  color: var(--ctx-danger);
+}
+
+.fern-ctx-item.danger:hover .fern-ctx-ico,
+.fern-ctx-item.danger:focus-visible .fern-ctx-ico {
+  color: var(--ctx-danger);
+}
+
+.fern-ctx-item.disabled,
+.fern-ctx-item:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+  cursor: default;
+}
+
+.fern-ctx-divider {
   height: 1px;
-  background: var(--fern-border, rgba(255, 255, 255, 0.1));
+  background: var(--ctx-hairline);
   margin: 4px 8px;
 }
 
-.menu-item.has-submenu {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  position: relative;
+/* Inline Dock Mode segmented switcher */
+.fern-ctx-mode-block {
+  padding: 5px 6px 6px;
 }
 
-.submenu-arrow {
-  font-size: 8px;
-  opacity: 0.5;
-  margin-left: 10px;
+.fern-ctx-mode-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ctx-text-muted);
+  margin-bottom: 5px;
+  padding-left: 4px;
 }
 
-.submenu {
+.fern-ctx-mode-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ctx-subtle);
+  border: 1px solid var(--ctx-hairline);
+}
+
+.fern-ctx-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--ctx-text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fern-ctx-mode-btn:hover {
+  color: var(--ctx-text);
+}
+
+.fern-ctx-mode-btn.selected {
+  background: var(--ctx-seg-active-bg);
+  color: var(--ctx-seg-active-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+
+/* Submenus */
+.fern-ctx-submenu {
   position: absolute;
-  left: 100%;
+  left: calc(100% + 6px);
   bottom: -6px;
-  background: var(--fern-bg-expanded, rgba(40, 40, 40, 0.98));
-  border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.1));
-  border-radius: 12px;
-  padding: 6px;
-  min-width: 140px;
+  min-width: 214px;
   display: none;
-  flex-direction: column;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   z-index: 10000;
 }
 
-/* Bridge the gap to prevent losing hover */
-.submenu::before {
-  content: "";
-  position: absolute;
-  left: -20px;
-  top: -20px;
-  bottom: -20px;
-  width: 40px;
-  z-index: -1;
+.fern-ctx-submenu.flip-left {
+  left: auto;
+  right: calc(100% + 6px);
 }
 
-.menu-item.has-submenu:hover,
-.menu-item.has-submenu.submenu-open {
-  background: var(--fern-border, rgba(255, 255, 255, 0.12));
-}
-
-.menu-item.has-submenu:hover .submenu,
-.menu-item.has-submenu.submenu-open .submenu {
+.fern-ctx-submenu.open {
   display: flex;
 }
 
-.menu-item.has-submenu .submenu .menu-item:hover {
-  background: var(--fern-border, rgba(255, 255, 255, 0.12));
+/* Invisible hover bridge so moving diagonally to the submenu keeps it open */
+.fern-ctx-submenu::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  bottom: -14px;
+  width: 18px;
+  z-index: -1;
 }
 
-.menu-item.has-submenu .submenu .menu-item.quit:hover {
-  background: #ef4444;
+.fern-ctx-submenu.flip-left::before {
+  left: auto;
+  right: -14px;
 }
 
 /* Add App Popup — Fern-themed card anchored cleanly above the dock,
@@ -1182,24 +1470,10 @@ body {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
-.light-mode .start-menu,
-.light-mode .context-menu,
-.light-mode .submenu {
+.light-mode .start-menu {
   background: var(--fern-bg-expanded);
   border-color: var(--fern-border);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
-}
-
-.light-mode .menu-item {
-  color: var(--fern-text);
-}
-
-.light-mode .menu-item:hover {
-  background: var(--fern-group-bg);
-}
-
-.light-mode .menu-divider {
-  background: var(--fern-border);
 }
 
 .dock-toast {

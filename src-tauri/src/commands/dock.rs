@@ -460,8 +460,20 @@ pub async fn open_dock_extra(target: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+// The dock never activates on click, so a UAC prompt requested by a background process
+// can open minimized on the hidden Windows taskbar. Taking foreground first lets Windows
+// present the elevation dialog on screen.
+fn take_foreground(window: &tauri::Window) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe { SendInput(&[INPUT::default()], std::mem::size_of::<INPUT>() as i32) };
+    if !crate::tray_icons::restore_foreground(HWND(hwnd.0 as _)) {
+        crate::diagnostics::log("launch: could not take the foreground first");
+    }
+}
+
 #[tauri::command]
-pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
+pub async fn open_app(app: AppHandle, window: tauri::Window, app_name: String, args: Option<String>) {
     if app_name == "start" {
         toggle_start_menu();
         return;
@@ -485,8 +497,9 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
     }
 
     if app_name == "taskmgr" {
-        tauri::async_runtime::spawn_blocking(|| {
+        tauri::async_runtime::spawn_blocking(move || {
             crate::commands::dismiss_start_menu_if_open();
+            take_foreground(&window);
             let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
             let exe = format!("{root}\\System32\\Taskmgr.exe");
             let wide_exe: Vec<u16> = exe.encode_utf16().chain(std::iter::once(0)).collect();
@@ -526,6 +539,7 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
 
     tauri::async_runtime::spawn_blocking(move || {
         crate::commands::dismiss_start_menu_if_open();
+        take_foreground(&window);
         launch_path(&app_name, args.as_deref());
     });
 }
@@ -533,11 +547,12 @@ pub async fn open_app(app: AppHandle, app_name: String, args: Option<String>) {
 /// Starts another instance of an app. Running PWAs go through their Start Menu
 /// shortcut so the new window belongs to the web app.
 #[tauri::command]
-pub async fn launch_new_instance(app_path: String, app_name: Option<String>, args: Option<String>) {
+pub async fn launch_new_instance(window: tauri::Window, app_path: String, app_name: Option<String>, args: Option<String>) {
     tauri::async_runtime::spawn_blocking(move || {
         if app_path == "start" || app_path == "fern-settings" || app_path == "fern-calendar" {
             return;
         }
+        take_foreground(&window);
         let target = pwa_launch_target(&app_path, app_name.as_deref()).unwrap_or(app_path);
         launch_path(&target, args.as_deref());
     });
@@ -545,15 +560,132 @@ pub async fn launch_new_instance(app_path: String, app_name: Option<String>, arg
 
 /// Starts an app with administrator privileges via Windows UAC (`runas`).
 #[tauri::command]
-pub async fn launch_as_admin(app_path: String, app_name: Option<String>, args: Option<String>) {
+pub async fn launch_as_admin(window: tauri::Window, app_path: String, app_name: Option<String>, args: Option<String>) {
     tauri::async_runtime::spawn_blocking(move || {
         if app_path == "start" || app_path == "fern-settings" || app_path == "fern-calendar" {
             return;
         }
         crate::commands::dismiss_start_menu_if_open();
+        take_foreground(&window);
         let target = pwa_launch_target(&app_path, app_name.as_deref()).unwrap_or(app_path);
         launch_path_inner(&target, args.as_deref(), true);
     });
+}
+
+fn process_exe_from_hwnd(hwnd_raw: isize) -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+
+    let hwnd = HWND(hwnd_raw as *mut _);
+    if hwnd.is_invalid() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+        if ok && len > 0 {
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
+        } else {
+            None
+        }
+    }
+}
+
+pub(crate) fn resolve_file_location_path(app_path: &str, hwnd: Option<isize>) -> Option<String> {
+    let trimmed = app_path.trim().trim_matches('"');
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("start")
+        || trimmed.eq_ignore_ascii_case("fern-settings")
+        || trimmed.eq_ignore_ascii_case("fern-calendar")
+    {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("shell:") || is_aumid_path(trimmed) {
+        if let Some(h) = hwnd {
+            if let Some(live) = process_exe_from_hwnd(h) {
+                if std::path::Path::new(&live).exists() {
+                    return Some(live);
+                }
+            }
+        }
+        return None;
+    }
+
+    let mut candidate = trimmed.to_string();
+    if !candidate.contains('\\') && !candidate.contains('/') {
+        if let Some(resolved) = crate::utils::resolve_executable_path(&candidate) {
+            candidate = resolved;
+        }
+    }
+
+    if candidate.to_ascii_lowercase().ends_with(".lnk") && std::path::Path::new(&candidate).exists() {
+        let _com = crate::utils::ComGuard::sta();
+        if let Some((target, _)) = crate::utils::resolve_shortcut(&candidate) {
+            let resolved = crate::utils::moved_squirrel_exe(&target).unwrap_or(target);
+            if std::path::Path::new(&resolved).exists() {
+                return Some(resolved);
+            }
+        }
+        return Some(candidate);
+    }
+
+    if let Some(moved) = crate::utils::moved_squirrel_exe(&candidate) {
+        candidate = moved;
+    }
+
+    if std::path::Path::new(&candidate).exists() {
+        return Some(candidate);
+    }
+
+    if let Some(h) = hwnd {
+        if let Some(live) = process_exe_from_hwnd(h) {
+            if std::path::Path::new(&live).exists() {
+                return Some(live);
+            }
+        }
+    }
+
+    None
+}
+
+/// Opens Windows Explorer with the app's executable (or shortcut target) selected.
+#[tauri::command]
+pub async fn open_file_location(app_path: String, hwnd: Option<isize>) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(target) = resolve_file_location_path(&app_path, hwnd) else {
+            return false;
+        };
+        crate::commands::dismiss_start_menu_if_open();
+        use std::os::windows::process::CommandExt;
+        let sanitized = target.replace('"', "");
+        std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", sanitized))
+            .spawn()
+            .is_ok()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Finds the Start Menu shortcut for a running PWA (same title, same browser).
@@ -900,7 +1032,7 @@ pub async fn pick_program(app: AppHandle) -> Result<Option<(String, String)>, St
 
 #[cfg(test)]
 mod tests {
-    use super::should_recover_startup_dock;
+    use super::{resolve_file_location_path, should_recover_startup_dock};
 
     #[test]
     fn startup_watchdog_recovers_only_unexpectedly_hidden_or_offscreen_dock() {
@@ -915,5 +1047,28 @@ mod tests {
         assert!(!should_recover_startup_dock(false, false, false, false, Some(0)));
         assert!(!should_recover_startup_dock(true, true, false, false, Some(0)));
         assert!(!should_recover_startup_dock(true, false, true, false, Some(0)));
+    }
+
+    #[test]
+    fn resolve_file_location_rejects_internal_and_shell_targets() {
+        assert_eq!(resolve_file_location_path("", None), None);
+        assert_eq!(resolve_file_location_path("start", None), None);
+        assert_eq!(resolve_file_location_path("fern-calendar", None), None);
+        assert_eq!(resolve_file_location_path("fern-settings", None), None);
+        assert_eq!(resolve_file_location_path("shell:AppsFolder\\SomeApp!App", None), None);
+        assert_eq!(resolve_file_location_path("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", None), None);
+        assert_eq!(resolve_file_location_path("Z:\\definitely\\missing\\fern_nonexistent.exe", None), None);
+    }
+
+    #[test]
+    fn resolve_file_location_accepts_existing_file() {
+        let dir = std::env::temp_dir().join("fern_open_location_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("sample.exe");
+        std::fs::write(&file, b"ok").unwrap();
+        let file_str = file.to_string_lossy().into_owned();
+        assert_eq!(resolve_file_location_path(&file_str, None), Some(file_str));
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

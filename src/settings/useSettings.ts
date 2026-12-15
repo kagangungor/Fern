@@ -16,6 +16,7 @@ import {
   type MediaToastPosition,
 } from "../mediaToastHelpers";
 import { normalizeMonitorMode } from "./schema";
+import { FERN_MENU_IDS } from "../dock/identity";
 import type { WidgetConfig, MonitorInfo, MonitorMode } from "./types";
 
 function saveSetting(key: string, value: string) {
@@ -36,7 +37,7 @@ function parseDrives(val: string | null): string[] {
   }
 }
 
-export const DOCK_MENU_IDS = ["calendar", "settings", "taskmgr", "restart", "clearicons", "quit"];
+export const DOCK_MENU_IDS = FERN_MENU_IDS;
 
 function parseMenuItems(val: unknown): string[] {
   try {

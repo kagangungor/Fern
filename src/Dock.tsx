@@ -1,5 +1,5 @@
 import { Volume2, Volume1, VolumeX } from 'lucide-react';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useRef, memo, useCallback } from 'react';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -54,6 +54,7 @@ import {
 import { DockPreviewTooltip } from './dock/DockPreviewTooltip';
 import { AddAppPopup } from './dock/AddAppPopup';
 import { RenamePopup } from './dock/RenamePopup';
+import { DockContextMenu, type ContextMenuState, type MenuRect } from './dock/DockContextMenu';
 
 export {
   isBrowserHost,
@@ -318,14 +319,9 @@ const Dock = memo(function Dock() {
   const [isShellSurfaceFocused, setIsShellSurfaceFocused] = useState(false);
   const [showAddPopup, setShowAddPopup] = useState(false);
   const popupOpen = showAddPopup || !!renameApp;
-  const [contextMenu, setContextMenu] = useState<{
-    x: number;
-    y: number;
-    app: AppInfo | null;
-    extraKind?: 'recycle' | 'drive';
-    driveLetter?: string;
-    isRemovable?: boolean;
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const contextMenuOpenRef = useRef(false);
+  contextMenuOpenRef.current = !!contextMenu;
   const [recycleStatus, setRecycleStatus] = useState<RecycleBinStatus | null>(null);
   const [driveDetails, setDriveDetails] = useState<Record<string, DockDrive>>({});
 
@@ -357,10 +353,6 @@ const Dock = memo(function Dock() {
   useEffect(() => {
     refreshDriveDetails();
   }, [refreshDriveDetails]);
-  const [contextMenuHeight, setContextMenuHeight] = useState(0);
-  const [contextMenuWidth, setContextMenuWidth] = useState(0);
-  const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
-  const submenuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeOrder, setActiveOrder] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredApp, setHoveredApp] = useState<string | null>(null);
@@ -981,6 +973,31 @@ const Dock = memo(function Dock() {
     }
   };
 
+  const handleRunAsAdmin = async (app: AppInfo) => {
+    if (!app || app.path === 'start') return;
+    try {
+      await invoke('launch_as_admin', { appPath: app.path, appName: app.name, args: app.args ?? null });
+    } catch (e) {
+      console.error(`Failed to launch ${app.name} as admin:`, e);
+    }
+  };
+
+  const handleOpenFileLocation = async (app: AppInfo) => {
+    if (!app || app.path === 'start') return;
+    try {
+      await invoke('open_file_location', { appPath: app.path, hwnd: app.hwnd ?? null });
+    } catch (e) {
+      console.error(`Failed to open file location for ${app.name}:`, e);
+    }
+  };
+
+  const handleChangeDockMode = useCallback((mode: 'fixed' | 'smart' | 'peek') => {
+    setDockMode(mode);
+    localStorage.setItem('fern-dock-mode', mode);
+    invoke('save_setting', { key: 'fern-dock-mode', value: mode }).catch(console.error);
+    invoke('change_dock_mode', { mode }).catch(console.error);
+  }, []);
+
   // Middle-click opens a new instance like the taskbar. The mousedown preventDefault
   // stops the autoscroll cursor.
   const handleMiddleClick = (e: React.MouseEvent, app: AppInfo) => {
@@ -1006,20 +1023,12 @@ const Dock = memo(function Dock() {
     closeMenu();
   };
 
-  const menuRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
 
-
-
   const openNativeAppMenu = async (app: AppInfo, anchor?: { x: number; y: number }) => {
-    if (submenuCloseTimerRef.current) {
-      clearTimeout(submenuCloseTimerRef.current);
-      submenuCloseTimerRef.current = null;
-    }
     // Dismiss the HTML menu without sending set_menu_open(false) so MENU_IS_OPEN
     // stays continuously true while the native Windows menu initializes and displays.
     setContextMenu(null);
-    setActiveSubmenu(null);
     setNativeMenuOpen(true);
     try {
       await invoke<boolean>('show_native_app_menu', {
@@ -1045,14 +1054,12 @@ const Dock = memo(function Dock() {
     setHoveredApp(null);
     const dockRect = dockRef.current?.getBoundingClientRect();
     const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const anchorX = app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX);
+    const anchorX = app ? target.left + target.width / 2 : e.clientX;
     const anchorY = dockRect ? dockRect.top : e.clientY;
     if (nativeMenuEnabled && e.shiftKey && app && app.path !== 'start' && app.path !== 'fern-calendar') {
       void openNativeAppMenu(app, { x: anchorX, y: anchorY - 8 });
       return;
     }
-    setContextMenuHeight(0);
-    setContextMenuWidth(0);
     // Mark the dock interactive before React renders the menu so mouse-hit polling
     // cannot flip the window click-through while the menu is opening (#169).
     invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
@@ -1063,86 +1070,19 @@ const Dock = memo(function Dock() {
     });
   };
 
-  const closeMenu = () => {
-    if (submenuCloseTimerRef.current) {
-      clearTimeout(submenuCloseTimerRef.current);
-      submenuCloseTimerRef.current = null;
-    }
+  const closeMenu = useCallback(() => {
     setContextMenu(null);
-    setActiveSubmenu(null);
     invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
-  };
+  }, []);
 
-  const openFernSubmenu = () => {
-    if (submenuCloseTimerRef.current) {
-      clearTimeout(submenuCloseTimerRef.current);
-      submenuCloseTimerRef.current = null;
-    }
-    setActiveSubmenu((prev) => (prev === 'fern' ? prev : 'fern'));
-  };
-
-  const closeFernSubmenuNow = () => {
-    if (submenuCloseTimerRef.current) {
-      clearTimeout(submenuCloseTimerRef.current);
-      submenuCloseTimerRef.current = null;
-    }
-    setActiveSubmenu((prev) => (prev === null ? null : null));
-  };
-
-  const scheduleCloseFernSubmenu = () => {
-    if (submenuCloseTimerRef.current) clearTimeout(submenuCloseTimerRef.current);
-    submenuCloseTimerRef.current = setTimeout(() => {
-      submenuCloseTimerRef.current = null;
-      setActiveSubmenu(null);
-    }, 180);
-  };
-
-  const fernOptionsMenu = () => (
-    <div 
-      className={`menu-item has-submenu${activeSubmenu === 'fern' ? ' submenu-open' : ''}`}
-      onMouseEnter={openFernSubmenu}
-      onMouseLeave={scheduleCloseFernSubmenu}
-    >
-      {t("dockmenu.options")}
-      <span className="submenu-arrow">▶</span>
-      <div
-        className="submenu"
-        onMouseEnter={openFernSubmenu}
-        onMouseLeave={scheduleCloseFernSubmenu}
-      >
-        {menuItems.includes("calendar") && (
-          <div className="menu-item" onClick={() => { invoke('open_calendar_window'); closeMenu(); }}>{t("dockmenu.openCalendar")}</div>
-        )}
-        {menuItems.includes("settings") && (
-          <div className="menu-item" onClick={() => { invoke('open_settings_window'); closeMenu(); }}>{t("dockmenu.openSettings")}</div>
-        )}
-        {menuItems.includes("taskmgr") && (
-          <div className="menu-item" onClick={() => { invoke('open_app', { appName: 'taskmgr' }); closeMenu(); }}>{t("dockmenu.taskManager")}</div>
-        )}
-        {menuItems.includes("restart") && (
-          <div className="menu-item" onClick={() => invoke('restart_fern')}>{t("general.restart")}</div>
-        )}
-        {menuItems.includes("clearicons") && (
-          <div className="menu-item" onClick={() => { handleClearIconCache(); closeMenu(); }}>{t("dockmenu.clearIconCache")}</div>
-        )}
-        {menuItems.includes("quit") && (
-          <>
-            <div className="menu-divider" />
-            <div className="menu-item quit" onClick={() => invoke('quit_fern')}>{t("general.quit")}</div>
-          </>
-        )}
-      </div>
-    </div>
-  );
+  const handleMenuRectChange = useCallback((rect: MenuRect | null) => {
+    if (!contextMenuOpenRef.current) return;
+    invoke('set_menu_open', { open: true, rect }).catch(() => {});
+  }, []);
 
   const openAddPopup = () => {
-    if (submenuCloseTimerRef.current) {
-      clearTimeout(submenuCloseTimerRef.current);
-      submenuCloseTimerRef.current = null;
-    }
     // Keep MENU_IS_OPEN continuously active while transitioning from context menu to AddAppPopup.
     setContextMenu(null);
-    setActiveSubmenu(null);
     setShowAddPopup(true);
   };
 
@@ -1158,77 +1098,37 @@ const Dock = memo(function Dock() {
       isPreviewHoveredRef.current = false;
       setPreviewData(null);
       setHoveredApp(null);
-      }
+    }
   }, [contextMenu]);
 
-  useLayoutEffect(() => {
-    if (contextMenu && menuRef.current) {
-      const rect = menuRef.current.getBoundingClientRect();
-      if (rect.height > 0 && Math.abs(rect.height - contextMenuHeight) > 0.5) {
-        setContextMenuHeight(rect.height);
-      }
-      if (rect.width > 0 && Math.abs(rect.width - contextMenuWidth) > 0.5) {
-        setContextMenuWidth(rect.width);
-      }
-    } else if (!contextMenu && (contextMenuHeight !== 0 || contextMenuWidth !== 0)) {
-      setContextMenuHeight(0);
-      setContextMenuWidth(0);
-    }
-  }, [contextMenu, contextMenuHeight, contextMenuWidth, scale]);
-
   useEffect(() => {
-    const syncMenuRect = () => {
-      let open = false;
-      let rect = null;
+    if (contextMenu) return;
 
-      if (contextMenu && menuRef.current) {
-        if (contextMenuHeight > 0) {
-          const r = menuRef.current.getBoundingClientRect();
-          const submenuEl = activeSubmenu ? menuRef.current.querySelector('.submenu') : null;
-          const sr = submenuEl?.getBoundingClientRect();
-          if (sr && sr.width > 0 && sr.height > 0) {
-            const left = Math.min(r.left, sr.left);
-            const top = Math.min(r.top, sr.top);
-            const right = Math.max(r.right, sr.right);
-            const bottom = Math.max(r.bottom, sr.bottom);
-            rect = {
-              x: Math.round(left),
-              y: Math.round(top),
-              width: Math.round(right - left),
-              height: Math.round(bottom - top),
-            };
-          } else {
-            rect = { 
-              x: Math.round(r.x), 
-              y: Math.round(r.y), 
-              width: Math.round(r.width + (activeSubmenu ? 160 : 0)), 
-              height: Math.round(r.height) 
-            };
-          }
-        }
-        open = true;
-      } else if (popupOpen && popupRef.current) {
+    const syncPopupRect = () => {
+      if (popupOpen && popupRef.current) {
         const r = popupRef.current.getBoundingClientRect();
-        rect = { 
-          x: Math.round(r.x), 
-          y: Math.round(r.y), 
-          width: Math.round(r.width), 
-          height: Math.round(r.height) 
-        };
-        open = true;
+        invoke('set_menu_open', {
+          open: true,
+          rect: {
+            x: Math.round(r.x),
+            y: Math.round(r.y),
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+          },
+        }).catch(() => {});
+      } else {
+        invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
       }
-
-      invoke('set_menu_open', { open, rect }).catch(() => {});
     };
 
-    syncMenuRect();
+    syncPopupRect();
 
     if (popupOpen && popupRef.current) {
-      const observer = new ResizeObserver(syncMenuRect);
+      const observer = new ResizeObserver(syncPopupRect);
       observer.observe(popupRef.current);
       return () => observer.disconnect();
     }
-  }, [contextMenu, contextMenuHeight, contextMenuWidth, showAddPopup, renameApp, activeSubmenu, scale, popupBottom]);
+  }, [contextMenu, showAddPopup, renameApp, scale, popupBottom]);
 
   const dockItems = useMemo(() => {
     const runningMap = new Map();
@@ -1995,9 +1895,8 @@ const Dock = memo(function Dock() {
                   isPreviewHoveredRef.current = false;
                   setPreviewData(null);
                   setHoveredApp(null);
-                                setContextMenuHeight(0);
-                  setContextMenuWidth(0);
                   refreshDriveDetails();
+                  invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
                   const target = e.currentTarget.getBoundingClientRect();
                   setContextMenu({
                     x: target.left + target.width / 2,
@@ -2024,9 +1923,8 @@ const Dock = memo(function Dock() {
                   isPreviewHoveredRef.current = false;
                   setPreviewData(null);
                   setHoveredApp(null);
-                                setContextMenuHeight(0);
-                  setContextMenuWidth(0);
                   refreshRecycleStatus();
+                  invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
                   const target = e.currentTarget.getBoundingClientRect();
                   setContextMenu({
                     x: target.left + target.width / 2,
@@ -2422,203 +2320,101 @@ const Dock = memo(function Dock() {
       </motion.div>
     </div>
 
-      {contextMenu && (
-        <div
-          style={{
-            position: 'fixed',
-            left: Math.min(
-              Math.max(8, contextMenu.x - (contextMenuWidth || 160 * scale) / 2),
-              Math.max(8, window.innerWidth - (contextMenuWidth || 160 * scale) - 8),
-            ),
-            top: Math.max(8, contextMenu.y - 10 - (contextMenuHeight || (contextMenu.app ? 200 : 100) * scale)),
-            zIndex: 9999,
-          }}
-        >
-        <div
-          ref={menuRef}
-          className="context-menu"
-          style={{
-            position: 'static',
-            zoom: scale
-          }}
-          onMouseOver={(e) => {
-            if (!activeSubmenu) return;
-            const target = e.target as HTMLElement | null;
-            if (!target) return;
-            if (target.closest('.has-submenu') || target.closest('.submenu')) return;
-            if (target.closest('.menu-item')) {
-              closeFernSubmenuNow();
+      <AnimatePresence>
+        {contextMenu && (
+          <DockContextMenu
+            key={`${contextMenu.extraKind ?? contextMenu.app?.path ?? 'empty'}-${contextMenu.driveLetter ?? ''}`}
+            contextMenu={contextMenu}
+            scale={scale}
+            dockMode={dockMode}
+            menuItems={menuItems}
+            showEndTask={showEndTask}
+            nativeMenuEnabled={nativeMenuEnabled}
+            hasCustomIcon={Boolean(
+              contextMenu.app &&
+                customIcons[
+                  isBrowserHost(contextMenu.app.path)
+                    ? `${contextMenu.app.path}:${contextMenu.app.name.toLowerCase()}`
+                    : contextMenu.app.path
+                ]
+            )}
+            isTrayOnlyApp={Boolean(contextMenu.app && isTrayOnly(contextMenu.app))}
+            appDisplayName={contextMenu.app ? displayName(contextMenu.app) : ''}
+            appIcon={
+              contextMenu.app && contextMenu.app.path !== 'start'
+                ? renderAppIcon(contextMenu.app)
+                : undefined
             }
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {contextMenu.extraKind === 'recycle' ? (
-            <>
-              <div className="menu-item" onClick={() => {
-                invoke('open_dock_extra', { target: 'recycle' }).catch(() => {});
+            recycleIsEmpty={Boolean(recycleStatus?.is_empty)}
+            onClose={closeMenu}
+            onMenuRectChange={handleMenuRectChange}
+            onOpenApp={(app) => { void handleAppClick(app); }}
+            onNewInstance={(app) => { void handleNewInstance(app); }}
+            onRunAsAdmin={(app) => { void handleRunAsAdmin(app); }}
+            onOpenFileLocation={(app) => { void handleOpenFileLocation(app); }}
+            onTogglePin={(app) => { void togglePin(app); }}
+            onHideApp={(app) => { handleHideApp(app); }}
+            onRenameApp={(app) => {
+              setContextMenu(null);
+              setRenameApp(app);
+            }}
+            onChangeIcon={(app) => {
+              const isHost = isBrowserHost(app.path);
+              const ck = isHost ? `${app.path}:${app.name.toLowerCase()}` : app.path;
+              iconPickerTargetRef.current = ck;
+              closeMenu();
+              setTimeout(() => {
+                document.getElementById('icon-file-input')?.click();
+              }, 50);
+            }}
+            onResetIcon={(app) => { handleRemoveCustomIcon(app); }}
+            onOpenNativeMenu={(app, anchor) => { void openNativeAppMenu(app, anchor); }}
+            onOpenTrayMenu={async (app) => {
+              const name = app.name;
+              closeMenu();
+              await invoke('trigger_tray_app', { name, contextMenu: true });
+            }}
+            onCloseWindow={async (app) => {
+              if (app.hwnd) {
+                await invoke('close_app', {
+                  hwnd: app.hwnd,
+                  allHwnds: app.all_hwnds?.map(([h]) => h) ?? null,
+                });
                 closeMenu();
-              }}>
-                {t("dockmenu.open")}
-              </div>
-              <div
-                className={`menu-item ${recycleStatus?.is_empty ? 'disabled' : ''}`}
-                style={recycleStatus?.is_empty ? { opacity: 0.5, pointerEvents: 'none' } : undefined}
-                onClick={() => {
-                  if (!recycleStatus?.is_empty) {
-                    invoke('empty_recycle_bin', { confirm: true })
-                      .then(() => refreshRecycleStatus())
-                      .catch(() => {});
-                  }
-                  closeMenu();
-                }}
-              >
-                {t("dockmenu.emptyRecycle")}
-              </div>
-            </>
-          ) : contextMenu.extraKind === 'drive' ? (
-            <>
-              <div className="menu-item" onClick={() => {
-                if (contextMenu.driveLetter) {
-                  invoke('open_dock_extra', { target: contextMenu.driveLetter }).catch(() => {});
-                }
+              }
+            }}
+            onEndTask={async (app) => {
+              if (app.hwnd) {
+                await invoke('end_task', {
+                  hwnd: app.hwnd,
+                  allHwnds: app.all_hwnds?.map(([h]) => h) ?? null,
+                });
                 closeMenu();
-              }}>
-                {t("dockmenu.open")}
-              </div>
-              {contextMenu.isRemovable && (
-                <div className="menu-item" onClick={() => {
-                  if (contextMenu.driveLetter) {
-                    invoke('eject_drive', { letter: contextMenu.driveLetter })
-                      .then(() => {
-                        refreshDriveDetails();
-                      })
-                      .catch((err) => console.error('Failed to eject drive:', err));
-                  }
-                  closeMenu();
-                }}>
-                  {t("dockmenu.ejectDrive")}
-                </div>
-              )}
-            </>
-          ) : contextMenu.app ? (
-            <>
-              {contextMenu.app.is_running && contextMenu.app.path !== 'start' && (
-                <>
-                  <div className="menu-item" onClick={() => { handleNewInstance(contextMenu.app!); closeMenu(); }}>
-                    {t("dockmenu.newInstance")}
-                  </div>
-                  <div className="menu-divider" />
-                </>
-              )}
-              <div className="menu-item" onClick={() => togglePin(contextMenu.app!)}>
-                {contextMenu.app.is_pinned ? t("dockmenu.unpin") : t("dockmenu.pin")}
-              </div>
-              {(contextMenu.app.is_pinned || contextMenu.app.is_running) && contextMenu.app.path !== 'start' && (
-                <div className="menu-item" onClick={() => { handleHideApp(contextMenu.app!); closeMenu(); }}>
-                  {t("dockmenu.hideApp")}
-                </div>
-              )}
-              {contextMenu.app.is_pinned && contextMenu.app.path !== 'start' && (
-                <>
-                  <div className="menu-divider" />
-                  <div className="menu-item" onClick={() => {
-                    const targetApp = contextMenu.app!;
-                    closeMenu();
-                    setRenameApp(targetApp);
-                  }}>
-                    {t("dockmenu.rename")}
-                  </div>
-                  <div className="menu-item" onClick={() => {
-                    const isHost = isBrowserHost(contextMenu.app!.path);
-                    const ck = isHost ? `${contextMenu.app!.path}:${contextMenu.app!.name.toLowerCase()}` : contextMenu.app!.path;
-                    iconPickerTargetRef.current = ck;
-                    closeMenu();
-                    setTimeout(() => {
-                      document.getElementById('icon-file-input')?.click();
-                    }, 50);
-                  }}>
-                    {t("dockmenu.changeIcon")}
-                  </div>
-                  {(() => {
-                    const isHost = isBrowserHost(contextMenu.app!.path);
-                    const ck = isHost ? `${contextMenu.app!.path}:${contextMenu.app!.name.toLowerCase()}` : contextMenu.app!.path;
-                    return customIcons[ck] ? (
-                      <div className="menu-item" onClick={() => {
-                        handleRemoveCustomIcon(contextMenu.app!);
-                        closeMenu();
-                      }}>
-                        {t("dockmenu.resetIcon")}
-                      </div>
-                    ) : null;
-                  })()}
-                </>
-              )}
-              <div className="menu-divider" />
-              {nativeMenuEnabled && contextMenu.app.path !== 'start' && contextMenu.app.path !== 'fern-calendar' && (
-                <>
-                  <div className="menu-item" onClick={() => { void openNativeAppMenu(contextMenu.app!, { x: contextMenu.x, y: contextMenu.y - 8 }); }}>
-                    {t("dockmenu.windowsMenu")}
-                  </div>
-                  <div className="menu-divider" />
-                </>
-              )}
-              <div className="menu-item" onClick={openAddPopup}>
-                {t("dockmenu.addApp")}
-              </div>
-              {fernOptionsMenu()}
-              {!contextMenu.app.is_running && isTrayOnly(contextMenu.app) && (
-                <>
-                  <div className="menu-divider" />
-                  <div className="menu-item" onClick={async () => {
-                    const name = contextMenu.app!.name;
-                    closeMenu();
-                    await invoke('trigger_tray_app', { name, contextMenu: true });
-                  }}>
-                    {t("dockmenu.trayMenu")}
-                  </div>
-                </>
-              )}
-              {contextMenu.app.is_running && (
-                <>
-                  <div className="menu-divider" />
-                  <div className="menu-item" onClick={async () => {
-                    if (contextMenu.app?.hwnd) {
-                      await invoke('close_app', {
-                        hwnd: contextMenu.app.hwnd,
-                        allHwnds: contextMenu.app.all_hwnds?.map(([h]) => h) ?? null,
-                      });
-                      closeMenu();
-                    }
-                  }}>
-                    {t("dockmenu.closeWindow")}
-                  </div>
-                  {showEndTask && (
-                    <div className="menu-item quit" onClick={async () => {
-                      if (contextMenu.app?.hwnd) {
-                        await invoke('end_task', {
-                          hwnd: contextMenu.app.hwnd,
-                          allHwnds: contextMenu.app.all_hwnds?.map(([h]) => h) ?? null,
-                        });
-                        closeMenu();
-                      }
-                    }}>
-                      {t("dockmenu.endTask")}
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="menu-item" onClick={openAddPopup}>
-                {t("dockmenu.addApp")}
-              </div>
-              {fernOptionsMenu()}
-            </>
-          )}
-        </div>
-        </div>
-      )}
+              }
+            }}
+            onOpenAddPopup={openAddPopup}
+            onChangeDockMode={handleChangeDockMode}
+            onOpenCalendar={() => { invoke('open_calendar_window').catch(() => {}); }}
+            onOpenSettings={() => { invoke('open_settings_window').catch(() => {}); }}
+            onOpenTaskManager={() => { invoke('open_app', { appName: 'taskmgr' }).catch(() => {}); }}
+            onRestartFern={() => { invoke('restart_fern').catch(() => {}); }}
+            onClearIconCache={handleClearIconCache}
+            onQuitFern={() => { invoke('quit_fern').catch(() => {}); }}
+            onOpenRecycle={() => { invoke('open_dock_extra', { target: 'recycle' }).catch(() => {}); }}
+            onEmptyRecycle={() => {
+              invoke('empty_recycle_bin', { confirm: true })
+                .then(() => refreshRecycleStatus())
+                .catch(() => {});
+            }}
+            onOpenDrive={(letter) => { invoke('open_dock_extra', { target: letter }).catch(() => {}); }}
+            onEjectDrive={(letter) => {
+              invoke('eject_drive', { letter })
+                .then(() => refreshDriveDetails())
+                .catch((err) => console.error('Failed to eject drive:', err));
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       <input
         id="icon-file-input"
