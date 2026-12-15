@@ -205,12 +205,17 @@ bun run tauri dev
 - [ ] **Pro Clipboard & Smart Inspector** — Fast island clipboard history with search, pinning, and live color token previews (`#hex`, `rgb`, `hsl`)
 - [ ] **Dock Notepad & Customizable Dock Menu** — Lightweight dock notebook and customizable dock right-click menu with custom app/file shortcuts
 - [ ] **Developer & Terminal Ambient HUD** — Visual notch progress line for long-running CLI tasks (`cargo build`, `npm install`, `docker`, test suites) and active Git branch / dirty-file context when an IDE or terminal is focused
+- [ ] **Pomodoro Cycle, Auto-DND & Timer Chip** — Full focus/break Pomodoro cycles (`25/5`, `50/10`, custom) with optional automatic Windows Do Not Disturb, quick phase controls (`+5 min` / skip break), and a compact countdown chip beside the collapsed notch clock
+- [ ] **GPU Usage & Compact System Widget** — Add GPU utilization (with optional temperature and VRAM) to the notch Status widgets, sampled only while visible to keep zero overhead in fullscreen games
+- [ ] **Notch Image Converter & Compressor** — Drag images onto the notch to convert between PDF, JPG, PNG, WebP, and ICO, combine multiple images into a single PDF, resize by percentage, and apply three-tier compression in the background
 
 #### Platform & Polish
 - [x] **Web App (PWA) Dock Launch Icon Preservation** — Launch browser-hosted web apps (`--app-id=...`) via their resolved Start Menu / Desktop / Taskbar `.lnk` shortcut in `launch_path` (with cached `shortcut_for_web_app` lookup) so Windows preserves the web app's own taskbar icon and identity instead of falling back to the browser's icon
 - [ ] **Linux Support** — Native Linux builds (AppImage & `.deb`) with X11/GTK desktop integration and hardware controls (`nmcli`, `bluetoothctl`, `pactl`, `playerctl`)
 - [ ] **Custom Installer & Automated RAM/CPU Benchmarking** — Dedicated modern installer app and repeatable memory/CPU benchmark scripts to track and minimize idle footprint
 - [ ] **Settings & UI Polish** — Inline row-level settings search (`SettingsSearchBox`)
+- [ ] **Interactive First-Run Setup Wizard** — Guided first-launch experience with live previews for appearance, visibility mode, and taskbar replacement so new users know what to expect right away
+- [ ] **Windows ARM64 Builds** — Native Windows `ARM64` release builds and installer support alongside `x64`
 
 See the [open issues](https://github.com/kagangungor/Fern/issues) for feature requests and known bugs.
 
