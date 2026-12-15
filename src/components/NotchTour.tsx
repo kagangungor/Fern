@@ -9,9 +9,10 @@ export interface TourStepDef {
 export const TOUR_STEPS: TourStepDef[] = [
   { key: "welcome" },
   { key: "panels", signal: "panel", need: 3 },
-  { key: "sliders", signal: "slider", need: 2 },
   { key: "controlCenter", signal: "cc", need: 1 },
   { key: "shelf", signal: "shelf", need: 1 },
+  { key: "launcher" },
+  { key: "ai" },
   { key: "dock", signal: "dock", need: 1 },
   { key: "modes", signal: "mode", need: 1 },
   { key: "customize" },
