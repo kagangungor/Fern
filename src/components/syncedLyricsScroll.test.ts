@@ -1,6 +1,6 @@
 // @ts-expect-error -- bun:test is provided by the Bun test runner without @types/bun installed
 import { describe, expect, test } from "bun:test";
-import { computeCenteredScrollTop } from "./SyncedLyricsView";
+import { computeCenteredScrollTop, shouldCenterLyrics, MIN_SCROLL_CENTER_HEIGHT } from "./SyncedLyricsView";
 
 describe("computeCenteredScrollTop", () => {
   test("centers an active lyric line inside the scroll container", () => {
@@ -20,5 +20,21 @@ describe("computeCenteredScrollTop", () => {
 
   test("returns 0 when content does not overflow container", () => {
     expect(computeCenteredScrollTop(0, 100, 120, 90, 140, 20)).toBe(0);
+  });
+});
+
+describe("shouldCenterLyrics", () => {
+  test("skips centering while container is still collapsed", () => {
+    expect(shouldCenterLyrics(0, false)).toBe(false);
+    expect(shouldCenterLyrics(MIN_SCROLL_CENTER_HEIGHT - 1, false)).toBe(false);
+  });
+
+  test("skips centering while user is manually scrolling", () => {
+    expect(shouldCenterLyrics(118, true)).toBe(false);
+  });
+
+  test("allows centering once container has usable height and user is idle", () => {
+    expect(shouldCenterLyrics(MIN_SCROLL_CENTER_HEIGHT, false)).toBe(true);
+    expect(shouldCenterLyrics(118, false)).toBe(true);
   });
 });

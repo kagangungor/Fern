@@ -24,6 +24,12 @@ interface SyncedLyricsViewProps {
   canSeek?: boolean;
 }
 
+export const MIN_SCROLL_CENTER_HEIGHT = 40;
+
+export function shouldCenterLyrics(clientHeight: number, isUserScrolling: boolean): boolean {
+  return !isUserScrolling && clientHeight >= MIN_SCROLL_CENTER_HEIGHT;
+}
+
 export function computeCenteredScrollTop(
   currentScrollTop: number,
   containerTop: number,
@@ -52,6 +58,7 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
   const activeLineRef = useRef<HTMLDivElement>(null);
   const isUserScrollingRef = useRef(false);
   const userScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasCenteredRef = useRef(false);
 
   // Active line calculation with 150ms lead time
   const activeIndex = useMemo(() => {
@@ -70,12 +77,11 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
     return idx;
   }, [lyrics, currentTimeMs]);
 
-  // Auto-scroll strictly within the lyrics container (never scrolls ancestor overflow:hidden wrappers)
-  useEffect(() => {
-    if (isUserScrollingRef.current) return;
+  const scrollToActive = (behavior: ScrollBehavior) => {
     const line = activeLineRef.current;
     const container = containerRef.current;
-    if (!line || !container) return;
+    if (!line || !container) return false;
+    if (!shouldCenterLyrics(container.clientHeight, isUserScrollingRef.current)) return false;
     const targetTop = computeCenteredScrollTop(
       container.scrollTop,
       container.getBoundingClientRect().top,
@@ -84,11 +90,48 @@ export const SyncedLyricsView: React.FC<SyncedLyricsViewProps> = ({
       line.getBoundingClientRect().top,
       line.offsetHeight
     );
-    container.scrollTo({
-      top: targetTop,
-      behavior: 'smooth',
+    container.scrollTo({ top: targetTop, behavior });
+    return true;
+  };
+
+  // Reset initial-centering flag whenever the lyrics payload changes (new track or retry)
+  useEffect(() => {
+    hasCenteredRef.current = false;
+  }, [lyrics]);
+
+  // Auto-scroll strictly within the lyrics container (never scrolls ancestor overflow:hidden wrappers)
+  useEffect(() => {
+    const behavior: ScrollBehavior = hasCenteredRef.current ? 'smooth' : 'instant';
+    if (scrollToActive(behavior)) {
+      hasCenteredRef.current = true;
+    }
+  }, [activeIndex, lyrics]);
+
+  // Re-center instantaneously as the drawer opens from 0px to full height and settles
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new ResizeObserver(() => {
+      if (!hasCenteredRef.current) {
+        if (scrollToActive('instant')) {
+          hasCenteredRef.current = true;
+        }
+      }
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        if (scrollToActive('instant')) {
+          hasCenteredRef.current = true;
+        }
+      }, 80);
     });
-  }, [activeIndex]);
+    observer.observe(container);
+    return () => {
+      if (settleTimer) clearTimeout(settleTimer);
+      observer.disconnect();
+    };
+  }, [lyrics]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.stopPropagation();
