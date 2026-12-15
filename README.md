@@ -30,13 +30,13 @@
 
 | Area | What Fern gives you |
 | --- | --- |
-| **Notch & Media** | Spring-animated island with **Live Synchronized Lyrics** (click any line to seek), album-art theming, multi-session switching, a drag-to-arrange **Control Center**, Calendar (`Day / Week / Month / Agenda`, local events & Tasks/To-Do panel, plus `.ics` & CalDAV sync), Timer, Stopwatch, Dual Clock, and a persistent File Shelf. |
-| **Quick Launcher** | Built-in, PowerToys-free Spotlight search (`Alt+Space`) for apps, running windows, files (with optional Everything IPC integration), live math calculations, web/URL search, and bilingual Fern & system quick commands. |
-| **Notch AI Chat & Agents** | Chat with **Claude**, **ChatGPT**, or **Gemini** (via encrypted API keys or local Claude/Codex/Gemini CLIs) right from the notch with screenshot/image attachments, stoppable streaming, and automatic fallback. **Fernie** also tracks background **Claude Code** & AI agent workflows with audio cues and inline **Allow / Deny** prompts. |
+| **Notch & Media** | Spring-animated island with **Live Synchronized Lyrics** (click any line to seek), album-art theming, multi-session switching, an optional click-through **Media Track Toast** with custom skip hotkeys, a drag-to-arrange **Control Center**, Calendar (`Day / Week / Month / Agenda`, local events & Tasks/To-Do panel, plus `.ics` & CalDAV sync), Timer, Stopwatch, Dual Clock, and a persistent File Shelf. |
+| **Quick Launcher** | Built-in, PowerToys-free Spotlight search (`Alt+Space`) for apps (with custom aliases and Run as Administrator), running windows, files (with optional Everything IPC integration), live math calculations, web/URL search, system tools, and bilingual Fern quick commands. |
+| **Notch AI Chat & Agents** | Chat with **Claude**, **ChatGPT**, or **Gemini** (via encrypted API keys or local Claude/Codex/Gemini CLIs) right from the notch with live model discovery, an in-chat model switcher, screenshot/image attachments, stoppable streaming, and automatic fallback. **Fernie** also tracks multiple concurrent **Claude Code** & AI agent sessions with audio cues and inline **Allow / Deny** prompts. |
 | **Hardware & Audio** | Live **split battery levels** (left bud, right bud, case) for AirPods, Beats, Google Fast Pair earbuds, and Samsung Galaxy Buds, plus USB & 3.5mm jack alerts with custom vector art. Scroll any running **Dock icon** to adjust that app's volume in real time with a floating mini-HUD. |
 | **Privacy & Meetings** | **Privacy Aura** glows around the notch whenever your camera or microphone is active, paired with a system-wide **Mic Mute hotkey** (`Ctrl+F1` by default) that works across Zoom, Teams, Meet, and Discord. |
-| **Taskbar Replacement Dock** | Mirrors your pinned apps and order with real icons, live **DWM window previews**, attention badges, drag-and-drop hover focus, `Win+1..9` switching, native Windows tray flyout, `End Task`, Show Desktop corner, drives/Recycle Bin, and built-in **Quick Launcher** (or optional Windows Search, PowerToys Run, Raycast, Flow Launcher, Everything, Listary). |
-| **Glass, Themes & Performance** | **Solid**, **Frosted Glass**, **Liquid Glass** (with blurred wallpaper & cursor Edge Shine), and **Material You** styles, plus optional **Windows Accent Sync**. **Fullscreen Direct-Flip Protection** (zero FPS/input-lag overhead in games), on-demand Settings/Calendar windows, **Memory Saver**, multi-monitor rules, English & Turkish UI, and live-reloaded `settings.json`. |
+| **Taskbar Replacement Dock** | Mirrors your pinned apps and order with real icons, **browser profile splitting**, live **DWM window previews**, attention badges, drag-and-drop hover focus, `Win+1..9` switching, native Windows tray flyout, a customizable right-click menu (`Open File Location`, `Run as Administrator`, `End Task`, quick Dock Mode switcher, and optional native Windows menu via `Shift+Right-Click`), Show Desktop corner, drives/Recycle Bin, and built-in **Quick Launcher** (or optional Windows Search, PowerToys Run, Raycast, Flow Launcher, Everything, Listary). |
+| **Glass, Themes & Performance** | **Solid**, **Frosted Glass**, **Liquid Glass** (with blurred wallpaper & cursor Edge Shine), and **Material You** styles, plus optional **Windows Accent Sync**. **Fullscreen Direct-Flip Protection** (zero FPS/input-lag overhead in games), on-demand searchable Settings and Calendar windows, **Memory Saver**, multi-monitor rules, English & Turkish UI, and live-reloaded `settings.json`. |
 
 <div align="center">
 <table>
@@ -81,14 +81,14 @@ Scroll or swipe on the notch to cycle through panels (customizable order in **Se
 
 | Panel | What it does |
 | --- | --- |
-| **Music** | Album art, dynamic cover tinting, playback controls, visualizer, multi-app audio switcher, and **Live Synchronized Lyrics** with click-to-seek. |
+| **Music** | Album art, dynamic cover tinting, playback controls, visualizer, multi-app audio switcher, **Live Synchronized Lyrics** with click-to-seek, and an optional click-through **Media Track Toast** on track changes. |
 | **Control Center** | Wi-Fi, Bluetooth, Do Not Disturb, Battery Saver, volume (with output switcher & per-app mixer), and brightness. Drag tiles, buttons, and sliders into your own layout. |
 | **Status** | Configurable left/right widgets: weather, battery (auto-hidden on desktops), CPU, RAM, disk, and network speed/status. |
 | **Connected Devices** | Live battery readouts and dynamic SVG cards for Bluetooth earbuds (individual left/right/case levels), headsets, and USB peripherals. |
 | **Calendar** | Day, week, month, and agenda views with built-in local events, a Tasks/To-Do panel, and optional `.ics` / `webcal://` or CalDAV sync (credentials stored in Windows Credential Manager), plus timer, stopwatch, and Pomodoro. |
 | **Shelf** | Drop files or text onto the notch to keep them handy and drag them into any app later. |
-| **AI Chat** | Ask Claude, ChatGPT, or Gemini directly from the notch (using DPAPI/keyring-encrypted API keys or local Claude, Codex, and Gemini CLIs), attach screenshots or images, and stream responses with isolated per-provider history. |
-| **Agent Companion** | Fernie mascot status card with tool details, click-to-focus window jumping, and **Allow / Deny** buttons for interactive prompts. |
+| **AI Chat** | Ask Claude, ChatGPT, or Gemini directly from the notch (using DPAPI/keyring-encrypted API keys or local Claude, Codex, and Gemini CLIs) with live model discovery, an in-chat model switcher, screenshot/image attachments, and streamed responses with isolated per-provider history. |
+| **Agent Companion** | Fernie mascot status card tracking one or multiple concurrent agent sessions with tool details, click-to-focus window jumping, and **Allow / Deny** buttons for interactive prompts. |
 
 <div align="center">
   <img src="docs/screenshots/notch-lyrics.webp" width="580" alt="Live Synchronized Lyrics inside the Fern music notch" />
@@ -114,6 +114,8 @@ In **Smart** and **Peek**, **Fullscreen Direct-Flip Protection** (enabled by def
 | --- | --- |
 | **Quick Launcher** | `Alt+Space` (customizable under **Settings › Quick Launcher**) |
 | **Per-app volume** | Scroll mouse wheel over any running Dock icon (`Middle-click` to mute) |
+| **Previous / Next track** | Customizable global shortcuts under **Settings › Notch › Media** (pairs with **Media Track Toast**) |
+| **Native Windows menu** | `Shift+Right-Click` on a Dock app icon (or enable in **Settings › Dock › Menu**) |
 | **Toggle microphone** | `Ctrl+F1` (customizable under **Settings › Notch › Meeting & Privacy**) |
 | **Toggle notch** | Customizable global shortcut under **Settings › Notch › Keyboard Shortcuts** |
 | **Open Notch AI Chat** | Customizable global shortcut under **Settings › Notch** |
@@ -194,26 +196,16 @@ bun run tauri dev
 
 ## Roadmap
 
-### Shipped in v2.0
-- [x] **Built-in Search Provider (PowerToys-Free)** — Open-source, standalone Dock/Notch quick launcher and file/app search built in Fern's own style, without relying on PowerToys Run or Command Palette
-- [x] **Notch AI Chat** — Ask Claude (API or local Claude Code CLI), ChatGPT, or Gemini directly from the notch with image/screenshot attachments, stoppable streaming, and automatic provider fallback
-- [x] **DWM Direct-Flip Protection & Fullscreen Zero-Overhead** — Natively hide notch/dock/overlay windows (`ShowWindow`) over fullscreen games to preserve DWM Direct-Flip (zero FPS/input-lag penalty, intact VRR/G-Sync) and pause Fern's own background polling while a fullscreen game is active
-
-### Upcoming milestones
-
-#### Core Vision & Productivity (Post-2.0)
+### Core Vision & Productivity
 - [ ] **Pro Clipboard & Smart Inspector** — Fast island clipboard history with search, pinning, and live color token previews (`#hex`, `rgb`, `hsl`)
-- [ ] **Dock Notepad & Customizable Dock Menu** — Lightweight dock notebook and customizable dock right-click menu with custom app/file shortcuts
+- [ ] **Dock Notepad** — Lightweight dock notebook for quick notes and scratchpads
 - [ ] **Developer & Terminal Ambient HUD** — Visual notch progress line for long-running CLI tasks (`cargo build`, `npm install`, `docker`, test suites) and active Git branch / dirty-file context when an IDE or terminal is focused
 - [ ] **Pomodoro Cycle, Auto-DND & Timer Chip** — Full focus/break Pomodoro cycles (`25/5`, `50/10`, custom) with optional automatic Windows Do Not Disturb, quick phase controls (`+5 min` / skip break), and a compact countdown chip beside the collapsed notch clock
 - [ ] **GPU Usage & Compact System Widget** — Add GPU utilization (with optional temperature and VRAM) to the notch Status widgets, sampled only while visible to keep zero overhead in fullscreen games
 - [ ] **Notch Image Converter & Compressor** — Drag images onto the notch to convert between PDF, JPG, PNG, WebP, and ICO, combine multiple images into a single PDF, resize by percentage, and apply three-tier compression in the background
 
-#### Platform & Polish
-- [x] **Web App (PWA) Dock Launch Icon Preservation** — Launch browser-hosted web apps (`--app-id=...`) via their resolved Start Menu / Desktop / Taskbar `.lnk` shortcut in `launch_path` (with cached `shortcut_for_web_app` lookup) so Windows preserves the web app's own taskbar icon and identity instead of falling back to the browser's icon
+### Platform & Polish
 - [ ] **Linux Support** — Native Linux builds (AppImage & `.deb`) with X11/GTK desktop integration and hardware controls (`nmcli`, `bluetoothctl`, `pactl`, `playerctl`)
-- [ ] **Custom Installer & Automated RAM/CPU Benchmarking** — Dedicated modern installer app and repeatable memory/CPU benchmark scripts to track and minimize idle footprint
-- [ ] **Settings & UI Polish** — Inline row-level settings search (`SettingsSearchBox`)
 - [ ] **Per-Monitor Dock App Filtering** — Optional setting (off by default) so each monitor's dock lists only the running apps on that monitor
 - [ ] **Interactive First-Run Setup Wizard** — Guided first-launch experience with live previews for appearance, visibility mode, and taskbar replacement so new users know what to expect right away
 - [ ] **Windows ARM64 Builds** — Native Windows `ARM64` release builds and installer support alongside `x64`
