@@ -195,7 +195,7 @@ pub fn sync_window(win: &WebviewWindow, label: &str, should_hide: bool) {
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
-        crate::utils::re_assert_topmost(hwnd);
+        crate::utils::re_assert_topmost_and_repaint(hwnd);
         crate::diagnostics::log(&format!(
             "direct_flip: native SW_SHOWNOACTIVATE on '{label}'"
         ));
@@ -225,7 +225,7 @@ fn restore_hwnd(hwnd: HWND, label: &str) {
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
-    crate::utils::re_assert_topmost(hwnd);
+    crate::utils::re_assert_topmost_and_repaint(hwnd);
     crate::diagnostics::log(&format!(
         "direct_flip: restored '{label}' via SW_SHOWNOACTIVATE"
     ));

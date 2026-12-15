@@ -30,14 +30,14 @@ pub fn pdf_thumbnail(path: &str) -> Option<String> {
     use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 
     let _com = crate::utils::ComGuard::mta();
-    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path)).ok()?.get().ok()?;
-    let doc = PdfDocument::LoadFromFileAsync(&file).ok()?.get().ok()?;
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path)).ok()?.join().ok()?;
+    let doc = PdfDocument::LoadFromFileAsync(&file).ok()?.join().ok()?;
     if doc.PageCount().ok()? == 0 {
         return None;
     }
     let page = doc.GetPage(0).ok()?;
     let stream = InMemoryRandomAccessStream::new().ok()?;
-    page.RenderToStreamAsync(&stream).ok()?.get().ok()?;
+    page.RenderToStreamAsync(&stream).ok()?.join().ok()?;
 
     let size = stream.Size().ok()? as u32;
     if size == 0 || size > MAX_THUMB_ENTRY_BYTES as u32 {
@@ -45,7 +45,7 @@ pub fn pdf_thumbnail(path: &str) -> Option<String> {
     }
     let input = stream.GetInputStreamAt(0).ok()?;
     let reader = DataReader::CreateDataReader(&input).ok()?;
-    reader.LoadAsync(size).ok()?.get().ok()?;
+    reader.LoadAsync(size).ok()?.join().ok()?;
     let mut bytes = vec![0u8; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
 

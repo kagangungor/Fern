@@ -37,14 +37,14 @@ pub struct AppMediaSession {
 pub fn get_app_media_sessions() -> Vec<AppMediaSession> {
     use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus};
 
-    let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()) else { return Vec::new() };
+    let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()) else { return Vec::new() };
     let Ok(sessions) = mgr.GetSessions() else { return Vec::new() };
 
     sessions
         .into_iter()
         .filter_map(|session| {
             let app_id = session.SourceAppUserModelId().ok()?.to_string();
-            let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+            let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
             let is_playing = session.GetPlaybackInfo().ok().and_then(|p| p.PlaybackStatus().ok())
                 == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
             Some(AppMediaSession {
@@ -62,7 +62,7 @@ pub fn app_media_control(app_id: String, action: String) -> Result<(), String> {
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
 
     let mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-        .and_then(|op| op.get())
+        .and_then(|op| op.join())
         .map_err(|e| e.to_string())?;
     let session = mgr
         .GetSessions()
@@ -89,7 +89,7 @@ pub fn open_media_source_app() {
         use windows::Win32::Foundation::{HWND, LPARAM};
         use windows::Win32::System::Threading::OpenProcess;
 
-        let mgr = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()) {
+        let mgr = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()) {
             Ok(m) => m,
             Err(_) => return,
         };

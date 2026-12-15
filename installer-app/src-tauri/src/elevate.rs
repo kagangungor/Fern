@@ -33,7 +33,7 @@ fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
 
 pub fn relaunch_elevated(args: &[String]) -> windows::core::Result<()> {
     unsafe {
-        let exe = std::env::current_exe().map_err(|_| windows::core::Error::from_win32())?;
+        let exe = std::env::current_exe().map_err(|_| windows::core::Error::from_thread())?;
         let exe_w = wide(exe.as_os_str());
         let args_joined = args.join(" ");
         let args_w = wide(std::ffi::OsStr::new(&args_joined));
@@ -49,7 +49,7 @@ pub fn relaunch_elevated(args: &[String]) -> windows::core::Result<()> {
         );
 
         if (result.0 as isize) <= 32 {
-            return Err(windows::core::Error::from_win32());
+            return Err(windows::core::Error::from_thread());
         }
         Ok(())
     }

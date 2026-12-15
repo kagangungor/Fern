@@ -10,7 +10,7 @@ fn get_radio_state_sync(kind: windows::Devices::Radios::RadioKind) -> Result<boo
     use windows::Devices::Radios::{Radio, RadioState};
     let _com = crate::utils::ComGuard::mta();
     let radios = Radio::GetRadiosAsync()
-        .and_then(|op| op.get())
+        .and_then(|op| op.join())
         .map_err(|e| e.to_string())?;
     for i in 0..radios.Size().unwrap_or(0) {
         if let Ok(radio) = radios.GetAt(i) {
@@ -26,13 +26,13 @@ fn set_radio_state_sync(kind: windows::Devices::Radios::RadioKind, enabled: bool
     use windows::Devices::Radios::{Radio, RadioState};
     let _com = crate::utils::ComGuard::mta();
     let radios = Radio::GetRadiosAsync()
-        .and_then(|op| op.get())
+        .and_then(|op| op.join())
         .map_err(|e| e.to_string())?;
     for i in 0..radios.Size().unwrap_or(0) {
         if let Ok(radio) = radios.GetAt(i) {
             if radio.Kind().ok() == Some(kind) {
                 let target = if enabled { RadioState::On } else { RadioState::Off };
-                let _ = radio.SetStateAsync(target).and_then(|op| op.get());
+                let _ = radio.SetStateAsync(target).and_then(|op| op.join());
                 return Ok(());
             }
         }

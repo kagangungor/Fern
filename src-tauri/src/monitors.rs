@@ -111,7 +111,7 @@ pub fn resolve_mode_for_label(app: &AppHandle, kind: WindowKind, label: &str) ->
 pub fn set_mode_for_label(app: &AppHandle, kind: WindowKind, label: &str, mode: &str) -> Result<(), String> {
     let (default_key, map_key) = mode_setting_keys(kind);
     if !is_per_monitor_active(app, kind) {
-        return crate::commands::save_setting(app.clone(), default_key.to_string(), serde_json::Value::String(mode.to_string()));
+        return crate::commands::save_setting_blocking(app, default_key.to_string(), serde_json::Value::String(mode.to_string()));
     }
 
     let monitor = monitor_for_window_label(app, kind, label).ok_or("no monitor for this window")?;
@@ -122,7 +122,7 @@ pub fn set_mode_for_label(app: &AppHandle, kind: WindowKind, label: &str, mode: 
         .unwrap_or_default();
     map.insert(monitor_id, mode.to_string());
     let json = serde_json::to_string(&map).map_err(|e| e.to_string())?;
-    crate::commands::save_setting(app.clone(), map_key.to_string(), serde_json::Value::String(json))
+    crate::commands::save_setting_blocking(app, map_key.to_string(), serde_json::Value::String(json))
 }
 
 pub fn list_monitors(app: &AppHandle) -> Vec<MonitorInfo> {
