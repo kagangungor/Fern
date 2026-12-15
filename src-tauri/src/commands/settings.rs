@@ -129,8 +129,7 @@ fn apply_setting_side_effects(
     }
 }
 
-#[tauri::command]
-pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+pub(crate) fn save_setting_blocking(app: &AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let (settings, emitted_value) = {
@@ -166,9 +165,16 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
     };
 
     let _ = app.emit("settings-changed", serde_json::json!({ "key": &key, "value": &emitted_value }));
-    apply_setting_side_effects(&app, &settings, &[key.as_str()]);
+    apply_setting_side_effects(app, &settings, &[key.as_str()]);
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || save_setting_blocking(&app, key, value))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -187,8 +193,15 @@ pub fn get_notch_mode_for_window(window: tauri::WebviewWindow, app: AppHandle) -
 }
 
 #[tauri::command]
-pub fn set_dock_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, mode: String) -> Result<(), String> {
-    let res = crate::monitors::set_mode_for_label(&app, crate::types::WindowKind::Dock, window.label(), &mode);
+pub async fn set_dock_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, mode: String) -> Result<(), String> {
+    let label = window.label().to_string();
+    let app_for_save = app.clone();
+    let mode_for_save = mode.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::monitors::set_mode_for_label(&app_for_save, crate::types::WindowKind::Dock, &label, &mode_for_save)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let app_clone = app.clone();
     let mode_clone = mode.clone();
     tauri::async_runtime::spawn(async move {
@@ -198,8 +211,15 @@ pub fn set_dock_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, mo
 }
 
 #[tauri::command]
-pub fn set_notch_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, mode: String) -> Result<(), String> {
-    let res = crate::monitors::set_mode_for_label(&app, crate::types::WindowKind::Notch, window.label(), &mode);
+pub async fn set_notch_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, mode: String) -> Result<(), String> {
+    let label = window.label().to_string();
+    let app_for_save = app.clone();
+    let mode_for_save = mode.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        crate::monitors::set_mode_for_label(&app_for_save, crate::types::WindowKind::Notch, &label, &mode_for_save)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let app_clone = app.clone();
     let mode_clone = mode.clone();
     tauri::async_runtime::spawn(async move {
@@ -208,8 +228,7 @@ pub fn set_notch_mode_for_window(window: tauri::WebviewWindow, app: AppHandle, m
     res
 }
 
-#[tauri::command]
-pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value>, String> {
+fn load_settings_blocking(app: &AppHandle) -> Result<HashMap<String, serde_json::Value>, String> {
     let path = match app.path().app_config_dir() {
         Ok(p) => p.join("settings.json"),
         Err(_) => return Ok(HashMap::new()),
@@ -246,7 +265,13 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
 }
 
 #[tauri::command]
-pub fn reset_settings(app: AppHandle) -> Result<(), String> {
+pub async fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || load_settings_blocking(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn reset_settings_blocking(app: &AppHandle) -> Result<(), String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     {
         let _guard = settings_file_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -262,7 +287,13 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn export_settings(app: AppHandle) -> Result<String, String> {
+pub async fn reset_settings(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || reset_settings_blocking(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn export_settings_blocking(app: &AppHandle) -> Result<String, String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("settings.json");
     let _guard = settings_file_lock().lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(content) = std::fs::read_to_string(&path) {
@@ -275,22 +306,41 @@ pub fn export_settings(app: AppHandle) -> Result<String, String> {
     }
 }
 
+#[tauri::command]
+pub async fn export_settings(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || export_settings_blocking(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Opens native save dialog in Rust and exports settings directly to the chosen path
 #[tauri::command]
 pub async fn export_settings_dialog(app: AppHandle) -> Result<bool, String> {
-    let settings_json = export_settings(app.clone())?;
+    let app_for_read = app.clone();
+    let settings_json = tauri::async_runtime::spawn_blocking(move || export_settings_blocking(&app_for_read))
+        .await
+        .map_err(|e| e.to_string())??;
 
-    let file_path = app
-        .dialog()
-        .file()
-        .set_title("Export Fern Settings")
-        .set_file_name("fern-settings.json")
-        .add_filter("JSON", &["json"])
-        .blocking_save_file();
+    let app_for_dialog = app.clone();
+    let file_path = tauri::async_runtime::spawn_blocking(move || {
+        app_for_dialog
+            .dialog()
+            .file()
+            .set_title("Export Fern Settings")
+            .set_file_name("fern-settings.json")
+            .add_filter("JSON", &["json"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
     if let Some(path) = file_path {
         let path_buf = path.into_path().map_err(|e| e.to_string())?;
-        std::fs::write(&path_buf, settings_json).map_err(|e| format!("Failed to write settings: {}", e))?;
+        tauri::async_runtime::spawn_blocking(move || {
+            std::fs::write(&path_buf, settings_json).map_err(|e| format!("Failed to write settings: {}", e))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         Ok(true)
     } else {
         Ok(false) // User cancelled dialog
@@ -302,31 +352,37 @@ pub async fn export_settings_dialog(app: AppHandle) -> Result<bool, String> {
 pub async fn import_settings_dialog(app: AppHandle) -> Result<bool, String> {
     const MAX_SETTINGS_SIZE_BYTES: u64 = 2 * 1024 * 1024; // 2 MB limit
 
-    let file_path = app
-        .dialog()
-        .file()
-        .set_title("Import Fern Settings")
-        .add_filter("JSON", &["json"])
-        .blocking_pick_file();
+    let app_for_dialog = app.clone();
+    let file_path = tauri::async_runtime::spawn_blocking(move || {
+        app_for_dialog
+            .dialog()
+            .file()
+            .set_title("Import Fern Settings")
+            .add_filter("JSON", &["json"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
 
     if let Some(path) = file_path {
         let path_buf = path.into_path().map_err(|e| e.to_string())?;
-
-        let metadata = std::fs::metadata(&path_buf).map_err(|e| e.to_string())?;
-        if metadata.len() > MAX_SETTINGS_SIZE_BYTES {
-            return Err("Settings file is too large (maximum 2MB allowed)".into());
-        }
-
-        let content = std::fs::read_to_string(&path_buf).map_err(|e| format!("Failed to read file: {}", e))?;
-        import_settings(app, content)?;
-        Ok(true)
+        tauri::async_runtime::spawn_blocking(move || {
+            let metadata = std::fs::metadata(&path_buf).map_err(|e| e.to_string())?;
+            if metadata.len() > MAX_SETTINGS_SIZE_BYTES {
+                return Err("Settings file is too large (maximum 2MB allowed)".into());
+            }
+            let content = std::fs::read_to_string(&path_buf).map_err(|e| format!("Failed to read file: {}", e))?;
+            import_settings_blocking(&app, content)?;
+            Ok(true)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     } else {
         Ok(false) // User cancelled dialog
     }
 }
 
-#[tauri::command]
-pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
+fn import_settings_blocking(app: &AppHandle, settings: String) -> Result<(), String> {
     let mut imported: HashMap<String, serde_json::Value> =
         serde_json::from_str(&settings).map_err(|e| format!("Invalid JSON: {}", e))?;
     let report = crate::settings_schema::migrate_settings_map(&mut imported);
@@ -380,9 +436,16 @@ pub fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
     }
 
     let key_refs: Vec<&str> = all_changed_keys.iter().map(String::as_str).collect();
-    apply_setting_side_effects(&app, &imported, &key_refs);
+    apply_setting_side_effects(app, &imported, &key_refs);
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn import_settings(app: AppHandle, settings: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || import_settings_blocking(&app, settings))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 pub fn setup_settings_watcher(app: AppHandle) {

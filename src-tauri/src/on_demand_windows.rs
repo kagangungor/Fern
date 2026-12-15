@@ -219,6 +219,11 @@ pub fn close_all(app: &AppHandle) {
     close(app, CALENDAR);
 }
 
+/// True while the on-demand Settings window is open or being created.
+pub fn is_settings_open(app: &AppHandle) -> bool {
+    SETTINGS_CREATING.load(Ordering::Relaxed) || app.get_webview_window(SETTINGS).is_some()
+}
+
 #[tauri::command]
 pub fn on_demand_window_ready(app: AppHandle, window: tauri::Window) {
     if take_waiting(window.label()) {

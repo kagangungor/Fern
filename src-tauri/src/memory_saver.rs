@@ -91,9 +91,10 @@ fn announced_state(resting: bool, locked: bool, uptime_ms: u64) -> RestState {
     RestState { resting, locked }
 }
 
-/// Same reasoning as the trims in `should_trim`: don't risk stutter for someone watching a video.
-fn webviews_low_memory(state: RestState, media_playing: bool) -> bool {
-    state.resting && (state.locked || !media_playing)
+/// Same reasoning as the trims in `should_trim`: don't risk stutter for someone watching a video
+/// or actively interacting with the Settings window.
+fn webviews_low_memory(state: RestState, media_playing: bool, settings_open: bool) -> bool {
+    state.resting && (state.locked || (!media_playing && !settings_open))
 }
 
 /// Asks a single WebView2 window to switch between low and normal memory usage target levels.
@@ -135,6 +136,7 @@ struct TrimInputs {
     was_resting: bool,
     forced: bool,
     busy: bool,
+    settings_open: bool,
     media_playing: bool,
     uptime_ms: u64,
     since_last_trim_ms: u64,
@@ -142,6 +144,9 @@ struct TrimInputs {
 
 fn should_trim(i: &TrimInputs) -> bool {
     if !i.enabled || i.busy || i.uptime_ms < STARTUP_GRACE_MS {
+        return false;
+    }
+    if i.settings_open && !i.locked {
         return false;
     }
     if i.forced {
@@ -279,7 +284,8 @@ pub fn start(app: AppHandle) {
                 announced = state;
                 let _ = app.emit("memory-saver-state", state);
             }
-            let low = webviews_low_memory(state, ANY_MEDIA_PLAYING.load(Ordering::Relaxed));
+            let settings_open = crate::on_demand_windows::is_settings_open(&app);
+            let low = webviews_low_memory(state, ANY_MEDIA_PLAYING.load(Ordering::Relaxed), settings_open);
             if low != webviews_low {
                 webviews_low = low;
                 set_webviews_low_memory(&app, low);
@@ -298,6 +304,7 @@ pub fn start(app: AppHandle) {
                 busy: MENU_IS_OPEN.load(Ordering::Relaxed)
                     || DOCK_IS_DRAGGING.load(Ordering::Relaxed)
                     || OVERLAY_IN_SPLASH.load(Ordering::Relaxed),
+                settings_open,
                 media_playing: ANY_MEDIA_PLAYING.load(Ordering::Relaxed),
                 uptime_ms,
                 since_last_trim_ms: last_trim.elapsed().as_millis() as u64,
@@ -324,6 +331,7 @@ mod tests {
             was_resting: false,
             forced: false,
             busy: false,
+            settings_open: false,
             media_playing: false,
             uptime_ms: STARTUP_GRACE_MS,
             since_last_trim_ms: 0,
@@ -372,11 +380,20 @@ mod tests {
     }
 
     #[test]
+    fn settings_window_pauses_trims_and_low_memory_until_locked() {
+        assert!(!should_trim(&TrimInputs { settings_open: true, ..resting() }));
+        assert!(!should_trim(&TrimInputs { settings_open: true, forced: true, ..resting() }));
+        assert!(should_trim(&TrimInputs { settings_open: true, locked: true, ..resting() }));
+        assert!(!webviews_low_memory(RestState { resting: true, locked: false }, false, true));
+        assert!(webviews_low_memory(RestState { resting: true, locked: true }, false, true));
+    }
+
+    #[test]
     fn webviews_go_low_unless_someone_may_be_watching() {
-        assert!(!webviews_low_memory(RestState { resting: false, locked: false }, false));
-        assert!(webviews_low_memory(RestState { resting: true, locked: false }, false));
-        assert!(!webviews_low_memory(RestState { resting: true, locked: false }, true));
-        assert!(webviews_low_memory(RestState { resting: true, locked: true }, true));
+        assert!(!webviews_low_memory(RestState { resting: false, locked: false }, false, false));
+        assert!(webviews_low_memory(RestState { resting: true, locked: false }, false, false));
+        assert!(!webviews_low_memory(RestState { resting: true, locked: false }, true, false));
+        assert!(webviews_low_memory(RestState { resting: true, locked: true }, true, false));
     }
 
     #[test]
