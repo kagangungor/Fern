@@ -214,6 +214,7 @@ bun run tauri dev
 - [ ] **Linux Support** — Native Linux builds (AppImage & `.deb`) with X11/GTK desktop integration and hardware controls (`nmcli`, `bluetoothctl`, `pactl`, `playerctl`)
 - [ ] **Custom Installer & Automated RAM/CPU Benchmarking** — Dedicated modern installer app and repeatable memory/CPU benchmark scripts to track and minimize idle footprint
 - [ ] **Settings & UI Polish** — Inline row-level settings search (`SettingsSearchBox`)
+- [ ] **Per-Monitor Dock App Filtering** — Optional setting (off by default) so each monitor's dock lists only the running apps on that monitor
 - [ ] **Interactive First-Run Setup Wizard** — Guided first-launch experience with live previews for appearance, visibility mode, and taskbar replacement so new users know what to expect right away
 - [ ] **Windows ARM64 Builds** — Native Windows `ARM64` release builds and installer support alongside `x64`
 
