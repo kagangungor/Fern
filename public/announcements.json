@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.3.1",
+    "id": "fern-2.4.0",
     "level": "info",
     "title": {
-      "en": "Fern 2.3.1 — Notch Tab Transitions & Fernie AI Stability Fixes",
-      "tr": "Fern 2.3.1 — Çentik Sekme Geçişleri ve Fernie AI Kararlılık Düzeltmeleri"
+      "en": "Fern 2.4.0 — Redesigned Settings & Dock Menu, Media Toast, Multi-Agent & Performance",
+      "tr": "Fern 2.4.0 — Yenilenen Ayarlar ve Dock Menüsü, Medya Bildirimi, Çoklu Ajan ve Performans"
     },
     "body": {
-      "en": "Eliminated window jitter, overlapping transitions, reflow jumps, and two-step height bounces when switching between Notch tabs (Fernie AI, Calendar, Shelf, Music, and Control Center). Moved AI status checks off the UI thread with startup prefetching and caching, skipped redundant window keyboard-focus style writes, constrained AI Chat and Synced Lyrics auto-scrolling strictly to their own containers, synchronized initial height measurements for Calendar and Connected Devices panels, and cached the File Shelf drag icon.",
-      "tr": "Çentik sekmeleri (Fernie AI, Takvim, Dosya Rafı, Müzik ve Kontrol Merkezi) arasında geçiş yaparken oluşan pencere titremesi, üst üste binen geçişler, metin kayması ve iki aşamalı yükseklik zıplaması giderildi. AI durum kontrolleri ana arayüz iş parçacığından alınıp önbellekleme ve ön yükleme eklendi, gereksiz pencere klavye odağı güncellemeleri engellendi, AI Sohbet ve Canlı Şarkı Sözleri otomatik kaydırması yalnızca kendi kapsayıcılarıyla sınırlandırıldı, Takvim ve Bağlı Cihazlar panellerinin ilk yükseklik ölçümleri senkronize edildi ve Dosya Rafı sürükleme ikonu önbelleğe alındı."
+      "en": "Redesigned Settings with a grouped sidebar, sub-tabs, and instant search; rebuilt the Dock right-click menu with Open File Location, Run as Administrator, quick Dock Mode switching, and optional native Windows menu (Shift+Right-Click). Added a click-through Media Track Toast with custom skip hotkeys, live AI model discovery with an in-chat model switcher, multi-session Fernie agent tracking, Quick Launcher aliases and system tools, Tauri 2.12 upgrade, and broad rendering and backend performance improvements.",
+      "tr": "Ayarlar gruplu kenar çubuğu, alt sekmeler ve anlık arama ile yenilendi; Dock sağ tık menüsü Dosya Konumunu Aç, Yönetici Olarak Çalıştır, hızlı Dock Modu geçişi ve isteğe bağlı yerel Windows menüsü (Shift+Sağ Tık) ile baştan tasarlandı. Tıklamayı geçiren Parça Değişim Bildirimi (Media Track Toast) ve özel atlama kısayolları, AI Sohbet için canlı model keşfi ve sohbet içi model değiştirici, çoklu eşzamanlı Fernie ajan takibi, Hızlı Başlatıcı takma adları ve sistem araçları, Tauri 2.12 yükseltmesi ve kapsamlı performans iyileştirmeleri eklendi."
     }
   }
 ]
