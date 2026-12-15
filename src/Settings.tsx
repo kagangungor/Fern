@@ -449,6 +449,9 @@ function SettingsApp() {
               changeDockIndicator={settings.changeDockIndicator}
               dockShowEndTask={settings.dockShowEndTask}
               toggleDockShowEndTask={settings.toggleDockShowEndTask}
+              dockNativeMenu={settings.dockNativeMenu}
+              toggleDockNativeMenu={settings.toggleDockNativeMenu}
+              resetDockMenuDefaults={settings.resetDockMenuDefaults}
               dockStripDarkPlate={settings.dockStripDarkPlate}
               toggleDockStripDarkPlate={settings.toggleDockStripDarkPlate}
               dockMenuItems={settings.dockMenuItems}

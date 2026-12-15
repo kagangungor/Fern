@@ -265,6 +265,7 @@ export function useSettings() {
   const [dockIndicator, setDockIndicator] = useState(() => localStorage.getItem("fern-dock-indicator") ?? "bar");
   const [dockMenuItems, setDockMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("fern-dock-menu-items")));
   const [dockShowEndTask, setDockShowEndTask] = useState(() => localStorage.getItem("fern-dock-show-end-task") !== "false");
+  const [dockNativeMenu, setDockNativeMenu] = useState(() => localStorage.getItem("fern-dock-native-menu") === "true");
   const [dockStripDarkPlate, setDockStripDarkPlate] = useState(() => localStorage.getItem("fern-dock-strip-dark-plate") !== "false");
   const [panelStatus, setPanelStatus] = useState(() => localStorage.getItem("fern-panel-status-enabled") !== "false");
   const readScrollDirection = (v: string | null) => (v === "inverted" ? "inverted" : "natural");
@@ -428,6 +429,7 @@ export function useSettings() {
       apply(getVal("fern-dock-indicator"), setDockIndicator, (v) => v ?? "bar");
       apply(getVal("fern-dock-menu-items"), setDockMenuItems, parseMenuItems);
       apply(getVal("fern-dock-show-end-task"), setDockShowEndTask, (v) => v !== "false");
+      apply(getVal("fern-dock-native-menu"), setDockNativeMenu, readBool);
       apply(getVal("fern-dock-strip-dark-plate"), setDockStripDarkPlate, (v) => v !== "false");
       apply(getVal("fern-panel-status-enabled"), setPanelStatus, (v) => v !== "false");
       apply(getVal("fern-notch-scroll-direction"), setPanelScrollDirection, readScrollDirection);
@@ -561,6 +563,7 @@ export function useSettings() {
     "fern-dock-indicator": (v) => setDockIndicator(String(v)),
     "fern-dock-menu-items": (v) => setDockMenuItems(parseMenuItems(v)),
     "fern-dock-show-end-task": (v) => setDockShowEndTask(v !== false && v !== "false"),
+    "fern-dock-native-menu": setDockNativeMenu,
     "fern-panel-status-enabled": (v) => setPanelStatus(v !== false && v !== "false"),
     "fern-notch-scroll-direction": (v) => setPanelScrollDirection(String(v)),
     "fern-dock-drives": (v) => setDockDrives(parseDrives(v)),
@@ -1243,6 +1246,21 @@ export function useSettings() {
     saveSetting("fern-dock-show-end-task", String(next));
   };
 
+  const toggleDockNativeMenu = () => {
+    const next = !dockNativeMenu;
+    setDockNativeMenu(next);
+    saveSetting("fern-dock-native-menu", String(next));
+  };
+
+  const resetDockMenuDefaults = () => {
+    setDockMenuItems(DOCK_MENU_IDS);
+    setDockShowEndTask(true);
+    setDockNativeMenu(false);
+    saveSetting("fern-dock-menu-items", JSON.stringify(DOCK_MENU_IDS));
+    saveSetting("fern-dock-show-end-task", "true");
+    saveSetting("fern-dock-native-menu", "false");
+  };
+
   const toggleDockStripDarkPlate = async () => {
     const next = !dockStripDarkPlate;
     setDockStripDarkPlate(next);
@@ -1786,6 +1804,9 @@ export function useSettings() {
     toggleDockMenuItem,
     dockShowEndTask,
     toggleDockShowEndTask,
+    dockNativeMenu,
+    toggleDockNativeMenu,
+    resetDockMenuDefaults,
     dockStripDarkPlate,
     toggleDockStripDarkPlate,
     panelStatus,

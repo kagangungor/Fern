@@ -63,6 +63,9 @@ export interface DockTabProps {
   changeDockIndicator: (indicator: string) => void;
   dockShowEndTask: boolean;
   toggleDockShowEndTask: () => void;
+  dockNativeMenu: boolean;
+  toggleDockNativeMenu: () => void;
+  resetDockMenuDefaults: () => void;
   dockStripDarkPlate: boolean;
   toggleDockStripDarkPlate: () => void;
   dockMenuItems: string[];
@@ -129,6 +132,9 @@ export function DockTab({
   changeDockIndicator,
   dockShowEndTask,
   toggleDockShowEndTask,
+  dockNativeMenu,
+  toggleDockNativeMenu,
+  resetDockMenuDefaults,
   dockStripDarkPlate,
   toggleDockStripDarkPlate,
   dockMenuItems,
@@ -240,6 +246,9 @@ export function DockTab({
         <DockMenuSubTab
           dockShowEndTask={dockShowEndTask}
           toggleDockShowEndTask={toggleDockShowEndTask}
+          dockNativeMenu={dockNativeMenu}
+          toggleDockNativeMenu={toggleDockNativeMenu}
+          resetDockMenuDefaults={resetDockMenuDefaults}
           dockMenuItems={dockMenuItems}
           toggleDockMenuItem={toggleDockMenuItem}
           hiddenApps={hiddenApps}

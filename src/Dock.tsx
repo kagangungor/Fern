@@ -23,6 +23,7 @@ import {
   parseDockNames,
   resolveDockDisplayName,
 } from './dockHelpers';
+import { createIconRetryTracker } from './dock/iconRetry';
 import type { AppInfo, AppMediaSession, RecycleBinStatus, DockDrive } from './dock/types';
 import {
   isBrowserHost,
@@ -97,6 +98,7 @@ const Dock = memo(function Dock() {
   const iconsRef = useRef<Record<string, string>>({});
   // Per-window icon keys, dropped once their window is gone.
   const windowIconKeysRef = useRef<Set<string>>(new Set());
+  const iconRetryRef = useRef(createIconRetryTracker());
   const [, setIconsTick] = useState(0); 
   const [dockMode, setDockMode] = useState(() => {
     const raw = localStorage.getItem("fern-dock-mode") || "smart";
@@ -303,6 +305,8 @@ const Dock = memo(function Dock() {
   const [dockMixedReorder, setDockMixedReorder] = useState(() => localStorage.getItem("fern-dock-mixed-reorder") === "true");
   const [windowIndicator, setWindowIndicator] = useState(() => localStorage.getItem("fern-dock-indicator") ?? "dot");
   const [showEndTask, setShowEndTask] = useState(() => localStorage.getItem("fern-dock-show-end-task") !== "false");
+  const [nativeMenuEnabled, setNativeMenuEnabled] = useState(() => localStorage.getItem("fern-dock-native-menu") === "true");
+  const [nativeMenuOpen, setNativeMenuOpen] = useState(false);
   const [menuItems, setMenuItems] = useState<string[]>(() => parseMenuItems(localStorage.getItem("fern-dock-menu-items")));
   const isPickingProgramRef = useRef(false);
   const [mixedOrder, setMixedOrder] = useState<string[]>([]);
@@ -401,7 +405,7 @@ const Dock = memo(function Dock() {
 
   const isCurrentlyHovered = isDockHovered || isEdgeHovered;
   const [interactionState, setInteractionState] = useState<'active' | 'grace' | 'none'>('none');
-  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || popupOpen || dockTrayHold;
+  const isAnyInteraction = isCurrentlyHovered || !!contextMenu || nativeMenuOpen || popupOpen || dockTrayHold;
   
   const previewTimerRef = useRef<any>(null);
   const isPreviewHoveredRef = useRef(false);
@@ -586,6 +590,9 @@ const Dock = memo(function Dock() {
       const endTaskVal = getVal("fern-dock-show-end-task", "true");
       setShowEndTask(endTaskVal !== "false");
 
+      const nativeMenuVal = getVal("fern-dock-native-menu", "false");
+      setNativeMenuEnabled(nativeMenuVal === "true");
+
       const menuItemsVal = getVal("fern-dock-menu-items");
       setMenuItems(parseMenuItems(menuItemsVal));
 
@@ -701,6 +708,7 @@ const Dock = memo(function Dock() {
       "fern-dock-mixed-reorder": setDockMixedReorder,
       "fern-dock-indicator": (v) => setWindowIndicator(v || "dot"),
       "fern-dock-show-end-task": (v) => setShowEndTask(v !== false && v !== "false"),
+      "fern-dock-native-menu": (v) => setNativeMenuEnabled(v === true || v === "true"),
       "fern-dock-menu-items": (v) => setMenuItems(parseMenuItems(v)),
       "fern-dock-names": (v) => setDockNames(parseDockNames(v)),
       "fern-dock-split-profiles": () => {
@@ -784,30 +792,32 @@ const Dock = memo(function Dock() {
     };
   }, [isDragging, windowsPollMs]);
 
-  const fetchIcon = async (path: string, name?: string, hwnd?: number, retryCount = 0) => {
+  const fetchIcon = async (path: string, name?: string, hwnd?: number) => {
     if (path === 'fern-calendar') return;
     const isHost = isBrowserHost(path);
     const cacheKey = isHost && name ? `${path}:${name.toLowerCase()}` : (hwnd ? `${path}-${hwnd}` : path);
-    
+
     if (iconsRef.current[cacheKey]) return;
+    if (!iconRetryRef.current.tryBegin(cacheKey, Date.now())) return;
     try {
       const icon = await invoke<string | null>('get_app_icon', { path, name: name || null, hwnd: hwnd || null });
       if (icon) {
+        iconRetryRef.current.markSuccess(cacheKey);
         iconsRef.current[cacheKey] = icon;
         if (!isHost && hwnd) windowIconKeysRef.current.add(cacheKey);
         if (!isHost) iconsRef.current[path] = icon;
         setIconsTick(t => t + 1);
-      } else if (!hwnd && retryCount < 3) {
-        setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
-      } else if (hwnd && retryCount < 2) {
-        setTimeout(() => fetchIcon(path, name, hwnd, retryCount + 1), 1500 * (retryCount + 1));
+      } else {
+        const delay = iconRetryRef.current.markFailure(cacheKey, Date.now());
+        if (delay !== null) {
+          setTimeout(() => fetchIcon(path, name, hwnd), delay);
+        }
       }
     } catch (e) {
       console.error(`Failed to fetch icon for ${path}:`, e);
-      if (!hwnd && retryCount < 3) {
-        setTimeout(() => fetchIcon(path, name, undefined, retryCount + 1), 3000 * (retryCount + 1));
-      } else if (hwnd && retryCount < 2) {
-        setTimeout(() => fetchIcon(path, name, hwnd, retryCount + 1), 1500 * (retryCount + 1));
+      const delay = iconRetryRef.current.markFailure(cacheKey, Date.now());
+      if (delay !== null) {
+        setTimeout(() => fetchIcon(path, name, hwnd), delay);
       }
     }
   };
@@ -817,6 +827,7 @@ const Dock = memo(function Dock() {
       await invoke('clear_icon_cache');
       iconsRef.current = {};
       windowIconKeysRef.current.clear();
+      iconRetryRef.current.clear();
       setIconsTick(t => t + 1);
       pinnedApps.forEach(app => fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined));
     } catch (e) {
@@ -863,7 +874,12 @@ const Dock = memo(function Dock() {
       // Invalidate only this app's cached icon and re-fetch only this app
       delete iconsRef.current[ck];
       delete iconsRef.current[app.path];
-      if (app.hwnd) delete iconsRef.current[`${app.path}-${app.hwnd}`];
+      iconRetryRef.current.resetKey(ck);
+      iconRetryRef.current.resetKey(app.path);
+      if (app.hwnd) {
+        delete iconsRef.current[`${app.path}-${app.hwnd}`];
+        iconRetryRef.current.resetKey(`${app.path}-${app.hwnd}`);
+      }
       setIconsTick(t => t + 1);
       fetchIcon(app.path, app.name, app.hwnd);
     } catch (err) {
@@ -995,6 +1011,30 @@ const Dock = memo(function Dock() {
 
 
 
+  const openNativeAppMenu = async (app: AppInfo, anchor?: { x: number; y: number }) => {
+    if (submenuCloseTimerRef.current) {
+      clearTimeout(submenuCloseTimerRef.current);
+      submenuCloseTimerRef.current = null;
+    }
+    // Dismiss the HTML menu without sending set_menu_open(false) so MENU_IS_OPEN
+    // stays continuously true while the native Windows menu initializes and displays.
+    setContextMenu(null);
+    setActiveSubmenu(null);
+    setNativeMenuOpen(true);
+    try {
+      await invoke<boolean>('show_native_app_menu', {
+        path: app.path,
+        hwnd: app.hwnd ?? null,
+        anchorX: anchor?.x ?? null,
+        anchorY: anchor?.y ?? null,
+      });
+    } catch (err) {
+      console.error('Failed to open native Windows menu:', err);
+    } finally {
+      setNativeMenuOpen(false);
+    }
+  };
+
   const handleContextMenu = (e: React.MouseEvent, app: AppInfo | null) => {
     e.stopPropagation();
     e.preventDefault();
@@ -1003,16 +1043,22 @@ const Dock = memo(function Dock() {
     isPreviewHoveredRef.current = false;
     setPreviewData(null);
     setHoveredApp(null);
+    const dockRect = dockRef.current?.getBoundingClientRect();
+    const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const anchorX = app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX);
+    const anchorY = dockRect ? dockRect.top : e.clientY;
+    if (nativeMenuEnabled && e.shiftKey && app && app.path !== 'start' && app.path !== 'fern-calendar') {
+      void openNativeAppMenu(app, { x: anchorX, y: anchorY - 8 });
+      return;
+    }
     setContextMenuHeight(0);
     setContextMenuWidth(0);
     // Mark the dock interactive before React renders the menu so mouse-hit polling
     // cannot flip the window click-through while the menu is opening (#169).
     invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
-    const dockRect = dockRef.current?.getBoundingClientRect();
-    const target = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setContextMenu({
-      x: app ? target.left + target.width / 2 : (dockRect ? dockRect.left + dockRect.width / 2 : e.clientX),
-      y: dockRect ? dockRect.top : e.clientY,
+      x: anchorX,
+      y: anchorY,
       app,
     });
   };
@@ -1089,6 +1135,17 @@ const Dock = memo(function Dock() {
     </div>
   );
 
+  const openAddPopup = () => {
+    if (submenuCloseTimerRef.current) {
+      clearTimeout(submenuCloseTimerRef.current);
+      submenuCloseTimerRef.current = null;
+    }
+    // Keep MENU_IS_OPEN continuously active while transitioning from context menu to AddAppPopup.
+    setContextMenu(null);
+    setActiveSubmenu(null);
+    setShowAddPopup(true);
+  };
+
   const closePopup = () => {
     setShowAddPopup(false);
     setRenameApp(null);
@@ -1120,49 +1177,58 @@ const Dock = memo(function Dock() {
   }, [contextMenu, contextMenuHeight, contextMenuWidth, scale]);
 
   useEffect(() => {
-    let open = false;
-    let rect = null;
+    const syncMenuRect = () => {
+      let open = false;
+      let rect = null;
 
-    if (contextMenu && menuRef.current) {
-      if (contextMenuHeight > 0) {
-        const r = menuRef.current.getBoundingClientRect();
-        const submenuEl = activeSubmenu ? menuRef.current.querySelector('.submenu') : null;
-        const sr = submenuEl?.getBoundingClientRect();
-        if (sr && sr.width > 0 && sr.height > 0) {
-          const left = Math.min(r.left, sr.left);
-          const top = Math.min(r.top, sr.top);
-          const right = Math.max(r.right, sr.right);
-          const bottom = Math.max(r.bottom, sr.bottom);
-          rect = {
-            x: Math.round(left),
-            y: Math.round(top),
-            width: Math.round(right - left),
-            height: Math.round(bottom - top),
-          };
-        } else {
-          rect = { 
-            x: Math.round(r.x), 
-            y: Math.round(r.y), 
-            width: Math.round(r.width + (activeSubmenu ? 160 : 0)), 
-            height: Math.round(r.height) 
-          };
+      if (contextMenu && menuRef.current) {
+        if (contextMenuHeight > 0) {
+          const r = menuRef.current.getBoundingClientRect();
+          const submenuEl = activeSubmenu ? menuRef.current.querySelector('.submenu') : null;
+          const sr = submenuEl?.getBoundingClientRect();
+          if (sr && sr.width > 0 && sr.height > 0) {
+            const left = Math.min(r.left, sr.left);
+            const top = Math.min(r.top, sr.top);
+            const right = Math.max(r.right, sr.right);
+            const bottom = Math.max(r.bottom, sr.bottom);
+            rect = {
+              x: Math.round(left),
+              y: Math.round(top),
+              width: Math.round(right - left),
+              height: Math.round(bottom - top),
+            };
+          } else {
+            rect = { 
+              x: Math.round(r.x), 
+              y: Math.round(r.y), 
+              width: Math.round(r.width + (activeSubmenu ? 160 : 0)), 
+              height: Math.round(r.height) 
+            };
+          }
         }
+        open = true;
+      } else if (popupOpen && popupRef.current) {
+        const r = popupRef.current.getBoundingClientRect();
+        rect = { 
+          x: Math.round(r.x), 
+          y: Math.round(r.y), 
+          width: Math.round(r.width), 
+          height: Math.round(r.height) 
+        };
+        open = true;
       }
-      open = true;
-    } else if (popupOpen && popupRef.current) {
-      const r = popupRef.current.getBoundingClientRect();
-      rect = { 
-        x: Math.round(r.x), 
-        y: Math.round(r.y), 
-        width: Math.round(r.width), 
-        height: Math.round(r.height) 
-      };
-      open = true;
+
+      invoke('set_menu_open', { open, rect }).catch(() => {});
+    };
+
+    syncMenuRect();
+
+    if (popupOpen && popupRef.current) {
+      const observer = new ResizeObserver(syncMenuRect);
+      observer.observe(popupRef.current);
+      return () => observer.disconnect();
     }
-
-    invoke('set_menu_open', { open, rect }).catch(() => {});
-
-  }, [contextMenu, contextMenuHeight, contextMenuWidth, showAddPopup, renameApp, activeSubmenu, scale]);
+  }, [contextMenu, contextMenuHeight, contextMenuWidth, showAddPopup, renameApp, activeSubmenu, scale, popupBottom]);
 
   const dockItems = useMemo(() => {
     const runningMap = new Map();
@@ -2488,7 +2554,15 @@ const Dock = memo(function Dock() {
                 </>
               )}
               <div className="menu-divider" />
-              <div className="menu-item" onClick={() => { setShowAddPopup(true); closeMenu(); }}>
+              {nativeMenuEnabled && contextMenu.app.path !== 'start' && contextMenu.app.path !== 'fern-calendar' && (
+                <>
+                  <div className="menu-item" onClick={() => { void openNativeAppMenu(contextMenu.app!, { x: contextMenu.x, y: contextMenu.y - 8 }); }}>
+                    {t("dockmenu.windowsMenu")}
+                  </div>
+                  <div className="menu-divider" />
+                </>
+              )}
+              <div className="menu-item" onClick={openAddPopup}>
                 {t("dockmenu.addApp")}
               </div>
               {fernOptionsMenu()}
@@ -2536,7 +2610,7 @@ const Dock = memo(function Dock() {
             </>
           ) : (
             <>
-              <div className="menu-item" onClick={() => { setShowAddPopup(true); closeMenu(); }}>
+              <div className="menu-item" onClick={openAddPopup}>
                 {t("dockmenu.addApp")}
               </div>
               {fernOptionsMenu()}

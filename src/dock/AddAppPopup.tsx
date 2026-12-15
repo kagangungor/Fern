@@ -66,6 +66,7 @@ export function AddAppPopup({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(false);
+  const focusReadyRef = useRef(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 150);
@@ -73,10 +74,18 @@ export function AddAppPopup({
   }, [search]);
 
   useEffect(() => {
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     invoke('set_window_keyboard_focus', { enabled: true })
       .catch(() => {})
-      .finally(() => inputRef.current?.focus());
+      .finally(() => {
+        inputRef.current?.focus();
+        settleTimer = setTimeout(() => {
+          focusReadyRef.current = true;
+        }, 120);
+      });
     return () => {
+      clearTimeout(settleTimer);
+      focusReadyRef.current = false;
       invoke('set_window_keyboard_focus', { enabled: false }).catch(() => {});
     };
   }, []);
@@ -202,7 +211,8 @@ export function AddAppPopup({
       }
     };
     const handleBlur = () => {
-      if (!isPickingProgramRef?.current) onClose();
+      if (!focusReadyRef.current || isPickingProgramRef?.current) return;
+      onClose();
     };
     window.addEventListener("blur", handleBlur);
     document.addEventListener("mousedown", handleMouseDown, true);

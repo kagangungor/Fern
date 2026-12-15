@@ -5,6 +5,9 @@ import { useT } from "../../i18n";
 export interface DockMenuSubTabProps {
   dockShowEndTask: boolean;
   toggleDockShowEndTask: () => void;
+  dockNativeMenu: boolean;
+  toggleDockNativeMenu: () => void;
+  resetDockMenuDefaults: () => void;
   dockMenuItems: string[];
   toggleDockMenuItem: (id: string) => void;
   hiddenApps: string[];
@@ -14,6 +17,9 @@ export interface DockMenuSubTabProps {
 export function DockMenuSubTab({
   dockShowEndTask,
   toggleDockShowEndTask,
+  dockNativeMenu,
+  toggleDockNativeMenu,
+  resetDockMenuDefaults,
   dockMenuItems,
   toggleDockMenuItem,
   hiddenApps,
@@ -27,6 +33,13 @@ export function DockMenuSubTab({
         <SettingRow label={t("dock.showEndTask")} desc={t("dock.showEndTask.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={dockShowEndTask} onChange={toggleDockShowEndTask} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("dock.nativeMenu")} desc={t("dock.nativeMenu.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={dockNativeMenu} onChange={toggleDockNativeMenu} />
             <span className="slider"></span>
           </label>
         </SettingRow>
@@ -86,7 +99,7 @@ export function DockMenuSubTab({
           </label>
         </SettingRow>
 
-        <SettingRow label={t("general.quit")} desc={t("dock.menuItems.quit.desc")} divider={false}>
+        <SettingRow label={t("general.quit")} desc={t("dock.menuItems.quit.desc")}>
           <label className="toggle-switch">
             <input
               type="checkbox"
@@ -95,6 +108,12 @@ export function DockMenuSubTab({
             />
             <span className="slider"></span>
           </label>
+        </SettingRow>
+
+        <SettingRow label={t("dock.menuItems.reset")} desc={t("dock.menuItems.reset.desc")} divider={false}>
+          <button type="button" className="settings-btn" onClick={resetDockMenuDefaults}>
+            {t("dock.menuItems.resetBtn")}
+          </button>
         </SettingRow>
       </SettingGroup>
 

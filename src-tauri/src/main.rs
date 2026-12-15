@@ -51,6 +51,7 @@ mod ai;
 mod platform;
 mod settings_schema;
 mod media_toast;
+mod shell_menu;
 #[cfg(debug_assertions)]
 mod webview_stats;
 
@@ -217,6 +218,7 @@ fn main() {
             focus_agent_window,
             agent_answer,
             agent_dismiss,
+            get_agent_sessions,
             get_agent_integrations_status,
             sync_agent_integration,
             get_tray_app_names,
@@ -291,6 +293,7 @@ fn main() {
             bring_hwnd_to_front,
             focus_app_windows,
             close_window,
+            shell_menu::show_native_app_menu,
             trigger_thumbar_button,
             end_task,
             quit_fern,

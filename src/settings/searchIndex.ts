@@ -491,6 +491,15 @@ export const SETTINGS_SEARCH_INDEX: SearchableSetting[] = [
     keywords: ["end task", "görevi sonlandır", "sonlandır", "görev", "kapat", "kill", "force close", "terminate"],
   },
   {
+    id: "dock-native-menu",
+    tab: "dock",
+    subTab: "menu",
+    sectionId: "dock-menu-items",
+    titleKey: "dock.nativeMenu",
+    descKey: "dock.nativeMenu.desc",
+    keywords: ["windows menu", "native menu", "context menu", "shell", "run as administrator", "properties", "send to", "sağ tık", "yönetici", "özellikler", "windows menüsü"],
+  },
+  {
     id: "dock-icon-only",
     tab: "dock",
     subTab: "style",

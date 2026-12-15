@@ -1,10 +1,155 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM};
 
 use crate::state::*;
 use crate::utils::*;
+
+static FAILED_ICON_LOGS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn is_application_frame_host(path: &str) -> bool {
+    path.to_ascii_lowercase().contains("applicationframehost.exe")
+}
+
+fn should_try_hwnd_exe_fallback(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    is_application_frame_host(path)
+        || is_aumid_path(path)
+        || lower.starts_with("shell:")
+        || !std::path::Path::new(path).exists()
+}
+
+fn record_failed_icon_once(key: &str) -> bool {
+    let set = FAILED_ICON_LOGS.get_or_init(|| Mutex::new(HashSet::new()));
+    set.lock().map(|mut s| s.insert(key.to_string())).unwrap_or(false)
+}
+
+fn clear_failed_icon_logs() {
+    if let Some(set) = FAILED_ICON_LOGS.get() {
+        if let Ok(mut s) = set.lock() {
+            s.clear();
+        }
+    }
+}
+
+fn log_failed_icon_lookup(
+    cache_key: &str,
+    original_path: &str,
+    resolved_path: &str,
+    name: Option<&str>,
+    hwnd: Option<isize>,
+) {
+    if !record_failed_icon_once(cache_key) {
+        return;
+    }
+    let name_display = name.unwrap_or("<none>");
+    let hwnd_display = hwnd
+        .map(|h| format!("0x{:x}", h as usize))
+        .unwrap_or_else(|| "<none>".to_string());
+    crate::diagnostics::log(&format!(
+        "icon lookup failed: path='{original_path}' resolved='{resolved_path}' name='{name_display}' hwnd={hwnd_display}"
+    ));
+}
+
+fn process_exe_path_for_pid(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+        if ok && len > 0 {
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
+        } else {
+            None
+        }
+    }
+}
+
+/// For UWP windows hosted by `ApplicationFrameHost.exe`, locate the real packaged child window
+/// (typically `Windows.UI.Core.CoreWindow` running under a different PID) and return its exe path.
+fn find_uwp_child_exe_path(host_hwnd: HWND, host_pid: u32) -> Option<String> {
+    struct Search {
+        host_pid: u32,
+        preferred_pid: Option<u32>,
+        fallback_pid: Option<u32>,
+    }
+
+    unsafe extern "system" fn enum_child_proc(
+        child: HWND,
+        lparam: LPARAM,
+    ) -> windows::core::BOOL {
+        use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId};
+        let state = &mut *(lparam.0 as *mut Search);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(child, Some(&mut pid));
+        if pid != 0 && pid != state.host_pid {
+            let mut class_buf = [0u16; 64];
+            let len = GetClassNameW(child, &mut class_buf).max(0) as usize;
+            let class = String::from_utf16_lossy(&class_buf[..len]);
+            if class == "Windows.UI.Core.CoreWindow" {
+                state.preferred_pid = Some(pid);
+                return false.into();
+            }
+            if state.fallback_pid.is_none() {
+                state.fallback_pid = Some(pid);
+            }
+        }
+        true.into()
+    }
+
+    let mut search = Search {
+        host_pid,
+        preferred_pid: None,
+        fallback_pid: None,
+    };
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+        let _ = EnumChildWindows(
+            Some(host_hwnd),
+            Some(enum_child_proc),
+            LPARAM(&mut search as *mut Search as isize),
+        );
+    }
+    let child_pid = search.preferred_pid.or(search.fallback_pid)?;
+    process_exe_path_for_pid(child_pid).filter(|p| !is_application_frame_host(p))
+}
+
+/// Resolves a live window HWND to a real executable path on disk (unwrapping UWP
+/// `ApplicationFrameHost.exe` to its hosted package executable).
+fn resolve_live_exe_for_hwnd(hwnd_raw: isize) -> Option<String> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let hwnd = HWND(hwnd_raw as *mut _);
+    if hwnd.is_invalid() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    let exe = process_exe_path_for_pid(pid)?;
+    if is_application_frame_host(&exe) {
+        find_uwp_child_exe_path(hwnd, pid)
+    } else {
+        Some(exe)
+    }
+}
 
 fn get_cache_key(path: &str, name: Option<&str>) -> String {
     let path_lc = path.to_lowercase();
@@ -40,7 +185,7 @@ pub(super) fn extract_arg(args: &str, key: &str) -> Option<String> {
 }
 
 /// Normalizes an AppsFolder entry or AUMID into a shell parsing name.
-pub(super) fn shell_parsing_name_for_aumid(path: &str) -> String {
+pub(crate) fn shell_parsing_name_for_aumid(path: &str) -> String {
     let p = path.trim().trim_matches('"');
     if p.is_empty() {
         return String::new();
@@ -483,6 +628,7 @@ fn icon_from_exe_neighbourhood(exe: &str) -> Option<String> {
 
 #[tauri::command]
 pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hwnd: Option<isize>) -> Result<Option<String>, String> {
+    let original_path = path.clone();
     let cache_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let cache_path = cache_dir.join("icons_cache.json");
     let cache_key = get_cache_key(&path, name.as_deref());
@@ -748,6 +894,45 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
             schedule_icon_cache_save(app);
             return Ok(Some(base64));
         }
+
+        // Strategy 3b: If `path` is a shell ID, missing path, or `ApplicationFrameHost.exe`,
+        // resolve the real executable from the live window's process (or hosted UWP CoreWindow)
+        // so packaged Store apps get their manifest logo and desktop apps like Brave fall through
+        // to their real `.exe` in Strategy 4 instead of leaving a letter tile.
+        if should_try_hwnd_exe_fallback(&path) {
+            let live_exe = tauri::async_runtime::spawn_blocking(move || resolve_live_exe_for_hwnd(h))
+                .await
+                .unwrap_or(None);
+            if let Some(exe) = live_exe {
+                if exe.to_ascii_lowercase().contains("\\windowsapps\\") {
+                    let exe_for_pkg = exe.clone();
+                    let pkg_icon = tauri::async_runtime::spawn_blocking(move || {
+                        let com_ok = unsafe {
+                            windows::Win32::System::Com::CoInitializeEx(
+                                None,
+                                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+                            )
+                            .is_ok()
+                        };
+                        let icon = packaged_exe_icon(&exe_for_pkg);
+                        if com_ok {
+                            unsafe { windows::Win32::System::Com::CoUninitialize(); }
+                        }
+                        icon
+                    })
+                    .await
+                    .unwrap_or(None);
+                    if let Some(base64) = pkg_icon {
+                        if let Ok(mut c) = cache.lock() {
+                            c.insert(cache_key.clone(), base64.clone());
+                        }
+                        schedule_icon_cache_save(app);
+                        return Ok(Some(base64));
+                    }
+                }
+                path = exe;
+            }
+        }
     }
 
     // Strategy 4: Extract icon from file path
@@ -831,6 +1016,11 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 }
             }
 
+            if is_application_frame_host(&actual_path) {
+                if com_ok { CoUninitialize(); }
+                return None;
+            }
+
             let mut shfi: SHFILEINFOW = std::mem::zeroed();
             let icon_path = &actual_path;
             let path_u16: Vec<u16> = icon_path.encode_utf16().chain(std::iter::once(0)).collect();
@@ -864,6 +1054,8 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
 
     if file_icon.is_some() {
         schedule_icon_cache_save(app);
+    } else {
+        log_failed_icon_lookup(&cache_key, &original_path, &path, name.as_deref(), hwnd);
     }
     Ok(file_icon)
 }
@@ -878,6 +1070,7 @@ pub async fn clear_icon_cache(app: AppHandle) -> Result<(), String> {
             lock.clear();
         }
     }
+    clear_failed_icon_logs();
     let _ = app.emit("icon-cache-cleared", ());
     Ok(())
 }
@@ -1248,5 +1441,33 @@ pub(crate) fn repair_legacy_pwa_path(path: &str, args: Option<&str>) -> Option<S
         Some(format!("shell:AppsFolder\\Brave._crx_{app_id}"))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_application_frame_host_and_hwnd_fallback_candidates() {
+        assert!(is_application_frame_host(r"C:\Windows\System32\ApplicationFrameHost.exe"));
+        assert!(is_application_frame_host("applicationframehost.exe"));
+        assert!(!is_application_frame_host(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"));
+
+        assert!(should_try_hwnd_exe_fallback(r"C:\Windows\System32\ApplicationFrameHost.exe"));
+        assert!(should_try_hwnd_exe_fallback(r"shell:AppsFolder\Brave.1234"));
+        assert!(should_try_hwnd_exe_fallback("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        assert!(should_try_hwnd_exe_fallback(r"C:\nonexistent-path-for-icon-test\missing.exe"));
+    }
+
+    #[test]
+    fn failed_icon_log_deduplicates_per_key_until_cleared() {
+        let key = "test:failed-icon-dedup-key";
+        clear_failed_icon_logs();
+        assert!(record_failed_icon_once(key));
+        assert!(!record_failed_icon_once(key));
+        clear_failed_icon_logs();
+        assert!(record_failed_icon_once(key));
+        clear_failed_icon_logs();
     }
 }
