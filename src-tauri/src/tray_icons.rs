@@ -133,7 +133,8 @@ fn invoke_element(el: &IUIAutomationElement) -> bool {
 fn is_show_hidden_icons_button(el: &IUIAutomationElement) -> bool {
     unsafe {
         let automation_id = el.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default();
-        if automation_id == "NotificationChevron" || automation_id == "OverflowButton" {
+        // 1502 is the chevron on Windows 10, whose name depends on the display language.
+        if automation_id == "NotificationChevron" || automation_id == "OverflowButton" || automation_id == "1502" {
             return true;
         }
         let name = el.CurrentName().map(|s| s.to_string()).unwrap_or_default();
@@ -245,7 +246,7 @@ fn dismiss_taskbar_tooltips() {
     }
 }
 
-fn restore_foreground(target: HWND) -> bool {
+pub(crate) fn restore_foreground(target: HWND) -> bool {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     unsafe {
         if !IsWindow(Some(target)).as_bool() {
