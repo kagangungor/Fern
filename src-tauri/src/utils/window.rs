@@ -91,6 +91,44 @@ pub fn re_assert_topmost(hwnd: HWND) {
     }
 }
 
+/// Re-assert HWND_TOPMOST synchronously and force a full repaint of the host window and its
+/// WebView2 children without activating the window.
+///
+/// Used after Win+D / Win+M (Show Desktop / Minimize All) and Direct-Flip restores where DWM
+/// re-composites the session and can leave transparent topmost WebView2 surfaces beneath WorkerW
+/// or blank even while `IsWindowVisible` stays true.
+pub fn re_assert_topmost_and_repaint(hwnd: HWND) {
+    unsafe {
+        use windows::Win32::Graphics::Gdi::{
+            RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_SHOWWINDOW,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_SHOWWINDOW,
+        );
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
+        let keep_focusable = crate::state::KEYBOARD_FOCUS_LABEL.lock().ok().is_some_and(|l| l.is_some());
+        let noactivate = if keep_focusable { 0 } else { WS_EX_NOACTIVATE.0 as usize };
+        let new_ex = ex | noactivate | WS_EX_TOOLWINDOW.0 as usize;
+        if new_ex != ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as isize);
+        }
+        let _ = RedrawWindow(
+            Some(hwnd),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW | RDW_ALLCHILDREN,
+        );
+    }
+}
+
 /// True when a maximized window still has standard window chrome (caption or resize frame),
 /// distinguishing normal maximized apps (including custom-chrome browsers) from borderless
 /// fullscreen windows that happen to retain `WS_MAXIMIZE` / `IsZoomed`.

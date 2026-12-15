@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::sync::mpsc::{channel, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -18,6 +18,8 @@ pub static SELECTED_MEDIA_SOURCE: Mutex<Option<String>> = Mutex::new(None);
 static ACTIVE_MEDIA_SOURCE: Mutex<String> = Mutex::new(String::new());
 static ACTIVE_MEDIA_TITLE: Mutex<String> = Mutex::new(String::new());
 pub static MEDIA_REFRESH: AtomicBool = AtomicBool::new(false);
+static DESKTOP_RECOVERY_GEN: AtomicU64 = AtomicU64::new(0);
+const DESKTOP_RECOVERY_DELAYS_MS: [u64; 3] = [0, 120, 300];
 
 #[derive(Clone, Debug)]
 struct MediaSessionCandidate {
@@ -147,7 +149,7 @@ fn media_control_session(
                         if !active_title.is_empty() {
                             let title = session
                                 .TryGetMediaPropertiesAsync()
-                                .and_then(|op| op.get())
+                                .and_then(|op| op.join())
                                 .and_then(|p| p.Title())
                                 .map(|t| t.to_string())
                                 .unwrap_or_default();
@@ -194,7 +196,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 }
             }
 
-            let mut manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()).ok();
+            let mut manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()).ok();
             let mut last_processed_media = std::time::Instant::now();
             let mut media_burst_until: Option<std::time::Instant> = None;
             let mut media_toast_burst_until: Option<std::time::Instant> = None;
@@ -237,7 +239,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     }
                 }
 
-                if manager.is_none() { manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.get()).ok(); }
+                if manager.is_none() { manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()).ok(); }
                 while let Some(cmd) = pending_cmd.take().or_else(|| rx.try_recv().ok()) {
                     // Only the volume commands need the audio endpoint, the rest must work with no output device.
                     {
@@ -335,7 +337,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 let cid = s.SourceAppUserModelId().map(|v| v.to_string()).unwrap_or_default();
                                 let ctitle = s
                                     .TryGetMediaPropertiesAsync()
-                                    .and_then(|op| op.get())
+                                    .and_then(|op| op.join())
                                     .and_then(|p| p.Title())
                                     .map(|t| t.to_string())
                                     .unwrap_or_default();
@@ -346,7 +348,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 if let Ok(session) = sessions.GetAt(i) {
                                     let title = session
                                         .TryGetMediaPropertiesAsync()
-                                        .and_then(|op| op.get())
+                                        .and_then(|op| op.join())
                                         .and_then(|p| p.Title())
                                         .map(|t| t.to_string())
                                         .unwrap_or_default();
@@ -396,7 +398,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 if Some(i) != chosen_i { continue; }
                                 if let Ok(session) = sessions.GetAt(i) {
                                     let is_playing = session.GetPlaybackInfo().ok().and_then(|p| p.PlaybackStatus().ok()) == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-                                    if let Ok(props) = session.TryGetMediaPropertiesAsync().and_then(|op| op.get()) {
+                                    if let Ok(props) = session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
                                         let title = props.Title().unwrap_or_default().to_string();
                                         if !title.is_empty() {
                                             let artist = props.Artist().unwrap_or_default().to_string();
@@ -420,13 +422,13 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
 
                                             if !got_art_from_cache {
                                                 artwork = (|| -> Option<Vec<String>> {
-                                                    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+                                                    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.join().ok()?;
                                                     let content_type = stream.ContentType().ok()?.to_string().split(',').next().unwrap_or("image/jpeg").trim().to_string();
                                                     let reader = DataReader::CreateDataReader(&stream).ok()?;
                                                     let mut all_bytes = Vec::new();
                                                     let chunk_size = 65536u32;
                                                     loop {
-                                                        let loaded = reader.LoadAsync(chunk_size).ok()?.get().ok()?;
+                                                        let loaded = reader.LoadAsync(chunk_size).ok()?.join().ok()?;
                                                         if loaded == 0 { break; }
                                                         let mut chunk = vec![0u8; loaded as usize];
                                                         reader.ReadBytes(&mut chunk).ok()?;
@@ -557,6 +559,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
         let mut last_emit = Instant::now();
         let mut is_known_shell = false;
         let mut is_desktop_focused = false;
+        let mut was_desktop_active = false;
+        let mut last_desktop_stop: Option<isize> = None;
         let my_process_id = std::process::id();
         let mut last_monitor_update = Instant::now() - Duration::from_secs(5);
         let mut cached_scale = 1.0f64;
@@ -807,6 +811,33 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     }
                 }
 
+                let startup_ready = crate::state::SPLASH_FINISHED.load(Ordering::Relaxed)
+                    && !crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed);
+                let menu_open = crate::state::MENU_IS_OPEN.load(Ordering::Relaxed);
+                let desktop_active = is_desktop_focused
+                    || (foreground.is_invalid() && hwnd.is_invalid() && !current_is_fs);
+                let trigger_desktop_recovery = should_trigger_desktop_recovery(
+                    was_desktop_active,
+                    desktop_active,
+                    startup_ready && !menu_open,
+                );
+                if was_desktop_active && !desktop_active {
+                    DESKTOP_RECOVERY_GEN.fetch_add(1, Ordering::SeqCst);
+                }
+                was_desktop_active = desktop_active;
+                if trigger_desktop_recovery {
+                    COVERS_DIRTY.store(true, Ordering::Relaxed);
+                    last_dock_overlap = None;
+                    last_notch_overlap = None;
+                    last_dock_fullscreen = None;
+                    last_notch_fullscreen = None;
+                    last_dock_shell_surface = None;
+                    last_dock_maximized = None;
+                    last_secondary_overlap.clear();
+                    last_secondary_dock_fullscreen.clear();
+                    last_secondary_dock_shell_surface.clear();
+                }
+
                 // Overlap only counts on the monitor the foreground window is on, unless another
                 // monitor has a maximized/fullscreen/covering window in front on its z-order.
                 let monitor_of = |label: &str| {
@@ -825,8 +856,17 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     if is_known_shell { cursor_monitor_origin() } else { None },
                     fg_info.map(|(screen, _, _)| (screen.left, screen.top)),
                 );
-                if COVERS_DIRTY.swap(false, Ordering::Relaxed) || now.duration_since(last_covers_scan) >= Duration::from_secs(2) {
-                    cached_covers = scan_monitor_covers(my_process_id);
+                let desktop_stop_hwnd = if is_desktop_focused && !hwnd.is_invalid() {
+                    Some(hwnd.0 as isize)
+                } else {
+                    None
+                };
+                if COVERS_DIRTY.swap(false, Ordering::Relaxed)
+                    || desktop_stop_hwnd != last_desktop_stop
+                    || now.duration_since(last_covers_scan) >= Duration::from_secs(2)
+                {
+                    cached_covers = scan_monitor_covers(my_process_id, desktop_stop_hwnd);
+                    last_desktop_stop = desktop_stop_hwnd;
                     last_covers_scan = now;
                 }
                 let covers = &cached_covers;
@@ -1023,8 +1063,6 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 // Never hide panels while startup splash is still running so Direct-Flip cannot race
                 // with `init_dock_window` / `register_appbar` on boot.
                 let df_enabled = crate::direct_flip::is_enabled(&handle_visibility);
-                let startup_ready = crate::state::SPLASH_FINISHED.load(Ordering::Relaxed)
-                    && !crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed);
                 if !df_enabled {
                     crate::direct_flip::restore_all(&handle_visibility);
                     crate::memory_saver::set_fullscreen_relaxed(false);
@@ -1123,6 +1161,11 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     crate::memory_saver::set_fullscreen_relaxed(any_real_fullscreen);
                 }
 
+                if trigger_desktop_recovery {
+                    let gen = DESKTOP_RECOVERY_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                    schedule_desktop_surface_recovery(handle_visibility.clone(), gen);
+                }
+
                 // Enforce native taskbar hiding (periodic check)
                 if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
                     use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible};
@@ -1217,7 +1260,74 @@ struct MonitorCover {
 
 struct CoverScan {
     own_pid: u32,
+    desktop_stop_hwnd: Option<isize>,
     monitors: Vec<MonitorCover>,
+}
+
+/// True when `EnumWindows` (top-to-bottom z-order) has reached the focused desktop window
+/// (e.g. `WorkerW` raised by Win+D). Any window behind it is hidden beneath the desktop and
+/// must not keep overlap or fullscreen state latched.
+fn should_stop_cover_scan_at_desktop(hwnd_raw: isize, desktop_stop_hwnd: Option<isize>) -> bool {
+    desktop_stop_hwnd == Some(hwnd_raw)
+}
+
+/// Trigger desktop surface recovery only on a fresh transition into the desktop once startup
+/// splash has finished, so idling on the desktop or starting on an empty desktop never loops.
+fn should_trigger_desktop_recovery(
+    was_desktop_active: bool,
+    desktop_active: bool,
+    startup_ready: bool,
+) -> bool {
+    startup_ready && !was_desktop_active && desktop_active
+}
+
+/// Guard for each delayed step of the Win+D / Win+M surface recovery burst.
+fn should_run_recovery_step(
+    shutting_down: bool,
+    current_gen: u64,
+    expected_gen: u64,
+    foreground_fullscreen: bool,
+) -> bool {
+    !shutting_down && current_gen == expected_gen && !foreground_fullscreen
+}
+
+fn schedule_desktop_surface_recovery(app: AppHandle, gen: u64) {
+    crate::diagnostics::log("desktop_recovery: Win+D/Win+M desktop focus detected, scheduling topmost+repaint burst");
+    std::thread::spawn(move || {
+        for delay_ms in DESKTOP_RECOVERY_DELAYS_MS {
+            if delay_ms > 0 {
+                std::thread::sleep(Duration::from_millis(delay_ms));
+            }
+            if !should_run_recovery_step(
+                SHUTTING_DOWN.load(Ordering::Relaxed) || MENU_IS_OPEN.load(Ordering::Relaxed),
+                DESKTOP_RECOVERY_GEN.load(Ordering::SeqCst),
+                gen,
+                CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed),
+            ) {
+                return;
+            }
+            if delay_ms > 0 {
+                COVERS_DIRTY.store(true, Ordering::Relaxed);
+                if let Some(t) = VISIBILITY_THREAD.get() {
+                    t.unpark();
+                }
+            }
+            for (label, win) in app.webview_windows() {
+                if !(is_dock_label(&label) || is_notch_label(&label)) {
+                    continue;
+                }
+                if crate::direct_flip::is_hidden(&label) {
+                    continue;
+                }
+                if let Ok(hwnd) = win.hwnd() {
+                    let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+                    if visible {
+                        crate::utils::re_assert_topmost_and_repaint(hwnd);
+                    }
+                }
+            }
+        }
+    });
 }
 
 /// True when a window rect actually intersects the monitor's bounds. Filters out
@@ -1252,6 +1362,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let scan = &mut *(lparam.0 as *mut CoverScan);
     if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
         return true.into();
+    }
+    if should_stop_cover_scan_at_desktop(hwnd.0 as isize, scan.desktop_stop_hwnd) {
+        return false.into();
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
@@ -1312,9 +1425,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
 /// Per monitor, the windows that are not hidden behind a maximized or monitor-sized one. Read from
 /// the z-order rather than focus, so a window keeps its monitor's panels hidden while another
 /// monitor has focus.
-fn scan_monitor_covers(own_pid: u32) -> Vec<MonitorCover> {
+fn scan_monitor_covers(own_pid: u32, desktop_stop_hwnd: Option<isize>) -> Vec<MonitorCover> {
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
-    let mut scan = CoverScan { own_pid, monitors: Vec::new() };
+    let mut scan = CoverScan { own_pid, desktop_stop_hwnd, monitors: Vec::new() };
     unsafe {
         let _ = EnumWindows(Some(cover_scan_proc), LPARAM(&mut scan as *mut CoverScan as isize));
     }
@@ -1758,5 +1871,31 @@ mod tests {
         assert!(!is_overflow_flyout_class("Chrome_WidgetWin_1"));
         assert!(!is_overflow_flyout_class("Shell_TrayWnd"));
         assert!(!is_overflow_flyout_class(""));
+    }
+
+    #[test]
+    fn desktop_recovery_triggers_only_on_fresh_desktop_transition() {
+        use super::{
+            should_run_recovery_step, should_stop_cover_scan_at_desktop,
+            should_trigger_desktop_recovery,
+        };
+
+        // Only fires on false -> true transition after startup is ready.
+        assert!(should_trigger_desktop_recovery(false, true, true));
+        assert!(!should_trigger_desktop_recovery(true, true, true));
+        assert!(!should_trigger_desktop_recovery(true, false, true));
+        assert!(!should_trigger_desktop_recovery(false, false, true));
+        assert!(!should_trigger_desktop_recovery(false, true, false));
+
+        // Cover scan stops when reaching the raised desktop HWND (Win+D).
+        assert!(should_stop_cover_scan_at_desktop(0x1234, Some(0x1234)));
+        assert!(!should_stop_cover_scan_at_desktop(0x5678, Some(0x1234)));
+        assert!(!should_stop_cover_scan_at_desktop(0x1234, None));
+
+        // Recovery burst steps abort on shutdown, newer generation, or fullscreen return.
+        assert!(should_run_recovery_step(false, 5, 5, false));
+        assert!(!should_run_recovery_step(true, 5, 5, false));
+        assert!(!should_run_recovery_step(false, 6, 5, false));
+        assert!(!should_run_recovery_step(false, 5, 5, true));
     }
 }
