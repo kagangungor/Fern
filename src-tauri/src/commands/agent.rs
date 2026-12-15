@@ -35,8 +35,13 @@ pub fn agent_answer(id: u64, allow: bool, choices: Option<Vec<usize>>) {
 }
 
 #[tauri::command]
-pub fn agent_dismiss(app: AppHandle) {
-    crate::agent_api::dismiss(&app);
+pub fn agent_dismiss(app: AppHandle, session_id: Option<String>) {
+    crate::agent_api::dismiss(&app, session_id);
+}
+
+#[tauri::command]
+pub fn get_agent_sessions() -> Vec<crate::agent_api::Activity> {
+    crate::agent_api::current_sessions()
 }
 
 #[tauri::command]

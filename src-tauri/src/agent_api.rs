@@ -17,6 +17,9 @@ const ASK_WAIT: u64 = 120;
 const ASK_TIMEOUT_MIN: u64 = 5;
 const ASK_TIMEOUT_MAX: u64 = 300;
 const DETAIL_MAX: usize = 600;
+const SESSION_ID_MAX: usize = 64;
+const MAX_SESSIONS: usize = 8;
+const DONE_AUTO_CLEAR_MS: u64 = 8_000;
 const BADGE_MAX: usize = 32;
 const MAX_ACTIONS: usize = 4;
 const ACTION_ID_MAX: usize = 48;
@@ -34,14 +37,32 @@ type Decision = (bool, Vec<usize>);
 static PENDING: Mutex<Option<HashMap<u64, mpsc::Sender<Decision>>>> = Mutex::new(None);
 static SSE_SUBSCRIBERS: Mutex<Vec<mpsc::SyncSender<String>>> = Mutex::new(Vec::new());
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct OwnerTrack {
     pid: u32,
     start_time: u64,
 }
 
-static ACTIVE_OWNER: Mutex<Option<OwnerTrack>> = Mutex::new(None);
-static LAST_TS: AtomicU64 = AtomicU64::new(0);
+#[derive(Clone)]
+struct SessionEntry {
+    session_id: String,
+    activity: Activity,
+    owner: Option<OwnerTrack>,
+    last_ts: u64,
+    updated_at_ms: u64,
+    done_expires_at_ms: Option<u64>,
+}
+
+#[derive(Default)]
+struct SessionStore {
+    entries: HashMap<String, SessionEntry>,
+}
+
+static SESSIONS: std::sync::OnceLock<Mutex<SessionStore>> = std::sync::OnceLock::new();
+
+fn sessions_store() -> &'static Mutex<SessionStore> {
+    SESSIONS.get_or_init(|| Mutex::new(SessionStore::default()))
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 struct CardAction {
@@ -56,6 +77,7 @@ struct CardAction {
 #[derive(Deserialize)]
 struct Incoming {
     state: String,
+    session_id: Option<String>,
     name: Option<String>,
     project: Option<String>,
     window: Option<u64>,
@@ -70,6 +92,7 @@ struct Incoming {
 
 #[derive(Deserialize)]
 struct IncomingAsk {
+    session_id: Option<String>,
     name: Option<String>,
     project: Option<String>,
     window: Option<u64>,
@@ -81,13 +104,13 @@ struct IncomingAsk {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-struct AskQuestion {
+pub struct AskQuestion {
     question: String,
     options: Vec<String>,
 }
 
 #[derive(Serialize, Clone)]
-struct Ask {
+pub struct Ask {
     id: u64,
     tool: Option<String>,
     detail: Option<String>,
@@ -97,8 +120,10 @@ struct Ask {
 }
 
 #[derive(Serialize, Clone)]
-struct Activity {
+pub struct Activity {
     state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
     name: Option<String>,
     project: Option<String>,
     window: Option<u64>,
@@ -238,11 +263,205 @@ fn close_all_sse_subscribers() {
     }
 }
 
-fn emit_activity(app: &AppHandle, activity: Option<Activity>) {
-    if let Ok(json) = serde_json::to_string(&activity) {
+fn derive_session_id(
+    explicit: Option<&str>,
+    window: Option<u64>,
+    owner_pid: Option<u32>,
+    name: Option<&str>,
+    project: Option<&str>,
+) -> String {
+    if let Some(id) = explicit.and_then(|s| clean(Some(s.to_string()), SESSION_ID_MAX)) {
+        return id;
+    }
+    if let Some(w) = window.filter(|&w| w > 0) {
+        return format!("win:{w}");
+    }
+    if let Some(pid) = owner_pid.filter(|&p| p > 0) {
+        return format!("pid:{pid}");
+    }
+    let n = name.unwrap_or("").trim().to_ascii_lowercase();
+    let p = project.unwrap_or("").trim().to_ascii_lowercase();
+    if !n.is_empty() || !p.is_empty() {
+        return format!("np:{n}:{p}");
+    }
+    "default".to_string()
+}
+
+fn activity_priority(a: &Activity) -> u8 {
+    if a.ask.is_some() {
+        return 5;
+    }
+    match a.state {
+        "needs_input" => 4,
+        "error" => 3,
+        "working" | "tool" => 2,
+        "done" => 1,
+        _ => 0,
+    }
+}
+
+impl SessionStore {
+    fn sorted_activities(&self) -> Vec<Activity> {
+        let mut items: Vec<&SessionEntry> = self.entries.values().collect();
+        items.sort_by(|a, b| {
+            activity_priority(&b.activity)
+                .cmp(&activity_priority(&a.activity))
+                .then_with(|| b.updated_at_ms.cmp(&a.updated_at_ms))
+                .then_with(|| a.session_id.cmp(&b.session_id))
+        });
+        items.into_iter().map(|e| e.activity.clone()).collect()
+    }
+
+    fn evict_if_full(&mut self) {
+        while self.entries.len() > MAX_SESSIONS {
+            let victim = self
+                .entries
+                .values()
+                .min_by(|a, b| {
+                    activity_priority(&a.activity)
+                        .cmp(&activity_priority(&b.activity))
+                        .then_with(|| a.updated_at_ms.cmp(&b.updated_at_ms))
+                })
+                .map(|e| e.session_id.clone());
+            if let Some(key) = victim {
+                self.entries.remove(&key);
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn upsert_activity(
+        &mut self,
+        sid: String,
+        state: Option<&'static str>,
+        mut activity: Option<Activity>,
+        req_ts: Option<u64>,
+        owner: Option<OwnerTrack>,
+        now_ms: u64,
+    ) -> bool {
+        if let Some(existing) = self.entries.get(&sid) {
+            if is_stale_timestamp(req_ts, existing.last_ts) {
+                return false;
+            }
+        }
+        let Some(state_str) = state else {
+            return self.entries.remove(&sid).is_some();
+        };
+        let Some(mut act) = activity.take() else {
+            return false;
+        };
+        act.session_id = Some(sid.clone());
+
+        // Preserve a pending interactive ask on the same session against incoming working/tool pings.
+        if let Some(existing) = self.entries.get(&sid) {
+            if let Some(ref pending_ask) = existing.activity.ask {
+                if act.ask.is_none()
+                    && act.cancelled != Some(pending_ask.id)
+                    && matches!(state_str, "working" | "tool")
+                {
+                    return false;
+                }
+            }
+        }
+
+        let ts = req_ts.unwrap_or(now_ms);
+        let done_expires_at_ms = (state_str == "done").then_some(now_ms.saturating_add(DONE_AUTO_CLEAR_MS));
+        let next_owner = if state_str == "done" {
+            None
+        } else {
+            owner.or_else(|| self.entries.get(&sid).and_then(|e| e.owner.clone()))
+        };
+
+        self.entries.insert(
+            sid.clone(),
+            SessionEntry {
+                session_id: sid,
+                activity: act,
+                owner: next_owner,
+                last_ts: ts,
+                updated_at_ms: now_ms,
+                done_expires_at_ms,
+            },
+        );
+        self.evict_if_full();
+        true
+    }
+
+    fn upsert_ask(&mut self, sid: String, mut activity: Activity, now_ms: u64) {
+        activity.session_id = Some(sid.clone());
+        let prev_owner = self.entries.get(&sid).and_then(|e| e.owner.clone());
+        let prev_ts = self.entries.get(&sid).map(|e| e.last_ts).unwrap_or(0);
+        self.entries.insert(
+            sid.clone(),
+            SessionEntry {
+                session_id: sid,
+                activity,
+                owner: prev_owner,
+                last_ts: prev_ts.max(now_ms),
+                updated_at_ms: now_ms,
+                done_expires_at_ms: None,
+            },
+        );
+        self.evict_if_full();
+    }
+
+    fn resolve_ask(&mut self, sid: &str, ask_id: u64, mut resolved: Activity, now_ms: u64) {
+        resolved.session_id = Some(sid.to_string());
+        if let Some(entry) = self.entries.get_mut(sid) {
+            if entry.activity.ask.as_ref().is_some_and(|a| a.id == ask_id) {
+                entry.activity = resolved;
+                entry.updated_at_ms = now_ms;
+                entry.done_expires_at_ms = None;
+            }
+        }
+    }
+
+    fn dismiss(&mut self, session_id: Option<&str>) -> bool {
+        match session_id {
+            Some(sid) => self.entries.remove(sid).is_some(),
+            None => {
+                let had = !self.entries.is_empty();
+                self.entries.clear();
+                had
+            }
+        }
+    }
+
+    fn prune_expired_and_dead<F>(&mut self, now_ms: u64, is_alive: F) -> bool
+    where
+        F: Fn(&OwnerTrack) -> bool,
+    {
+        let before = self.entries.len();
+        self.entries.retain(|_, entry| {
+            if entry.done_expires_at_ms.is_some_and(|exp| now_ms >= exp) {
+                return false;
+            }
+            if let Some(ref owner) = entry.owner {
+                if !is_alive(owner) {
+                    return false;
+                }
+            }
+            true
+        });
+        self.entries.len() != before
+    }
+}
+
+fn emit_sessions(app: &AppHandle, sessions: &[Activity]) {
+    let primary = sessions.first().cloned();
+    if let Ok(json) = serde_json::to_string(&primary) {
         broadcast_sse("activity", &json);
     }
-    let _ = app.emit("agent-activity", activity);
+    let _ = app.emit("agent-sessions", sessions);
+    let _ = app.emit("agent-activity", primary);
+}
+
+pub fn current_sessions() -> Vec<Activity> {
+    sessions_store()
+        .lock()
+        .map(|s| s.sorted_activities())
+        .unwrap_or_default()
 }
 
 fn random_token() -> Option<String> {
@@ -315,37 +534,28 @@ fn is_user_quiet() -> bool {
     }
 }
 
-fn record_activity_owner(state: Option<&'static str>, owner_pid: Option<u32>, owner_start: Option<u64>) {
-    if let Ok(mut guard) = ACTIVE_OWNER.lock() {
-        if state.is_none() || state == Some("done") {
-            *guard = None;
-        } else if let (Some(pid), Some(start_time)) = (owner_pid, owner_start) {
-            *guard = Some(OwnerTrack { pid, start_time });
-        }
-    }
-}
-
 fn start_owner_watchdog(app: AppHandle) {
     if WATCHDOG_STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(3));
-        let should_clear = ACTIVE_OWNER
+        std::thread::sleep(Duration::from_secs(1));
+        let now = now_epoch_ms();
+        let next_sessions = sessions_store()
             .lock()
             .ok()
-            .and_then(|mut guard| {
-                if let Some(track) = guard.as_ref() {
-                    if !is_owner_alive(track) {
-                        *guard = None;
-                        return Some(());
-                    }
+            .and_then(|mut store| {
+                if store.entries.is_empty() {
+                    return None;
                 }
-                None
-            })
-            .is_some();
-        if should_clear {
-            emit_activity(&app, None);
+                if store.prune_expired_and_dead(now, is_owner_alive) {
+                    Some(store.sorted_activities())
+                } else {
+                    None
+                }
+            });
+        if let Some(sessions) = next_sessions {
+            emit_sessions(&app, &sessions);
         }
     });
 }
@@ -361,11 +571,16 @@ pub fn answer(id: u64, allow: bool, choices: Vec<usize>) {
     }
 }
 
-pub fn dismiss(app: &AppHandle) {
-    if let Ok(mut guard) = ACTIVE_OWNER.lock() {
-        *guard = None;
-    }
-    emit_activity(app, None);
+pub fn dismiss(app: &AppHandle, session_id: Option<String>) {
+    let next = sessions_store()
+        .lock()
+        .ok()
+        .map(|mut store| {
+            store.dismiss(session_id.as_deref());
+            store.sorted_activities()
+        })
+        .unwrap_or_default();
+    emit_sessions(app, &next);
 }
 
 fn resolved_ask_activity(
@@ -376,6 +591,7 @@ fn resolved_ask_activity(
 ) -> Activity {
     Activity {
         state: "working",
+        session_id: None,
         name,
         project,
         window,
@@ -441,13 +657,21 @@ fn handle_activity(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: boo
     let Some(state) = state_of(&req.state) else {
         return reply(stream, "400 Bad Request");
     };
-    let last_ts = LAST_TS.load(Ordering::SeqCst);
-    if is_stale_timestamp(req.ts, last_ts) {
-        return reply(stream, "204 No Content");
-    }
-    let ts = req.ts.unwrap_or_else(now_epoch_ms);
-    LAST_TS.store(ts, Ordering::SeqCst);
-    record_activity_owner(state, req.owner_pid, req.owner_start);
+    let now_ms = now_epoch_ms();
+    let ts = req.ts.unwrap_or(now_ms);
+    let name = clean(req.name, 48);
+    let project = clean(req.project, 48);
+    let sid = derive_session_id(
+        req.session_id.as_deref(),
+        req.window,
+        req.owner_pid,
+        name.as_deref(),
+        project.as_deref(),
+    );
+    let owner = match (req.owner_pid, req.owner_start) {
+        (Some(pid), Some(start_time)) if pid > 0 => Some(OwnerTrack { pid, start_time }),
+        _ => None,
+    };
 
     let quiet = is_user_quiet();
     let progress = if v2 { clamp_progress(req.progress) } else { None };
@@ -455,8 +679,9 @@ fn handle_activity(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: boo
     let actions = if v2 { sanitize_actions(req.actions) } else { None };
     let activity = state.map(|s| Activity {
         state: s,
-        name: clean(req.name, 48),
-        project: clean(req.project, 48),
+        session_id: Some(sid.clone()),
+        name,
+        project,
         window: req.window,
         detail: clean(req.detail, DETAIL_MAX),
         ask: None,
@@ -466,12 +691,25 @@ fn handle_activity(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: boo
         badge,
         actions,
     });
-    emit_activity(app, activity);
+
+    let emitted_sessions = sessions_store()
+        .lock()
+        .ok()
+        .and_then(|mut store| {
+            store
+                .upsert_activity(sid.clone(), state, activity, req.ts, owner, now_ms)
+                .then(|| store.sorted_activities())
+        });
+    if let Some(sessions) = emitted_sessions {
+        emit_sessions(app, &sessions);
+    }
+
     if v2 {
         let resp = serde_json::json!({
             "ok": true,
             "apiVersion": 2,
             "state": state,
+            "session_id": sid,
             "ts": ts,
         })
         .to_string();
@@ -491,11 +729,20 @@ fn handle_ask(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: bool) {
         map.get_or_insert_with(HashMap::new).insert(id, tx);
     }
     let (name, project, window) = (clean(req.name, 48), clean(req.project, 48), req.window);
+    let sid = derive_session_id(
+        req.session_id.as_deref(),
+        window,
+        None,
+        name.as_deref(),
+        project.as_deref(),
+    );
     let quiet = is_user_quiet();
     let actions = if v2 { sanitize_actions(req.actions) } else { None };
     let wait_secs = if v2 { clamp_ask_timeout(req.timeout_secs) } else { ASK_WAIT };
+    let now_ms = now_epoch_ms();
     let activity = Activity {
         state: "needs_input",
+        session_id: Some(sid.clone()),
         name: name.clone(),
         project: project.clone(),
         window,
@@ -524,11 +771,22 @@ fn handle_ask(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: bool) {
         badge: None,
         actions: None,
     };
-    emit_activity(app, Some(activity));
+    if let Ok(mut store) = sessions_store().lock() {
+        store.upsert_ask(sid.clone(), activity, now_ms);
+        let sessions = store.sorted_activities();
+        drop(store);
+        emit_sessions(app, &sessions);
+    }
 
     match wait_for_answer(stream, id, &rx, wait_secs) {
         Some((allow, choices)) => {
-            emit_activity(app, Some(resolved_ask_activity(id, name, project, window)));
+            let resolved = resolved_ask_activity(id, name, project, window);
+            if let Ok(mut store) = sessions_store().lock() {
+                store.resolve_ask(&sid, id, resolved, now_epoch_ms());
+                let sessions = store.sorted_activities();
+                drop(store);
+                emit_sessions(app, &sessions);
+            }
             if v2 {
                 let body = serde_json::json!({
                     "allow": allow,
@@ -547,7 +805,13 @@ fn handle_ask(stream: &mut TcpStream, app: &AppHandle, body: &[u8], v2: bool) {
             }
         }
         None => {
-            emit_activity(app, Some(resolved_ask_activity(id, name, project, window)));
+            let resolved = resolved_ask_activity(id, name, project, window);
+            if let Ok(mut store) = sessions_store().lock() {
+                store.resolve_ask(&sid, id, resolved, now_epoch_ms());
+                let sessions = store.sorted_activities();
+                drop(store);
+                emit_sessions(app, &sessions);
+            }
             reply(stream, "204 No Content");
         }
     }
@@ -948,6 +1212,7 @@ pub fn set_enabled(app: &AppHandle, enable: bool) {
     ENABLED.store(enable, Ordering::SeqCst);
     if !enable {
         close_all_sse_subscribers();
+        dismiss(app, None);
     }
     std::thread::spawn(move || set_hooks(enable));
     if enable {
@@ -1554,5 +1819,89 @@ mod tests {
         assert_eq!(activity.name.as_deref(), Some("Claude Code"));
         assert_eq!(activity.project.as_deref(), Some("Nectar-main"));
         assert_eq!(activity.window, Some(99));
+    }
+
+    #[test]
+    fn multi_session_store_prioritizes_expires_done_and_dismisses_individually() {
+        use super::{derive_session_id, Activity, Ask, OwnerTrack, SessionStore, DONE_AUTO_CLEAR_MS};
+
+        let mk = |state: &'static str, name: &str, project: &str, ask_id: Option<u64>| Activity {
+            state,
+            session_id: None,
+            name: Some(name.into()),
+            project: Some(project.into()),
+            window: None,
+            detail: None,
+            ask: ask_id.map(|id| Ask {
+                id,
+                tool: Some("Bash".into()),
+                detail: None,
+                questions: None,
+                actions: None,
+            }),
+            cancelled: None,
+            quiet: None,
+            progress: None,
+            badge: None,
+            actions: None,
+        };
+
+        assert_eq!(derive_session_id(Some("s1"), Some(10), Some(20), Some("A"), Some("P")), "s1");
+        assert_eq!(derive_session_id(None, Some(10), Some(20), Some("A"), Some("P")), "win:10");
+        assert_eq!(derive_session_id(None, None, Some(20), Some("A"), Some("P")), "pid:20");
+        assert_eq!(derive_session_id(None, None, None, Some("Claude"), Some("Fern")), "np:claude:fern");
+
+        let mut store = SessionStore::default();
+        assert!(store.upsert_activity(
+            "s-work".into(),
+            Some("working"),
+            Some(mk("working", "Claude", "Fern", None)),
+            Some(1000),
+            Some(OwnerTrack { pid: 101, start_time: 1 }),
+            1000,
+        ));
+        assert!(store.upsert_activity(
+            "s-done".into(),
+            Some("done"),
+            Some(mk("done", "Codex", "Studio", None)),
+            Some(2000),
+            None,
+            2000,
+        ));
+        store.upsert_ask("s-ask".into(), mk("needs_input", "Claude", "API", Some(7)), 1500);
+
+        // Priority order: ask (needs_input) -> working -> done
+        let ordered = store.sorted_activities();
+        assert_eq!(ordered.len(), 3);
+        assert_eq!(ordered[0].session_id.as_deref(), Some("s-ask"));
+        assert_eq!(ordered[1].session_id.as_deref(), Some("s-work"));
+        assert_eq!(ordered[2].session_id.as_deref(), Some("s-done"));
+
+        // Working ping on s-ask does not clobber pending ask
+        assert!(!store.upsert_activity(
+            "s-ask".into(),
+            Some("working"),
+            Some(mk("working", "Claude", "API", None)),
+            Some(2500),
+            None,
+            2500,
+        ));
+
+        // Done session auto-clears after DONE_AUTO_CLEAR_MS while live sessions survive
+        assert!(!store.prune_expired_and_dead(2000 + DONE_AUTO_CLEAR_MS - 1, |_| true));
+        assert!(store.prune_expired_and_dead(2000 + DONE_AUTO_CLEAR_MS, |_| true));
+        let remaining = store.sorted_activities();
+        assert_eq!(remaining.len(), 2);
+        assert!(remaining.iter().all(|a| a.session_id.as_deref() != Some("s-done")));
+
+        // Dead owner PID prunes only its own session
+        assert!(store.prune_expired_and_dead(20_000, |o| o.pid != 101));
+        assert_eq!(store.sorted_activities().len(), 1);
+        assert_eq!(store.sorted_activities()[0].session_id.as_deref(), Some("s-ask"));
+
+        // Individual dismiss removes only the target session
+        assert!(!store.dismiss(Some("missing")));
+        assert!(store.dismiss(Some("s-ask")));
+        assert!(store.sorted_activities().is_empty());
     }
 }

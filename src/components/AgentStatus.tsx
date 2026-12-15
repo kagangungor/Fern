@@ -11,6 +11,7 @@ export interface AskQuestion {
 
 export interface AgentActivity {
   state: AgentState;
+  session_id?: string;
   name?: string;
   project?: string;
   window?: number;
@@ -18,6 +19,40 @@ export interface AgentActivity {
   ask?: { id: number; tool?: string; detail?: string; questions?: AskQuestion[] };
   cancelled?: number;
   quiet?: boolean;
+}
+
+export function agentSessionKey(activity: AgentActivity, index = 0): string {
+  return activity.session_id ?? `idx:${index}`;
+}
+
+export function resolveSelectedAgentSession(
+  sessions: AgentActivity[],
+  selectedId: string | null,
+): AgentActivity | null {
+  if (sessions.length === 0) return null;
+  const selected = selectedId
+    ? sessions.find((s, i) => agentSessionKey(s, i) === selectedId) ?? null
+    : null;
+  // Always surface a session waiting on an interactive ask unless the user is already viewing one.
+  const urgentAsk = sessions.find((s) => Boolean(s.ask));
+  if (urgentAsk && (!selected || !selected.ask)) {
+    return urgentAsk;
+  }
+  return selected ?? sessions[0];
+}
+
+export function shouldAutoCloseAgentPanel(
+  fernMode: string,
+  sessions: AgentActivity[],
+  selected: AgentActivity | null,
+  isHovered: boolean,
+  userPickedSession: boolean,
+): boolean {
+  if (fernMode !== "agent") return false;
+  if (sessions.length === 0 || !selected) return true;
+  if (sessions.some((s) => shouldAgentAutoOpen(s))) return false;
+  if (isHovered || userPickedSession) return false;
+  return selected.state === "working" || selected.state === "tool" || selected.state === "done";
 }
 
 export function shouldAgentAutoOpen(activity: AgentActivity | null): boolean {
@@ -99,10 +134,19 @@ export function AgentDot({ activity }: { activity: AgentActivity }) {
   return <span className={`agent-dot ${activity.state}`} title={useAgentLabel(activity)} />;
 }
 
-export function AgentLeft({ activity, dot }: { activity: AgentActivity; dot: boolean }) {
+export function AgentLeft({
+  activity,
+  dot,
+  count = 1,
+}: {
+  activity: AgentActivity;
+  dot: boolean;
+  count?: number;
+}) {
   return (
     <>
       <AgentMascot activity={activity} />
+      {count > 1 && <span className="agent-count" aria-label={`${count}`}>{count}</span>}
       {dot && <AgentDot activity={activity} />}
     </>
   );
@@ -110,6 +154,8 @@ export function AgentLeft({ activity, dot }: { activity: AgentActivity; dot: boo
 
 export function AgentPanel({
   activity,
+  sessions,
+  onSelectSession,
   picks,
   onPick,
   onOpen,
@@ -118,6 +164,8 @@ export function AgentPanel({
   onContentHeight,
 }: {
   activity: AgentActivity;
+  sessions?: AgentActivity[];
+  onSelectSession?: (sessionId: string) => void;
   picks: number[];
   onPick: (choices: number[]) => void;
   onOpen: () => void;
@@ -159,8 +207,32 @@ export function AgentPanel({
     if (done) onAnswer(true, next);
     else onPick(next);
   };
+  const activeSid = activity.session_id ?? null;
+  const showSessionBar = Boolean(sessions && sessions.length > 1 && onSelectSession);
   return (
     <div className="agent-panel-content" ref={contentRef}>
+      {showSessionBar && sessions && onSelectSession && (
+        <div className="agent-sessions-bar" role="tablist">
+          {sessions.map((session, i) => {
+            const sid = agentSessionKey(session, i);
+            const isSelected = activeSid ? sid === activeSid : i === 0;
+            const label = session.project ?? session.name ?? t("agent.default");
+            return (
+              <button
+                key={sid}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`agent-session-pill${isSelected ? " active" : ""}`}
+                onClick={() => onSelectSession(sid)}
+              >
+                <span className={`agent-session-dot ${session.state}`} />
+                <span className="agent-session-label">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="agent-panel-head">
         <img className="agent-panel-mascot" src={`/mascot/${MASCOT[activity.state]}.svg`} alt="" draggable={false} />
         <div className="agent-panel-text">
