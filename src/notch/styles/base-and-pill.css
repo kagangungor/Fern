@@ -1,0 +1,421 @@
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+input,
+textarea {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* Themed thin scrollbars by default across notch views */
+::-webkit-scrollbar {
+    width: 5px;
+    height: 4px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.16));
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--fern-scrollbar-thumb-hover, rgba(255, 255, 255, 0.28));
+}
+
+::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+:where(:root.light-mode) ::-webkit-scrollbar-thumb {
+    background: var(--fern-scrollbar-thumb, rgba(0, 0, 0, 0.18));
+}
+
+:where(:root.light-mode) ::-webkit-scrollbar-thumb:hover {
+    background: var(--fern-scrollbar-thumb-hover, rgba(0, 0, 0, 0.32));
+}
+
+/* Never start native image drags from the notch/player UI */
+img {
+    -webkit-user-drag: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+[data-tooltip] {
+    position: relative;
+}
+
+[data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%) scale(0.95);
+    background: rgba(0, 0, 0, 0.85);
+    color: white;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 1000;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+[data-tooltip]:hover::after {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+    transition-delay: 0.3s;
+}
+
+/* Never start native image drags from the notch/player UI */
+img {
+    -webkit-user-drag: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.screen {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0;
+    /* No pointer-events: none here — the pill itself needs to receive mouse */
+}
+
+.fern {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    position: relative;
+    --notch-bg: var(--fern-bg, rgba(0, 0, 0, 0.8));
+    --music-accent: var(--fern-highlight, var(--fern-text, white));
+    background: var(--notch-bg);
+    border-radius: 0 0 18px 18px;
+    border: none;
+    color: var(--fern-text, white);
+    pointer-events: auto;
+    cursor: default;
+    padding: 0;
+    white-space: nowrap;
+    height: 100%;
+    flex-direction: column;
+    position: relative;
+    box-sizing: border-box;
+    /* No overflow:hidden — the surface fill reaches past the box for the concave corners */
+
+    font-family:
+        "Inter",
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+}
+
+.fern.expanded {
+    --notch-bg: var(--fern-bg-expanded, rgba(0, 0, 0, 0.92));
+}
+
+.main-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 36px;
+    position: relative;
+    flex-shrink: 0;
+}
+
+.main-row-inner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+
+.power-pulse-content {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+}
+
+.power-pulse-content .label {
+    font-size: 13px;
+    font-weight: 600;
+    color: white;
+}
+
+.bottom-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 28px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+    overflow: hidden;
+    padding: 0 12px;
+    box-sizing: border-box;
+    border-radius: 0 0 18px 18px;
+}
+
+.media-details {
+    container-type: inline-size;
+    width: 100%;
+    overflow: hidden;
+    position: relative;
+    display: block;
+    /* So block-level child behaves completely normally */
+}
+
+.marquee-content {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--fern-text, rgba(255, 255, 255, 0.9));
+    font-weight: 500;
+    white-space: nowrap;
+    width: max-content;
+    min-width: 100%;
+}
+
+.marquee-content.should-animate {
+    /* Use a nice easing for the hold at ends */
+    animation: marquee-scroll 8s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+}
+
+@keyframes marquee-scroll {
+
+    0%,
+    15% {
+        transform: translateX(0);
+    }
+
+    85%,
+    100% {
+        transform: translateX(min(0px, calc(100cqw - 100%)));
+    }
+}
+
+.marquee-content .dot {
+    opacity: 0.4;
+    font-size: 8px;
+    flex-shrink: 0;
+}
+
+.marquee-content .title,
+.marquee-content .artist {
+    display: inline-block;
+    /* remove truncation so it can expand fully and scroll */
+    white-space: nowrap;
+}
+
+.marquee-content .artist {
+    opacity: 0.6;
+}
+
+/* Concave top corners ("bridge" to screen edge) */
+.fern.is-impacted::before,
+.fern.is-impacted::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 13px;
+    height: 13px;
+    background-color: var(--notch-bg);
+    pointer-events: none;
+}
+
+.fern.is-impacted::before {
+    left: -13px;
+    -webkit-mask-image: radial-gradient(circle at 0% 100%, transparent 12.5px, black 13px);
+    mask-image: radial-gradient(circle at 0% 100%, transparent 12.5px, black 13px);
+}
+
+.fern.is-impacted::after {
+    right: -13px;
+    -webkit-mask-image: radial-gradient(circle at 100% 100%, transparent 12.5px, black 13px);
+    mask-image: radial-gradient(circle at 100% 100%, transparent 12.5px, black 13px);
+}
+
+.fern.notch-floating::before,
+.fern.notch-floating::after {
+    display: none;
+}
+
+.time-center {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+/* Dual clock. Widths here feed measureDualClock in dualClock.ts. */
+.time-secondary {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    margin-left: 8px;
+    padding-left: 9px;
+    border-left: 1px solid var(--fern-border, rgba(255, 255, 255, 0.12));
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.time-secondary-label {
+    max-width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+}
+
+.time-secondary-value {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.65));
+    transition: color 0.2s ease;
+}
+
+.time-secondary:hover .time-secondary-value {
+    color: var(--fern-text, white);
+}
+
+.time-secondary-shift {
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+}
+
+/* Date beside the time. Widths here feed measureNotchDate in dualClock.ts. */
+.time-date {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--fern-text, white);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: color 0.2s ease;
+}
+
+.time-date:hover {
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.8));
+}
+
+.time-date.left {
+    margin-right: 9px;
+    padding-right: 9px;
+    border-right: 1px solid var(--fern-border, rgba(255, 255, 255, 0.12));
+}
+
+.time-date.right {
+    margin-left: 9px;
+    padding-left: 9px;
+    border-left: 1px solid var(--fern-border, rgba(255, 255, 255, 0.12));
+}
+
+.time-flip-container {
+    min-width: 60px;
+    height: 24px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    perspective: 1000px;
+    cursor: pointer;
+    z-index: 10;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: transform 0.1s ease;
+}
+
+.time-flip-container.tight {
+    min-width: 0;
+    position: relative;
+}
+
+.time-sizer {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    line-height: 1;
+    white-space: nowrap;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.time-flip-container:hover .time {
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.8));
+}
+
+.time-flip-container:active {
+    transform: scale(0.95);
+}
+
+.time.low-battery-text {
+    color: #FF453A;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.time {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+    line-height: 1;
+    color: var(--fern-text, white);
+    backface-visibility: hidden;
+    position: absolute;
+    transition: color 0.2s ease;
+}
+
+.timer-finished {
+    color: #32d74b !important;
+    animation: timer-pulse 1.2s ease-in-out 3;
+}
+
+@keyframes timer-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}

@@ -1,0 +1,573 @@
+/* Day Number Badge & Event Chips */
+.cw-daynum {
+  align-self: flex-start;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--cw-text);
+}
+
+.cw-daynum.muted {
+  opacity: 0.34;
+}
+
+.cw-daynum.today {
+  background: var(--cw-accent);
+  color: var(--cw-on-accent);
+  font-weight: 700;
+}
+
+.cw-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 6px 2px 5px;
+  border-left: 3px solid var(--c);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  color: var(--cw-text);
+  font-size: 11px;
+  line-height: 1.3;
+  transition: background 0.14s ease;
+}
+
+.light-mode .cw-chip {
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+}
+
+.cw-chip.editable {
+  cursor: pointer;
+}
+
+.cw-chip.editable:hover {
+  background: color-mix(in srgb, var(--c) 28%, transparent);
+}
+
+.light-mode .cw-chip.editable:hover {
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+}
+
+.cw-chip i {
+  flex-shrink: 0;
+  font-style: normal;
+  color: var(--cw-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.cw-chip.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 4px 6px 4px 6px;
+}
+
+.cw-chip.stacked i {
+  font-size: 10px;
+}
+
+.cw-chip.stacked span {
+  max-width: 100%;
+}
+
+/* Month View */
+.cw-month {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--cw-border);
+  border-radius: 12px;
+  background: var(--group-bg);
+  overflow: hidden;
+}
+
+.cw-dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  padding: 7px 0;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cw-muted);
+  background: var(--group-bg);
+  border-bottom: 1px solid var(--cw-border);
+}
+
+.cw-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: repeat(6, 1fr);
+}
+
+.cw-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 7px;
+  overflow: hidden;
+  border-right: 1px solid var(--cw-border);
+  border-bottom: 1px solid var(--cw-border);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.cw-cell:nth-child(7n) {
+  border-right: none;
+}
+
+.cw-cell:nth-child(n + 36) {
+  border-bottom: none;
+}
+
+.cw-cell::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 8px;
+  pointer-events: none;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.cw-cell > * {
+  position: relative;
+  z-index: 1;
+}
+
+.cw-cell:not(.selected):hover::before {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.light-mode .cw-cell:not(.selected):hover::before {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.cw-cell.outside .cw-cell-events {
+  opacity: 0.45;
+}
+
+.cw-cell.selected::before {
+  background: var(--cw-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--cw-accent-border);
+}
+
+.cw-cell-events {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cw-more {
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--cw-muted);
+}
+
+.cw-compact {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cw-muted);
+}
+
+.cw-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Month Hover Preview Popover (solid elevated surface) */
+.cw-hover {
+  position: absolute;
+  z-index: 30;
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--cw-border);
+  background: var(--cw-elevated);
+  color: var(--cw-text);
+  box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+}
+
+.light-mode .cw-hover {
+  box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+.cw-hover-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cw-text);
+}
+
+.cw-hover-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--c);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+
+.light-mode .cw-hover-row {
+  background: color-mix(in srgb, var(--c) 12%, transparent);
+}
+
+.cw-hover-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cw-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-hover-meta {
+  font-size: 10.5px;
+  color: var(--cw-muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-hover-more {
+  margin-top: 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--cw-muted);
+}
+
+/* Week View */
+.cw-week {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border: 1px solid var(--cw-border);
+  border-radius: 12px;
+  background: var(--group-bg);
+  overflow: hidden;
+}
+
+.cw-week-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--cw-border);
+}
+
+.cw-week-col:last-child {
+  border-right: none;
+}
+
+.cw-week-col.today {
+  background: color-mix(in srgb, var(--cw-accent) 6%, transparent);
+}
+
+.cw-week-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 4px;
+  border: none;
+  border-bottom: 1px solid var(--cw-border);
+  background: transparent;
+  color: var(--cw-text);
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.cw-week-head:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.light-mode .cw-week-head:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.cw-week-head:focus-visible {
+  outline: 2px solid var(--cw-accent);
+  outline-offset: -2px;
+}
+
+.cw-week-head em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cw-muted);
+}
+
+.cw-week-col.today .cw-week-head em {
+  color: var(--cw-accent);
+}
+
+.cw-week-head .cw-daynum {
+  align-self: center;
+}
+
+.cw-week-events {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.cw-week-free {
+  padding: 10px 4px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--cw-muted);
+  opacity: 0.55;
+}
+
+/* Centered Reading-Width Views (Day & Agenda) */
+.cw-list-wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  box-sizing: border-box;
+}
+
+.cw-list-wrap > * {
+  max-width: 720px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.cw-card-group {
+  background: var(--group-bg);
+  border-radius: 12px;
+  border: 1px solid var(--cw-border);
+  overflow: hidden;
+}
+
+.cw-card-divider {
+  height: 1px;
+  background: var(--cw-border);
+  margin: 0 16px;
+}
+
+.cw-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 24px;
+  border-radius: 12px;
+  background: var(--group-bg);
+  border: 1px solid var(--cw-border);
+  text-align: center;
+}
+
+.cw-empty-card-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--cw-muted);
+}
+
+/* Day View Rows */
+.cw-day-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  transition: background 0.14s ease;
+}
+
+.cw-day-row.editable {
+  cursor: pointer;
+}
+
+.cw-day-row.editable:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.light-mode .cw-day-row.editable:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.cw-day-bar {
+  width: 3px;
+  min-height: 30px;
+  align-self: stretch;
+  border-radius: 3px;
+  background: var(--c);
+  flex-shrink: 0;
+}
+
+.cw-day-time {
+  width: 72px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-day-time b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cw-text);
+}
+
+.cw-day-time span {
+  color: var(--cw-muted);
+}
+
+.cw-day-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cw-day-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cw-text);
+}
+
+.cw-day-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-day-title em {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--cw-danger);
+  color: #ffffff;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cw-day-meta {
+  font-size: 11.5px;
+  color: var(--cw-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Agenda View */
+.cw-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cw-agenda-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cw-agenda-heading {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cw-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.cw-agenda-heading:hover {
+  color: var(--cw-text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.light-mode .cw-agenda-heading:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.cw-agenda-heading:focus-visible {
+  outline: 2px solid var(--cw-accent);
+  outline-offset: 1px;
+}
+
+.cw-agenda-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+}
+
+.cw-agenda-card .cw-chip {
+  padding: 6px 10px 6px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+
+.cw-agenda-card .cw-chip i {
+  min-width: 58px;
+  font-size: 11.5px;
+}

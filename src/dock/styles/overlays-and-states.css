@@ -1,0 +1,492 @@
+.rename-popup {
+  width: 240px;
+  height: auto;
+  padding-bottom: 8px;
+}
+
+.rename-popup .popup-search-row {
+  height: auto;
+  min-height: 0;
+  margin: 10px 10px 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--popup-hairline);
+  background: var(--popup-subtle);
+}
+
+.rename-popup .popup-search-input {
+  font-size: 13.5px;
+}
+
+.rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 10px 2px;
+}
+
+.rename-btn {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--fern-group-bg, rgba(255, 255, 255, 0.12));
+  color: inherit;
+}
+
+.rename-btn.primary {
+  background: var(--fern-text, #fff);
+  color: var(--fern-bg-expanded, #000);
+}
+
+/* Invert Fern logo / Settings icon in light mode */
+.light-mode .fern-icon-img {
+  filter: invert(1) brightness(0.15) contrast(1.2);
+}
+
+/* Light mode overrides for Dock */
+.light-mode .dock-icon {
+  background: linear-gradient(135deg, rgba(0, 0, 0, 0.04) 0%, rgba(0, 0, 0, 0.01) 100%);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+.light-mode .dock-icon svg {
+  stroke: var(--fern-text);
+}
+
+.light-mode .dock-icon-only .dock-icon {
+  background: none;
+}
+
+.light-mode .active-indicator {
+  background: var(--fern-highlight, var(--fern-text));
+  box-shadow: 0 0 3px var(--fern-highlight, var(--fern-text));
+}
+
+.light-mode .tooltip {
+  background: var(--fern-bg-expanded);
+  color: var(--fern-text);
+  border-color: var(--fern-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.light-mode .start-menu {
+  background: var(--fern-bg-expanded);
+  border-color: var(--fern-border);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
+}
+
+.dock-toast {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%) !important;
+  background: rgba(40, 40, 40, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f87171;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  z-index: 10001;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.dock-show-desktop {
+  align-self: stretch;
+  flex-shrink: 0;
+  width: 7px;
+  margin: 6px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  transition: background 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.dock-show-desktop:hover {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+/* ─── Attention Badge & Fallback ─────────────────────────────────────────── */
+
+.attention-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff3b30;
+  border: 1.5px solid var(--fern-bg, #1e1e1e);
+  box-shadow: 0 1px 4px rgba(255, 59, 48, 0.4);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.attention-badge.has-count {
+  width: auto;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  top: -4px;
+  right: -4px;
+}
+
+.dock.dock-hidden,
+.dock.dock-hidden * {
+  animation-play-state: paused !important;
+}
+
+.attention-badge.flashing {
+  box-shadow: 0 2px 8px rgba(255, 59, 48, 0.7);
+  animation: attention-bounce 1.2s infinite ease-in-out;
+}
+
+@keyframes attention-bounce {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.22);
+  }
+}
+
+.preview-item-icon-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  transition: opacity 0.15s ease-out;
+}
+
+.preview-item-icon-fallback.is-live,
+.preview-item-icon-fallback.is-pending {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dock-icon-wrapper.dock-icon-drag-hover .dock-icon {
+  filter: drop-shadow(0 0 12px var(--fern-accent, rgba(255, 255, 255, 0.6))) brightness(1.25);
+  transform: translateY(-4px) scale(1.08);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.preview-item-icon-fallback img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+
+.preview-surface {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preview-surface.has-live {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.preview-surface .preview-live-mount {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.preview-surface img.preview-thumb-img {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  object-position: center;
+  border-radius: 8px;
+  display: block;
+  transition: opacity 0.15s ease-out;
+}
+
+.preview-surface img.preview-thumb-img.is-live {
+  opacity: 0;
+  pointer-events: none;
+}
+
+
+.preview-thumbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.preview-tooltip.multi > .preview-media-actions {
+  padding: 0 4px 6px;
+  margin-top: -2px;
+}
+
+.preview-thumbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.preview-thumbar-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.preview-thumbar-btn:active {
+  transform: scale(0.94);
+}
+
+.preview-thumbar-btn.is-active {
+  background: rgba(var(--fern-accent-rgb, 96, 165, 250), 0.28);
+  border-color: rgba(var(--fern-accent-rgb, 96, 165, 250), 0.55);
+  color: #ffffff;
+}
+
+.preview-thumbar-btn.is-triggered {
+  background: rgba(var(--fern-accent-rgb, 96, 165, 250), 0.24);
+  border-color: rgba(var(--fern-accent-rgb, 96, 165, 250), 0.5);
+  color: #ffffff;
+}
+
+.preview-thumbar-btn.is-danger:hover {
+  background: rgba(239, 68, 68, 0.92);
+  border-color: rgba(239, 68, 68, 1);
+  color: #ffffff;
+}
+
+/* Per-App Volume Scroll Mini-HUD — Fern surface system */
+.dock-app-volume-hud {
+  --hud-accent: var(--fern-highlight, var(--fern-text, #ffffff));
+  --hud-border: color-mix(in srgb, var(--fern-text, #ffffff) 12%, transparent);
+  --hud-track: color-mix(in srgb, var(--fern-text, #ffffff) 14%, transparent);
+  --hud-icon: color-mix(in srgb, var(--fern-text, #ffffff) 74%, transparent);
+
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  translate: calc(-50% + var(--pv-shift, 0px)) 0;
+  width: 74px;
+  padding: 7px 10px 8px;
+  border-radius: 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(16, 16, 20, 0.96)) 92%,
+    rgba(22, 22, 26, 0.98)
+  );
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border: 1px solid var(--hud-border);
+  color: var(--fern-text, #ffffff);
+  box-shadow:
+    0 12px 26px -6px rgba(0, 0, 0, 0.52),
+    0 3px 10px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+  z-index: 120;
+}
+
+:root.light-mode .dock-app-volume-hud {
+  --hud-border: rgba(0, 0, 0, 0.12);
+  --hud-track: rgba(28, 28, 30, 0.14);
+  --hud-icon: rgba(28, 28, 30, 0.72);
+
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(248, 248, 250, 0.96)) 92%,
+    rgba(250, 250, 252, 0.98)
+  );
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.6) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  border-color: var(--hud-border);
+  box-shadow:
+    0 10px 24px -6px rgba(0, 0, 0, 0.18),
+    0 3px 10px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:root.style-frosted .dock-app-volume-hud {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(18, 18, 24, 0.9)) 82%,
+    rgba(16, 16, 22, 0.94)
+  );
+  background-image:
+    var(--surface-grain),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
+  background-repeat: repeat, no-repeat;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+:root.style-frosted.light-mode .dock-app-volume-hud {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(250, 250, 252, 0.92)) 82%,
+    rgba(252, 252, 255, 0.95)
+  );
+  background-image:
+    var(--surface-grain),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0.22));
+  border-color: rgba(0, 0, 0, 0.15);
+}
+
+:root.style-liquid .dock-app-volume-hud {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(16, 16, 22, 0.88)) 76%,
+    rgba(14, 14, 20, 0.92)
+  );
+  background-image:
+    radial-gradient(
+      120% 140% at 50% -15%,
+      rgba(255, 255, 255, 0.16),
+      rgba(255, 255, 255, 0) 60%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 50%);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root.style-liquid.light-mode .dock-app-volume-hud {
+  background-color: color-mix(
+    in srgb,
+    var(--fern-bg-panel, rgba(250, 250, 254, 0.9)) 76%,
+    rgba(252, 252, 255, 0.94)
+  );
+  background-image:
+    radial-gradient(
+      120% 140% at 50% -15%,
+      rgba(255, 255, 255, 0.56),
+      rgba(255, 255, 255, 0) 60%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 50%);
+  border-color: rgba(0, 0, 0, 0.16);
+}
+
+:root.style-material .dock-app-volume-hud {
+  background-color: var(--fern-bg-panel, var(--fern-bg, rgba(22, 22, 28, 0.96)));
+  background-image: none;
+  border-color: var(--fern-border, rgba(255, 255, 255, 0.14));
+}
+
+.dock-app-volume-hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+}
+
+.dock-app-volume-hud-icon {
+  color: var(--hud-icon);
+  flex-shrink: 0;
+}
+
+.dock-app-volume-hud-icon.muted {
+  color: #f87171;
+}
+
+:root.light-mode .dock-app-volume-hud-icon.muted {
+  color: #dc2626;
+}
+
+.dock-app-volume-hud-pct {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fern-text, #ffffff);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dock-app-volume-hud-track {
+  width: 100%;
+  height: 4px;
+  background: var(--hud-track);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.dock-app-volume-hud-fill {
+  height: 100%;
+  background: var(--hud-accent);
+  border-radius: 999px;
+  transition: width 0.04s linear;
+}
+
+.dock-app-volume-hud-fill.muted {
+  background: #ef4444;
+}
+
+:root.light-mode .dock-app-volume-hud-fill.muted {
+  background: #dc2626;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-app-volume-hud-fill {
+    transition: none;
+  }
+}
+
+
+.window-dot.tray-only {
+  background: rgba(156, 163, 175, 0.8);
+  box-shadow: none;
+}
+
+.dock.dock-floating::before,
+.dock.dock-floating::after {
+  display: none;
+}
