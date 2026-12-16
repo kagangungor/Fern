@@ -58,6 +58,17 @@ export interface NotchAiChatProps {
   onEscape: () => void;
 }
 
+export const AI_TEXTAREA_MAX_HEIGHT = 76;
+
+export function resolveTextareaHeight(
+  prompt: string,
+  scrollHeight: number,
+  maxHeight = AI_TEXTAREA_MAX_HEIGHT
+): string {
+  if (prompt.length === 0) return "";
+  return `${Math.min(scrollHeight, maxHeight)}px`;
+}
+
 const CONFIG_ERROR_CODES = new Set([
   "ai-not-configured",
   "api-key-missing",
@@ -330,12 +341,41 @@ export function NotchAiChat({
     container.scrollTop = container.scrollHeight;
   }, [messages, setupOpen]);
 
+  const hasPrompt = prompt.length > 0;
+
   useLayoutEffect(() => {
+    if (setupOpen) return;
     const el = textareaRef.current;
     if (!el) return;
+    if (prompt.length === 0) {
+      el.style.height = "";
+      return;
+    }
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 76)}px`;
-  }, [prompt]);
+    el.style.height = resolveTextareaHeight(prompt, el.scrollHeight);
+  }, [prompt, setupOpen]);
+
+  useEffect(() => {
+    if (setupOpen || !hasPrompt || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const el = textareaRef.current;
+    if (!el) return;
+    let lastWidth = Math.round(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      const nextWidth = Math.round(entries[0]?.contentRect.width ?? lastWidth);
+      if (nextWidth === lastWidth) return;
+      lastWidth = nextWidth;
+      if (el.value.length === 0) {
+        el.style.height = "";
+        return;
+      }
+      el.style.height = "auto";
+      el.style.height = resolveTextareaHeight(el.value, el.scrollHeight);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [setupOpen, hasPrompt]);
 
   const mascotSrc = busy
     ? "/mascot/working.svg"

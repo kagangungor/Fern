@@ -257,8 +257,6 @@
   flex-direction: column;
   gap: 1px;
   animation: ai-menu-in 0.12s ease-out;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.18)) transparent;
 }
 
 .ai-chat-panel .ai-model-menu::-webkit-scrollbar {
@@ -813,8 +811,6 @@
   padding: 2px 2px 4px;
   user-select: text;
   -webkit-user-select: text;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.16)) transparent;
 }
 
 .ai-chat-panel .ai-messages.is-empty {
@@ -1118,12 +1114,13 @@
   outline: none;
   overflow-y: auto;
   box-sizing: border-box;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.16)) transparent;
 }
 
 .ai-chat-panel .ai-textarea::placeholder {
   color: var(--fern-text-muted, rgba(255, 255, 255, 0.45));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ai-chat-panel .ai-send-btn {
@@ -1286,8 +1283,6 @@
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-size: 11px;
   line-height: 1.45;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fern-scrollbar-thumb, rgba(255, 255, 255, 0.16)) transparent;
 }
 
 .ai-md .ai-md-code pre code {
