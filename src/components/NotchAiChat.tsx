@@ -14,33 +14,16 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  AlertCircle,
-  ArrowUp,
-  BookOpen,
-  Camera,
-  Check,
-  CheckCircle2,
-  ChevronsUpDown,
-  Copy,
-  ExternalLink,
-  ImagePlus,
-  KeyRound,
-  RefreshCw,
-  RotateCcw,
-  Square,
-  Trash2,
-  X,
-} from "lucide-react";
-import { AiMarkdown } from "../ai/AiMarkdown";
-import {
   AI_MAX_IMAGES,
-  imageFilesFrom,
   imageFilesFromDataTransfer,
 } from "../ai/aiImage";
+import { AiComposer } from "../ai/components/AiComposer";
+import { AiHeader } from "../ai/components/AiHeader";
+import { AiMessageList } from "../ai/components/AiMessageList";
+import { AiSetupPanel, type RescanFeedback } from "../ai/components/AiSetupPanel";
 import {
   AI_DEFAULT_MODELS,
   AI_MODEL_SETTINGS,
-  AI_PROVIDERS,
   aiProviderLabel,
   type AiProviderId,
 } from "../ai/types";
@@ -80,36 +63,6 @@ const CLI_ERROR_CODES = new Set([
   "cli-not-found",
   "cli-auth-required",
 ]);
-
-interface RescanFeedback {
-  kind: "found" | "missing" | "error";
-  text: string;
-}
-
-function AiProviderLogo({ provider }: { provider: AiProviderId }): JSX.Element {
-  if (provider === "claude") {
-    return (
-      <svg className="ai-provider-logo" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M12 1.5a1.1 1.1 0 0 1 1.1 1.1v5.9l4.17-4.17a1.1 1.1 0 1 1 1.56 1.56L14.66 10.06h5.84a1.1 1.1 0 1 1 0 2.2h-5.84l4.17 4.17a1.1 1.1 0 1 1-1.56 1.56L13.1 13.82v5.93a1.1 1.1 0 1 1-2.2 0v-5.93l-4.17 4.17a1.1 1.1 0 1 1-1.56-1.56l4.17-4.17H3.5a1.1 1.1 0 1 1 0-2.2h5.84L5.17 5.89a1.1 1.1 0 1 1 1.56-1.56L10.9 8.5V2.6A1.1 1.1 0 0 1 12 1.5Z" />
-      </svg>
-    );
-  }
-  if (provider === "openai") {
-    return (
-      <svg className="ai-provider-logo" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9A5.98 5.98 0 0 0 13.26 24a6.06 6.06 0 0 0 5.77-4.21 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.75-7.07Zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5Zm-9.66-4.13a4.47 4.47 0 0 1-.54-3.01l.14.09 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06l-4.84 2.79a4.5 4.5 0 0 1-6.13-1.65ZM2.34 7.9a4.49 4.49 0 0 1 2.37-1.97V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0l-4.83-2.79A4.5 4.5 0 0 1 2.34 7.9Zm16.6 3.86-5.84-3.37 2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.68a.79.79 0 0 0-.4-.68Zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.66ZM8.31 12.86l-2.02-1.16a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68l-.01 6.72Zm1.1-2.36 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5v-3Z" />
-      </svg>
-    );
-  }
-  return (
-    <svg className="ai-provider-logo ai-gemini-svg" viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        className="ai-gemini-path"
-        d="M12 0.8C12 7.2 16.8 12 23.2 12C16.8 12 12 16.8 12 23.2C12 16.8 7.2 12 0.8 12C7.2 12 12 7.2 12 0.8Z"
-      />
-    </svg>
-  );
-}
 
 function readStoredModel(provider: AiProviderId): string {
   try {
@@ -667,128 +620,38 @@ export function NotchAiChat({
         </defs>
       </svg>
 
-      {/* Header bar: Identity + Model (left) | Provider capsule & Actions (right) */}
-      <div className="ai-header">
-        <div className="ai-header-identity">
-          <span className={`ai-active-brand ai-brand-${provider}`}>
-            <AiProviderLogo provider={provider} />
-            <span className="ai-active-name">{aiProviderLabel(provider)}</span>
-          </span>
-
-          {!setupOpen && (
-            <div className="ai-model-picker" ref={modelMenuRef}>
-              <button
-                type="button"
-                className={`ai-header-model${modelMenuOpen ? " open" : ""}`}
-                aria-haspopup="listbox"
-                aria-expanded={modelMenuOpen}
-                aria-label={tr("ai.selectModel", "Switch model")}
-                onClick={() => {
-                  onTooltip?.(null);
-                  setModelMenuOpen((v) => !v);
-                }}
-                {...(modelMenuOpen ? {} : tip(`${activeModelLabel} (${model})`))}
-              >
-                <span className="ai-header-model-label">{activeModelLabel}</span>
-                <ChevronsUpDown size={11} className="ai-header-model-icon" aria-hidden="true" />
-              </button>
-
-              {modelMenuOpen && (
-                <div
-                  className="ai-model-menu"
-                  role="listbox"
-                  aria-label={tr("ai.setup.model", "Model")}
-                >
-                  {modelEntries.map((entry) => {
-                    const active = entry.id === model;
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        className={`ai-model-option${active ? " active" : ""}`}
-                        onClick={() => {
-                          handleModelChange(entry.id);
-                          setModelMenuOpen(false);
-                        }}
-                      >
-                        <span className="ai-model-option-name">{entry.label}</span>
-                        {active && <Check size={11} className="ai-model-option-check" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="ai-header-right">
-          <div className="ai-providers" role="tablist" aria-label={tr("ai.providers", "AI providers")}>
-            {AI_PROVIDERS.map((p) => {
-              const pStatus = status?.providers.find((s) => s.id === p.id);
-              const ready = Boolean(pStatus && pStatus.active_backend !== "none");
-              const isSelected = p.id === provider;
-              const isDimmed = status !== null && !ready && !isSelected;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-label={providerTooltip(p.id)}
-                  className={`ai-provider-chip ai-brand-${p.id}${isSelected ? " active" : ""}${isDimmed ? " unconfigured" : ""}`}
-                  {...tip(providerTooltip(p.id))}
-                  onClick={() => selectProvider(p.id)}
-                >
-                  <AiProviderLogo provider={p.id} />
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="ai-header-actions">
-            {showNewChat && (
-              <button
-                type="button"
-                className="ai-icon-btn"
-                onClick={() => {
-                  onTooltip?.(null);
-                  clear();
-                }}
-                {...tip(tr("ai.newChat", "New chat"))}
-                aria-label={tr("ai.newChat", "New chat")}
-              >
-                <RotateCcw size={13} />
-              </button>
-            )}
-            <button
-              type="button"
-              className={`ai-icon-btn${setupOpen ? " active" : ""}${isUnconfigured ? " attention" : ""}`}
-              onClick={handleToggleSetup}
-              {...tip(tr("ai.setup.toggle", "Quick setup & keys"))}
-              aria-label={tr("ai.setup.toggle", "Quick setup & keys")}
-              aria-expanded={setupOpen}
-            >
-              <KeyRound size={13} />
-            </button>
-            <button
-              type="button"
-              className="ai-icon-btn"
-              onClick={() => {
-                disableKeyboardFocus();
-                onTooltip?.(null);
-                onEscape();
-              }}
-              {...tip(tr("ai.close", "Close"))}
-              aria-label={tr("ai.close", "Close")}
-            >
-              <X size={13} />
-            </button>
-          </div>
-        </div>
-      </div>
+      <AiHeader
+        provider={provider}
+        status={status}
+        setupOpen={setupOpen}
+        isUnconfigured={isUnconfigured}
+        showNewChat={showNewChat}
+        model={model}
+        activeModelLabel={activeModelLabel}
+        modelEntries={modelEntries}
+        modelMenuOpen={modelMenuOpen}
+        modelMenuRef={modelMenuRef}
+        tr={tr}
+        tip={tip}
+        providerTooltip={providerTooltip}
+        onTooltip={onTooltip}
+        onToggleModelMenu={() => setModelMenuOpen((v) => !v)}
+        onSelectModel={(modelId) => {
+          handleModelChange(modelId);
+          setModelMenuOpen(false);
+        }}
+        onSelectProvider={selectProvider}
+        onNewChat={() => {
+          onTooltip?.(null);
+          clear();
+        }}
+        onToggleSetup={handleToggleSetup}
+        onClose={() => {
+          disableKeyboardFocus();
+          onTooltip?.(null);
+          onEscape();
+        }}
+      />
 
       {/* Notice pill (chat view only) */}
       {!setupOpen && notice && (
@@ -835,375 +698,79 @@ export function NotchAiChat({
 
       {/* Main body: Compact Inline Setup OR Message Stream */}
       {setupOpen ? (
-        <div className="ai-setup">
-          <form className="ai-setup-form" onSubmit={handleSaveKey}>
-            <div className="ai-setup-input-row">
-              <input
-                type="password"
-                className="ai-setup-input"
-                value={keyDraft}
-                onChange={(e) => setKeyDraft(e.target.value)}
-                onMouseDown={(e) => {
-                  const target = e.currentTarget;
-                  enableKeyboardFocus();
-                  requestAnimationFrame(() => target.focus());
-                }}
-                onFocus={() => {
-                  enableKeyboardFocus();
-                  onFocusChange(true);
-                }}
-                onBlur={() => {
-                  onFocusChange(false);
-                  disableKeyboardFocus();
-                }}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={
-                  activeStatus?.has_api_key
-                    ? tr("ai.setup.keyReplacePlaceholder", "Enter new API key to replace...")
-                    : tr("ai.setup.keyPlaceholder", "Paste {provider} API key...", {
-                        provider: aiProviderLabel(provider),
-                      })
-                }
-                aria-label={tr("ai.setup.apiKeyLabel", "API key")}
-              />
-              <button
-                type="submit"
-                className="ai-setup-save-btn"
-                disabled={!keyDraft.trim() || savingKey}
-              >
-                {tr("ai.setup.save", "Save")}
-              </button>
-              {activeStatus?.has_api_key && (
-                <button
-                  type="button"
-                  className="ai-setup-icon-btn danger"
-                  disabled={deletingKey}
-                  onClick={() => void handleDeleteKey()}
-                  {...tip(tr("ai.setup.deleteKey", "Remove saved API key"))}
-                  aria-label={tr("ai.setup.deleteKey", "Remove saved API key")}
-                >
-                  <Trash2 size={12} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="ai-setup-icon-btn"
-                onClick={() => void openConsole(provider)}
-                {...tip(tr("ai.setup.getKey", "Get API Key"))}
-                aria-label={tr("ai.setup.getKey", "Get API Key")}
-              >
-                <ExternalLink size={12} />
-              </button>
-            </div>
-            {setupError && <div className="ai-setup-error">{setupError}</div>}
-          </form>
-
-          <div className="ai-setup-models" role="radiogroup" aria-label={tr("ai.setup.model", "Model")}>
-            {setupModelEntries.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                role="radio"
-                aria-checked={entry.id === model}
-                className={`ai-model-chip${entry.id === model ? " active" : ""}`}
-                {...tip(entry.id)}
-                onClick={() => handleModelChange(entry.id)}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="ai-setup-meta">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sessionOnly}
-              className={`ai-session-toggle${sessionOnly ? " active" : ""}`}
-              onClick={() => setSessionOnly((v) => !v)}
-            >
-              <span className="ai-session-track" aria-hidden="true">
-                <span className="ai-session-thumb" />
-              </span>
-              <span className="ai-session-label">
-                {tr(
-                  "ai.setup.sessionOnly",
-                  "Keep for this session only (do not save to vault)"
-                )}
-              </span>
-            </button>
-
-            <div className="ai-setup-meta-actions">
-              <button
-                type="button"
-                className="ai-setup-ghost-btn"
-                onClick={handleOpenCliGuide}
-              >
-                <BookOpen size={11} />
-                <span>{tr("ai.setup.cliGuide", "CLI guide")}</span>
-              </button>
-              <button
-                type="button"
-                className="ai-setup-ghost-btn"
-                disabled={rescanning}
-                onClick={() => void handleRescan()}
-              >
-                <RefreshCw
-                  size={11}
-                  className={rescanning ? "ai-spin" : undefined}
-                />
-                <span>
-                  {rescanning
-                    ? tr("ai.setup.rescanning", "Scanning...")
-                    : tr("ai.setup.rescanCli", "Rescan CLIs")}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {rescanFeedback && (
-            <div
-              className={`ai-setup-scan-status ${rescanFeedback.kind}`}
-              role="status"
-            >
-              {rescanFeedback.kind === "found" ? (
-                <CheckCircle2 size={12} aria-hidden="true" />
-              ) : (
-                <AlertCircle size={12} aria-hidden="true" />
-              )}
-              <span className="ai-setup-scan-text">{rescanFeedback.text}</span>
-              {rescanFeedback.kind !== "found" && (
-                <button
-                  type="button"
-                  className="ai-setup-scan-link"
-                  onClick={handleOpenCliGuide}
-                >
-                  <span>{tr("ai.setup.cliGuide", "CLI guide")}</span>
-                  <ExternalLink size={10} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <AiSetupPanel
+          provider={provider}
+          activeStatus={activeStatus}
+          keyDraft={keyDraft}
+          sessionOnly={sessionOnly}
+          savingKey={savingKey}
+          deletingKey={deletingKey}
+          rescanning={rescanning}
+          rescanFeedback={rescanFeedback}
+          setupError={setupError}
+          model={model}
+          setupModelEntries={setupModelEntries}
+          tr={tr}
+          tip={tip}
+          onKeyDraftChange={setKeyDraft}
+          onToggleSessionOnly={() => setSessionOnly((v) => !v)}
+          onSaveKey={handleSaveKey}
+          onDeleteKey={handleDeleteKey}
+          onOpenConsole={() => void openConsole(provider)}
+          onSelectModel={handleModelChange}
+          onOpenCliGuide={handleOpenCliGuide}
+          onRescan={handleRescan}
+          onEnableKeyboardFocus={enableKeyboardFocus}
+          onDisableKeyboardFocus={disableKeyboardFocus}
+          onFocusChange={onFocusChange}
+        />
       ) : (
-        <div
-          className={`ai-messages${messages.length === 0 && images.length === 0 ? " is-empty" : ""}`}
-          ref={messagesContainerRef}
-        >
-          {messages.length === 0 ? (
-            images.length === 0 ? (
-              <div className="ai-empty">
-                <img
-                  className="ai-empty-mascot"
-                  src={mascotSrc}
-                  alt=""
-                  draggable={false}
-                />
-                <span className="ai-empty-hint">
-                  {tr("ai.emptyHint", "Ask anything, paste an image, or capture your screen.")}
-                </span>
-              </div>
-            ) : null
-          ) : (
-            messages.map((msg) => {
-              const isUser = msg.role === "user";
-              const isThinking = !isUser && msg.streaming && !msg.text.trim();
-              const showCopy = !isUser && !msg.streaming && msg.text.trim().length > 0;
-              return (
-                <div
-                  key={msg.id}
-                  className={`ai-msg ${isUser ? "ai-msg-user" : "ai-msg-assistant"}`}
-                >
-                  {isUser ? (
-                    <div className="ai-bubble-user">
-                      {msg.images && msg.images.length > 0 && (
-                        <div className="ai-msg-images">
-                          {msg.images.map((img) => (
-                            <img
-                              key={img.id}
-                              src={img.dataUrl}
-                              alt={img.name}
-                              className="ai-msg-thumb"
-                              draggable={false}
-                            />
-                          ))}
-                        </div>
-                      )}
-                      {msg.text && <div className="ai-msg-text">{msg.text}</div>}
-                    </div>
-                  ) : (
-                    <div className="ai-bubble-assistant">
-                      {isThinking ? (
-                        <div
-                          className="ai-thinking"
-                          aria-label={tr("ai.thinking", "Thinking...")}
-                        >
-                          <span />
-                          <span />
-                          <span />
-                        </div>
-                      ) : (
-                        <AiMarkdown text={msg.text} />
-                      )}
-                      {showCopy && (
-                        <div className="ai-msg-actions">
-                          <button
-                            type="button"
-                            className="ai-msg-copy-btn"
-                            onClick={() => handleCopyMessage(msg.id, msg.text)}
-                            {...tip(tr("ai.copy", "Copy"))}
-                            aria-label={tr("ai.copy", "Copy")}
-                          >
-                            {copiedMsgId === msg.id ? (
-                              <Check size={11} />
-                            ) : (
-                              <Copy size={11} />
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+        <AiMessageList
+          messages={messages}
+          imageCount={images.length}
+          mascotSrc={mascotSrc}
+          copiedMsgId={copiedMsgId}
+          containerRef={messagesContainerRef}
+          tr={tr}
+          tip={tip}
+          onCopyMessage={handleCopyMessage}
+        />
       )}
 
       {/* Composer (hidden while inline setup is open to avoid visual clutter) */}
       {!setupOpen && (
-      <div
-        className={`ai-composer${dragActive ? " drag-active" : ""}`}
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        {images.length > 0 && (
-          <div className="ai-attach-strip">
-            {images.map((img) => (
-              <div key={img.id} className="ai-attach-item">
-                <img
-                  src={img.dataUrl}
-                  alt={img.name}
-                  className="ai-attach-thumb"
-                  draggable={false}
-                />
-                <button
-                  type="button"
-                  className="ai-attach-remove"
-                  onClick={() => {
-                    onTooltip?.(null);
-                    removeImage(img.id);
-                  }}
-                  {...tip(tr("ai.removeImage", "Remove image"))}
-                  aria-label={tr("ai.removeImage", "Remove image")}
-                >
-                  <X size={9} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="ai-composer-row">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="ai-file-input"
-            onChange={(e) => {
-              const picked = imageFilesFrom(e.target.files);
-              if (picked.length > 0) {
-                void addImages(picked);
-              }
-              e.target.value = "";
-            }}
-          />
-
-          <div className="ai-composer-tools">
-            <button
-              type="button"
-              className="ai-composer-btn"
-              disabled={busy || imageBusy || atImageLimit}
-              onClick={() => fileInputRef.current?.click()}
-              {...tip(tr("ai.attachImage", "Attach image"))}
-              aria-label={tr("ai.attachImage", "Attach image")}
-            >
-              <ImagePlus size={14} />
-            </button>
-            <button
-              type="button"
-              className={`ai-composer-btn${capturing ? " capturing" : ""}`}
-              disabled={busy || capturing || atImageLimit}
-              onClick={() => void captureScreen("screen")}
-              onContextMenu={handleCaptureContextMenu}
-              {...tip(
-                tr(
-                  "ai.captureTooltip",
-                  "Click to capture screen · Right-click for active window"
-                )
-              )}
-              aria-label={tr("ai.captureScreen", "Capture screen")}
-            >
-              <Camera size={14} />
-            </button>
-          </div>
-
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            className="ai-textarea"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            onMouseDown={(e) => {
-              const target = e.currentTarget;
-              enableKeyboardFocus();
-              requestAnimationFrame(() => target.focus());
-            }}
-            onFocus={() => {
-              enableKeyboardFocus();
-              onFocusChange(true);
-            }}
-            onBlur={() => {
-              onFocusChange(false);
-              disableKeyboardFocus();
-            }}
-            placeholder={tr("ai.placeholder", "Ask {provider}...", {
-              provider: aiProviderLabel(provider),
-            })}
-            aria-label={tr("ai.inputLabel", "Message input")}
-          />
-
-          {busy ? (
-            <button
-              type="button"
-              className="ai-send-btn stop"
-              onClick={cancel}
-              {...tip(tr("ai.stop", "Stop generating"))}
-              aria-label={tr("ai.stop", "Stop generating")}
-            >
-              <Square size={11} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="ai-send-btn"
-              disabled={!canSend}
-              onClick={handleSend}
-              {...tip(tr("ai.send", "Send message"))}
-              aria-label={tr("ai.send", "Send message")}
-            >
-              <ArrowUp size={14} />
-            </button>
-          )}
-        </div>
-      </div>
+        <AiComposer
+          provider={provider}
+          prompt={prompt}
+          images={images}
+          busy={busy}
+          imageBusy={imageBusy}
+          capturing={capturing}
+          atImageLimit={atImageLimit}
+          canSend={canSend}
+          dragActive={dragActive}
+          textareaRef={textareaRef}
+          fileInputRef={fileInputRef}
+          tr={tr}
+          tip={tip}
+          onTooltip={onTooltip}
+          onPromptChange={setPrompt}
+          onAddImages={(files) => void addImages(files)}
+          onRemoveImage={removeImage}
+          onCaptureScreen={() => void captureScreen("screen")}
+          onCaptureContextMenu={handleCaptureContextMenu}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onEnableKeyboardFocus={enableKeyboardFocus}
+          onDisableKeyboardFocus={disableKeyboardFocus}
+          onFocusChange={onFocusChange}
+          onSend={handleSend}
+          onCancel={cancel}
+        />
       )}
     </div>
   );
