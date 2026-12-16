@@ -1,11 +1,6 @@
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
-use std::time::Duration;
-use windows::Win32::Foundation::LPARAM;
-use windows::core::BOOL;
-use crate::types::*;
 use crate::state::*;
-use crate::utils::*;
 
 static DDC_FOUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static DDC_APPLIED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);

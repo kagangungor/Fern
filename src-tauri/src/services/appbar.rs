@@ -1,10 +1,6 @@
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 use tauri::Manager;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, WS_EX_TOOLWINDOW};
-use crate::types::*;
-use crate::state::*;
 use crate::utils::*;
 
 /// Computes the vertical top coordinate for a notch window on a monitor.

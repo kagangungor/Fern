@@ -12,6 +12,7 @@ pub mod windows;
 
 use serde::Serialize;
 
+#[allow(unused_imports)]
 pub use traits::{
     PlatformBackend, PlatformCapabilities, PlatformKind, SystemBackend, TaskbarBackend,
     WindowBackend,

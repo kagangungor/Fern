@@ -1,11 +1,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::OnceLock;
-use tauri::Manager;
 use windows::Win32::Foundation::HWND;
-use std::path::Path;
 use crate::types::*;
 use crate::state::*;
-use crate::utils::*;
 
 /// Timestamp (ms) of the last completed installed-app scan, used to refresh newly installed apps (#170).
 static LAST_APP_SCAN_MS: AtomicI64 = AtomicI64::new(0);

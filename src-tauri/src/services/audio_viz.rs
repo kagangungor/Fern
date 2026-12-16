@@ -1,9 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use crate::types::*;
 use crate::state::*;
-use crate::utils::*;
 
 static AUDIO_CAPTURE_REFUSED: AtomicBool = AtomicBool::new(false);
 
@@ -341,8 +339,6 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn audio_frame_decoder_handles_ieee_float_and_pcm() {
         use super::decode_audio_frame;

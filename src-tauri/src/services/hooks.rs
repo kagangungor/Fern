@@ -1,9 +1,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicI64, Ordering};
 use std::sync::OnceLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW, CallNextHookEx};
+use windows::Win32::Foundation::HWND;
 use crate::types::*;
 use crate::state::*;
 use crate::utils::*;

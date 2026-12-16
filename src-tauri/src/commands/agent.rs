@@ -1,6 +1,4 @@
-use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_dialog::DialogExt;
-use windows::Win32::Foundation::HWND;
+use tauri::{AppHandle, Emitter};
 
 #[tauri::command]
 pub async fn focus_agent_window(window: u64) {

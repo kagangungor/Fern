@@ -1430,6 +1430,7 @@ fn url_shortcut_icon(path: &str) -> Option<String> {
     None
 }
 
+#[cfg(test)]
 pub(crate) fn repair_legacy_pwa_path(path: &str, args: Option<&str>) -> Option<String> {
     let lower = path.to_ascii_lowercase();
     if lower.starts_with("shell:appsfolder\\") {

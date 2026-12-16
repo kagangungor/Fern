@@ -1,11 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 use tauri::AppHandle;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
-use crate::types::*;
-use crate::state::*;
-use crate::utils::*;
 use super::hooks::{COVERS_DIRTY, VISIBILITY_THREAD};
 use super::mouse_hit::CAPTURE_RECHECK;
 

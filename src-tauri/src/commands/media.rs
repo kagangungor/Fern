@@ -1,7 +1,5 @@
 use std::sync::atomic::Ordering;
 use tauri::AppHandle;
-use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 
 use crate::state::*;
 
