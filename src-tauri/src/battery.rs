@@ -141,38 +141,10 @@ fn details_sync() -> BatteryDetails {
     details
 }
 
-/// Initializes COM on the current thread for the guard's lifetime. Every
-/// successful `CoInitializeEx` (S_FALSE included, when the thread already had
-/// COM) must be balanced by `CoUninitialize` on the same thread; a failed one
-/// (such as RPC_E_CHANGED_MODE) must not be. The command runs on pooled
-/// blocking threads, so an unbalanced call would accumulate across hovers.
-struct ComGuard {
-    initialized: bool,
-}
-
-impl ComGuard {
-    fn new() -> Self {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-        Self {
-            // SAFETY: Initializes COM in MTA mode on the current thread; balanced by `CoUninitialize` in `Drop` only when `is_ok()`.
-            initialized: unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok(),
-        }
-    }
-}
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.initialized {
-            // SAFETY: Paired with a successful `CoInitializeEx` on this thread when `self.initialized` is true.
-            unsafe { windows::Win32::System::Com::CoUninitialize() };
-        }
-    }
-}
-
 #[tauri::command]
 pub async fn get_battery_details() -> Result<BatteryDetails, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let _com = ComGuard::new();
+        let _com = crate::utils::ComGuard::mta();
         details_sync()
     })
     .await
@@ -192,7 +164,7 @@ mod tests {
         // SAFETY: Runs on a fresh test thread and pairs every successful `CoInitializeEx` with `CoUninitialize`.
         std::thread::spawn(|| unsafe {
             for _ in 0..3 {
-                assert!(ComGuard::new().initialized);
+                assert!(crate::utils::ComGuard::mta().initialized);
             }
             // A thread with no COM left initializes afresh (S_OK); a leftover
             // initialization would make this S_FALSE.
@@ -208,7 +180,7 @@ mod tests {
         // SAFETY: Runs on a fresh test thread and balances its STA `CoInitializeEx` with `CoUninitialize`.
         std::thread::spawn(|| unsafe {
             assert_eq!(CoInitializeEx(None, COINIT_APARTMENTTHREADED), S_OK);
-            let guard = ComGuard::new();
+            let guard = crate::utils::ComGuard::mta();
             assert!(!guard.initialized);
             drop(guard);
             // The thread's own apartment survived the guard.

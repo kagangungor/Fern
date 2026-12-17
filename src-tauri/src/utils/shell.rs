@@ -10,6 +10,7 @@ use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 #[must_use]
 pub struct ComGuard {
     pub initialized: bool,
+    _not_send: std::marker::PhantomData<*const ()>,
 }
 
 impl ComGuard {
@@ -18,6 +19,7 @@ impl ComGuard {
         Self {
             // SAFETY: Initializes COM MTA on the calling thread; `Drop` calls `CoUninitialize` only when `is_ok()`.
             initialized: unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok(),
+            _not_send: std::marker::PhantomData,
         }
     }
 
@@ -31,6 +33,7 @@ impl ComGuard {
                 CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
             }
             .is_ok(),
+            _not_send: std::marker::PhantomData,
         }
     }
 }
@@ -96,11 +99,21 @@ pub fn exe_description(path: &str) -> Option<String> {
                     let ok = VerQueryValueW(buf.as_ptr() as *const _, windows::core::PCWSTR(sub_w.as_ptr()), &mut ptr, &mut len);
                     if ok.as_bool() && !ptr.is_null() && len > 0 { Some((ptr, len)) } else { None }
                 };
-                query("\\VarFileInfo\\Translation").and_then(|(ptr, _)| {
-                    let lang = *(ptr as *const u16);
-                    let codepage = *(ptr as *const u16).add(1);
-                    let (desc, _) = query(&format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", lang, codepage))?;
-                    let s = String::from_utf16_lossy(windows::core::PCWSTR(desc as *const u16).as_wide()).trim().to_string();
+                query("\\VarFileInfo\\Translation").and_then(|(ptr, len)| {
+                    if len < 4 {
+                        return None;
+                    }
+                    let trans = std::slice::from_raw_parts(ptr as *const u8, 4);
+                    let lang = u16::from_le_bytes([trans[0], trans[1]]);
+                    let codepage = u16::from_le_bytes([trans[2], trans[3]]);
+                    let (desc, desc_len) = query(&format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", lang, codepage))?;
+                    let bytes = std::slice::from_raw_parts(desc as *const u8, (desc_len as usize) * 2);
+                    let units: Vec<u16> = bytes
+                        .chunks_exact(2)
+                        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                        .take_while(|&c| c != 0)
+                        .collect();
+                    let s = String::from_utf16_lossy(&units).trim().to_string();
                     if s.is_empty() { None } else { Some(s) }
                 })
             }

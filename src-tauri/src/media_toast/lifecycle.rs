@@ -215,15 +215,17 @@ pub fn hide_media_toast_window(app: AppHandle, label: String, generation: u64) {
     if !is_media_toast_label(&label) {
         return;
     }
-    let mut map = win_lock().lock().unwrap_or_else(|e| e.into_inner());
-    let Some(state) = map.get_mut(&label) else {
-        return;
-    };
-    if state.generation != generation {
-        return;
+    {
+        let mut map = win_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(state) = map.get_mut(&label) else {
+            return;
+        };
+        if state.generation != generation {
+            return;
+        }
+        state.want_visible = false;
+        state.cloaked = false;
     }
-    state.want_visible = false;
-    state.cloaked = false;
 
     if let Some(win) = app.get_webview_window(&label) {
         if let Ok(hwnd) = win.hwnd() {

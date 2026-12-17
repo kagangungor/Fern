@@ -8,10 +8,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use windows::core::{implement, Ref, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
-use windows::Win32::System::Com::{
-    CoInitializeEx, IDataObject, COINIT_APARTMENTTHREADED, DVASPECT_CONTENT, FORMATETC,
-    TYMED_HGLOBAL,
-};
+use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{
     IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP,
@@ -240,15 +237,15 @@ pub fn setup(app: &AppHandle) {
         BOOL(1)
     }
 
+    let _com = crate::utils::ComGuard::sta();
     let mut all_targets: Vec<IDropTarget> = Vec::new();
     for (label, win) in app.webview_windows() {
         if !crate::state::is_notch_label(&label) {
             continue;
         }
         let Ok(hwnd) = win.hwnd() else { continue };
-        // SAFETY: Runs on the STA UI thread; registers OLE drop targets on our notch window and its children.
+        // SAFETY: Runs on the STA UI thread (`_com` guards COM init); registers OLE drop targets on our notch window and its children.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let mut ctx = Ctx { app: app.clone(), label, targets: Vec::new() };
             inject(hwnd, app, &ctx.label, &mut ctx.targets);
             let _ = EnumChildWindows(Some(hwnd), Some(child_proc), LPARAM(&mut ctx as *mut Ctx as isize));

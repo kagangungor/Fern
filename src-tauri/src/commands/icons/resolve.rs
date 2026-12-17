@@ -347,18 +347,16 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     // Strategy 3: Extract icon from live window HWND
     if let Some(h) = hwnd {
         let path_owned = path.clone();
-        // SAFETY: Runs on a blocking worker thread; `h_hwnd` is queried with `SMTO_ABORTIFHUNG` and borrowed `HICON` handles are checked valid before `icon_to_base64`.
+        // SAFETY: Runs on a blocking worker thread with RAII `ComGuard::mta()`; `h_hwnd` is queried with `SMTO_ABORTIFHUNG` and borrowed `HICON` handles are checked valid before `icon_to_base64`.
         let result = tauri::async_runtime::spawn_blocking(move || unsafe {
-            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};
             use windows::Win32::UI::WindowsAndMessaging::{GetClassLongPtrW, GCLP_HICON, WM_GETICON, ICON_BIG, SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-            
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+
+            let _com = crate::utils::ComGuard::mta();
 
             // Browser-hosted PWAs only show the browser icon on the window, so go by the
             // window's AUMID (command line as fallback).
             if is_browser_host_process(&path_owned) {
                 if let Some(icon) = pwa_icon_for_window(HWND(h as *mut _), &path_owned) {
-                    CoUninitialize();
                     return Some(icon);
                 }
             }
@@ -382,14 +380,11 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 if res != 0 { h_icon = windows::Win32::UI::WindowsAndMessaging::HICON(res as *mut _); }
             }
             
-            let res = if !h_icon.is_invalid() && h_icon != stock {
+            if !h_icon.is_invalid() && h_icon != stock {
                 icon_to_base64(h_icon).filter(|b64| !is_generic_icon(b64))
             } else {
                 None
-            };
-            
-            CoUninitialize();
-            res
+            }
         }).await.unwrap_or(None);
 
         if let Some(base64) = result {

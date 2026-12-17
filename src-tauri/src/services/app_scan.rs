@@ -38,6 +38,11 @@ pub fn trigger_app_scan() {
                                     while enum_id.Next(&mut items, Some(&mut fetched)).is_ok() && fetched > 0 {
                                         let pidl_item = items[0];
                                         let abs_item = windows::Win32::UI::Shell::ILCombine(Some(pidl_apps as *const _), Some(pidl_item as *const _));
+                                        if abs_item.is_null() {
+                                            CoTaskMemFree(Some(pidl_item as *const _));
+                                            items[0] = std::ptr::null_mut();
+                                            continue;
+                                        }
 
                                         // SAFETY: `SHGetNameFromIDList` returns a COM-allocated NUL-terminated UTF-16 string.
                                         let name = if let Ok(n_ptr) = SHGetNameFromIDList(abs_item, SIGDN_NORMALDISPLAY) {

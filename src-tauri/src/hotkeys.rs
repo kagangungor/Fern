@@ -390,7 +390,7 @@ pub fn start(app: AppHandle) {
             &mut reg_media_next,
             &mut reg_media_prev,
         );
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             match msg.message {
                 WM_HOTKEY => {
                     let id = msg.wParam.0 as i32;

@@ -141,6 +141,9 @@ unsafe fn store_item_path(lnk: &Path) -> Option<String> {
     persist.Load(PCWSTR(wide.as_ptr()), STGM(0)).ok()?;
 
     let pidl = shell_link.GetIDList().ok()?;
+    if pidl.is_null() {
+        return None;
+    }
     let name = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING).ok();
     CoTaskMemFree(Some(pidl as *const _));
     let name = name?;

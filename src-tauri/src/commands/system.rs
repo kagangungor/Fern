@@ -67,10 +67,9 @@ fn is_wlan_connected_sync() -> bool {
         if WlanEnumInterfaces(client_handle, None, &mut interface_list) == 0
             && !interface_list.is_null()
         {
-            let interfaces = std::slice::from_raw_parts(
-                (*interface_list).InterfaceInfo.as_ptr(),
-                (*interface_list).dwNumberOfItems as usize,
-            );
+            let count = std::ptr::addr_of!((*interface_list).dwNumberOfItems).read() as usize;
+            let first = std::ptr::addr_of!((*interface_list).InterfaceInfo).cast::<windows::Win32::NetworkManagement::WiFi::WLAN_INTERFACE_INFO>();
+            let interfaces = std::slice::from_raw_parts(first, count);
             for interface in interfaces {
                 let mut data_size = 0u32;
                 let mut data: *mut std::ffi::c_void = std::ptr::null_mut();
@@ -416,10 +415,9 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
         let mut table_ptr: *mut windows::Win32::NetworkManagement::IpHelper::MIB_IF_TABLE2 = std::ptr::null_mut();
         let ret = windows::Win32::NetworkManagement::IpHelper::GetIfTable2(&mut table_ptr);
         if ret.is_ok() && !table_ptr.is_null() {
-            let table = &*table_ptr;
-            let num_entries = table.NumEntries;
-            let rows = table.Table.as_ptr();
-            for i in 0..num_entries as usize {
+            let num_entries = std::ptr::addr_of!((*table_ptr).NumEntries).read() as usize;
+            let rows = std::ptr::addr_of!((*table_ptr).Table).cast::<windows::Win32::NetworkManagement::IpHelper::MIB_IF_ROW2>();
+            for i in 0..num_entries {
                 let row = &*rows.add(i);
                 total_in = total_in.saturating_add(row.InOctets);
                 total_out = total_out.saturating_add(row.OutOctets);

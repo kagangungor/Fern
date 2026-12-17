@@ -487,14 +487,14 @@ pub fn setup_settings_watcher(app: AppHandle) {
                 _ => return,
             };
 
-            let mut notify_buffer = [0u8; 4096];
+            let mut notify_buffer = [0u32; 1024];
             let mut bytes_returned = 0u32;
 
             loop {
                 let success = ReadDirectoryChangesW(
                     dir_handle,
                     notify_buffer.as_mut_ptr() as *mut _,
-                    notify_buffer.len() as u32,
+                    std::mem::size_of_val(&notify_buffer) as u32,
                     false,
                     FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
                     Some(&mut bytes_returned),

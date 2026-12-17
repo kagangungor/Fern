@@ -103,7 +103,14 @@ pub unsafe fn icon_to_base64(hicon: HICON) -> Option<String> {
 
     let hglobal = GetHGlobalFromStream(&stream).ok()?;
     let ptr = windows::Win32::System::Memory::GlobalLock(hglobal);
+    if ptr.is_null() {
+        return None;
+    }
     let size = windows::Win32::System::Memory::GlobalSize(hglobal);
+    if size == 0 {
+        let _ = windows::Win32::System::Memory::GlobalUnlock(hglobal);
+        return None;
+    }
 
     let data = std::slice::from_raw_parts(ptr as *const u8, size);
     let png_bytes = data.to_vec();
@@ -491,7 +498,14 @@ unsafe fn wic_bitmap_to_base64(factory: &IWICImagingFactory, bitmap: &windows::W
 
     let hglobal = GetHGlobalFromStream(&stream).ok()?;
     let ptr = windows::Win32::System::Memory::GlobalLock(hglobal);
+    if ptr.is_null() {
+        return None;
+    }
     let size = windows::Win32::System::Memory::GlobalSize(hglobal);
+    if size == 0 {
+        let _ = windows::Win32::System::Memory::GlobalUnlock(hglobal);
+        return None;
+    }
 
     let data = std::slice::from_raw_parts(ptr as *const u8, size);
     let base64_str = general_purpose::STANDARD.encode(data);

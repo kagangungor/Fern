@@ -81,9 +81,13 @@ unsafe fn friendly_process_name_uncached(path: &str) -> String {
             break 'description;
         }
 
-        let chars = std::slice::from_raw_parts(value_ptr as *const u16, value_len as usize);
-        let end = chars.iter().position(|&c| c == 0).unwrap_or(chars.len());
-        let description = String::from_utf16_lossy(&chars[..end]).trim().to_string();
+        let bytes = std::slice::from_raw_parts(value_ptr as *const u8, (value_len as usize) * 2);
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .take_while(|&c| c != 0)
+            .collect();
+        let description = String::from_utf16_lossy(&units).trim().to_string();
         if !description.is_empty() {
             return description;
         }

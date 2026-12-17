@@ -115,7 +115,10 @@ fn scan_networks() -> Result<Vec<WifiNetwork>, String> {
         if WlanGetAvailableNetworkList(wlan.handle, &wlan.interface, 0, None, &mut list) != 0 || list.is_null() {
             return Err("Could not read the network list".into());
         }
-        let entries = std::slice::from_raw_parts((*list).Network.as_ptr(), (*list).dwNumberOfItems as usize);
+        let count = std::ptr::addr_of!((*list).dwNumberOfItems).read() as usize;
+        let first = std::ptr::addr_of!((*list).Network)
+            .cast::<windows::Win32::NetworkManagement::WiFi::WLAN_AVAILABLE_NETWORK>();
+        let entries = std::slice::from_raw_parts(first, count);
         let mut networks: Vec<WifiNetwork> = Vec::new();
         for entry in entries {
             let ssid = ssid_to_string(&entry.dot11Ssid);

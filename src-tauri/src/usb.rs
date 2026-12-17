@@ -21,7 +21,6 @@ use windows::Devices::Enumeration::{
     DeviceClass, DeviceInformation, DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher,
 };
 use windows::Foundation::{IReference, TypedEventHandler};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows_collections::IIterable;
 
 const PROP_CONTAINER: &str = "System.Devices.ContainerId";
@@ -262,10 +261,7 @@ fn watch(selector: &HSTRING, watch: Arc<Watch>) -> windows::core::Result<DeviceW
 pub fn setup_usb_notifications(app: AppHandle) {
     let _ = APP.set(app);
     std::thread::spawn(|| {
-        // SAFETY: Initializes COM MTA on this dedicated USB watcher setup thread before WinRT enumeration calls.
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        let _com = crate::utils::ComGuard::mta();
         let (tx, rx) = channel::<UsbConnection>();
         std::thread::spawn(move || {
             while let Ok(first) = rx.recv() {

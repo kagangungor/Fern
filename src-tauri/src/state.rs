@@ -203,19 +203,23 @@ pub static CURRENT_FOREGROUND_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 pub static SINGLE_INSTANCE_MUTEX_HANDLE: OnceLock<isize> = OnceLock::new();
 pub static SINGLE_INSTANCE_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();
+static SINGLE_INSTANCE_HANDLES_CLOSED: AtomicBool = AtomicBool::new(false);
 
 pub fn close_single_instance_handles() {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Foundation::HANDLE;
+    if SINGLE_INSTANCE_HANDLES_CLOSED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     if let Some(&h) = SINGLE_INSTANCE_MUTEX_HANDLE.get() {
         if h != 0 {
-            // SAFETY: `h` is the non-zero single-instance mutex `HANDLE` created at startup and closed on shutdown.
+            // SAFETY: `h` is the non-zero single-instance mutex `HANDLE` created at startup; `SINGLE_INSTANCE_HANDLES_CLOSED` ensures it is closed at most once.
             unsafe { let _ = CloseHandle(HANDLE(h as *mut _)); }
         }
     }
     if let Some(&h) = SINGLE_INSTANCE_EVENT_HANDLE.get() {
         if h != 0 {
-            // SAFETY: `h` is the non-zero single-instance event `HANDLE` created at startup and closed on shutdown.
+            // SAFETY: `h` is the non-zero single-instance event `HANDLE` created at startup; `SINGLE_INSTANCE_HANDLES_CLOSED` ensures it is closed at most once.
             unsafe { let _ = CloseHandle(HANDLE(h as *mut _)); }
         }
     }

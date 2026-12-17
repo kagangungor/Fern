@@ -72,6 +72,9 @@ fn set_default(id: &str) -> Result<(), String> {
         let unknown: IUnknown = CoCreateInstance(&CPOLICY_CONFIG_CLIENT, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();
         unknown.query(&IID_POLICY_CONFIG, &mut raw).ok().map_err(|e| e.to_string())?;
+        if raw.is_null() {
+            return Err("IPolicyConfig query returned null".into());
+        }
         let table = *(raw as *const *const usize);
         let set_default_endpoint: SetDefaultEndpoint = std::mem::transmute(*table.add(13));
         let release: Release = std::mem::transmute(*table.add(2));

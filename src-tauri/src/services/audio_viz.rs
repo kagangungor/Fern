@@ -301,8 +301,8 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                                         buffer_pos = 0;
                                     }
                                 }
-                                let _ = capture_client.ReleaseBuffer(num_frames);
                             }
+                            let _ = capture_client.ReleaseBuffer(num_frames);
                         }
                         
                         if let Some(frame) = latest_frame {

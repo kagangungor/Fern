@@ -234,17 +234,7 @@ pub(super) fn reveal_ready_window(
         let should_flush = {
             let mut map = win_lock().lock().unwrap_or_else(|e| e.into_inner());
             match map.get_mut(&label_owned) {
-                Some(state) if state.want_visible => {
-                    let cloak_on: u32 = 1;
-                    let _ = DwmSetWindowAttribute(
-                        h,
-                        DWMWA_CLOAK,
-                        &cloak_on as *const u32 as *const _,
-                        std::mem::size_of::<u32>() as u32,
-                    );
-                    let _ = ShowWindow(h, SW_SHOWNA);
-                    true
-                }
+                Some(state) if state.want_visible => true,
                 Some(state) => {
                     state.cloaked = false;
                     false
@@ -257,17 +247,27 @@ pub(super) fn reveal_ready_window(
             return;
         }
 
+        let cloak_on: u32 = 1;
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_CLOAK,
+            &cloak_on as *const u32 as *const _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = ShowWindow(h, SW_SHOWNA);
+
         let _ = DwmFlush();
         let _ = DwmFlush();
 
-        let mut map = win_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let still_want_visible = map
-            .get_mut(&label_owned)
-            .map(|state| {
-                state.cloaked = false;
-                state.want_visible
-            })
-            .unwrap_or(false);
+        let still_want_visible = {
+            let mut map = win_lock().lock().unwrap_or_else(|e| e.into_inner());
+            map.get_mut(&label_owned)
+                .map(|state| {
+                    state.cloaked = false;
+                    state.want_visible
+                })
+                .unwrap_or(false)
+        };
 
         if still_want_visible {
             let cloak_off: u32 = 0;

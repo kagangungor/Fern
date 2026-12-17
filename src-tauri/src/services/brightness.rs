@@ -139,82 +139,79 @@ fn external_brightness_only(rx: std::sync::mpsc::Receiver<u32>) {
 pub fn setup_brightness_worker() {
     let (tx, rx) = channel::<u32>();
     let _ = BRIGHTNESS_SENDER.set(tx);
-    // SAFETY: Dedicated worker thread initializes COM MTA via `CoInitializeEx`, passes valid BSTR/VARIANT/out-params to WMI, and clears `VARIANT`s via `VariantClear`.
+    // SAFETY: Dedicated worker thread initializes COM MTA via `ComGuard`, passes valid BSTR/VARIANT/out-params to WMI, and clears `VARIANT`s via `VariantClear`.
     std::thread::spawn(move || unsafe {
         // Direct WMI COM + DXVA2 implementation (zero child processes spawned).
         use windows::Win32::System::Com::{
-            CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED, CoCreateInstance, CoSetProxyBlanket, CLSCTX_ALL,
+            CoCreateInstance, CoSetProxyBlanket, CLSCTX_ALL,
             EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
         };
         use windows::Win32::System::Wmi::{IWbemLocator, IWbemClassObject, WbemLocator, WBEM_GENERIC_FLAG_TYPE};
-        use windows::Win32::System::Variant::{VARIANT, VariantClear, VARENUM};
+        use windows::Win32::System::Variant::{VARIANT, VariantClear, VARENUM, VT_BSTR};
 
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let wmi_ran = {
+            // `_com` is declared first so every WMI COM interface drops before `CoUninitialize`.
+            let _com = crate::utils::ComGuard::mta();
 
-        let locator: IWbemLocator = match CoCreateInstance(&WbemLocator, None, CLSCTX_ALL) {
-            Ok(l) => l,
-            Err(_) => {
-                let _ = CoUninitialize();
-                external_brightness_only(rx);
-                return;
-            }
-        };
-        let ns = windows::core::BSTR::from("root\\WMI");
-        let empty_bstr = windows::core::BSTR::new();
-        let services = match locator.ConnectServer(&ns, &empty_bstr, &empty_bstr, &empty_bstr, 0, &empty_bstr, None) {
-            Ok(s) => s,
-            Err(_) => {
-                let _ = CoUninitialize();
-                external_brightness_only(rx);
-                return;
-            }
-        };
+            let locator: IWbemLocator = match CoCreateInstance(&WbemLocator, None, CLSCTX_ALL) {
+                Ok(l) => l,
+                Err(_) => return external_brightness_only(rx),
+            };
+            let ns = windows::core::BSTR::from("root\\WMI");
+            let empty_bstr = windows::core::BSTR::new();
+            let services = match locator.ConnectServer(&ns, &empty_bstr, &empty_bstr, &empty_bstr, 0, &empty_bstr, None) {
+                Ok(s) => s,
+                Err(_) => return external_brightness_only(rx),
+            };
 
-        // Without impersonation on the proxy WMI answers ACCESS_DENIED and every write was silently dropped.
-        // 10 = RPC_C_AUTHN_WINNT, 0 = RPC_C_AUTHZ_NONE.
-        let _ = CoSetProxyBlanket(
-            &services, 10, 0, windows::core::PCWSTR::null(),
-            RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE,
-        );
+            // Without impersonation on the proxy WMI answers ACCESS_DENIED and every write was silently dropped.
+            // 10 = RPC_C_AUTHN_WINNT, 0 = RPC_C_AUTHZ_NONE.
+            let _ = CoSetProxyBlanket(
+                &services, 10, 0, windows::core::PCWSTR::null(),
+                RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE,
+            );
 
-        // GetMethod only works on the class definition, not an instance. Resolve the input signature once.
-        let set_brightness_params = {
-            let mut class_def: Option<IWbemClassObject> = None;
-            let mut in_cls: Option<IWbemClassObject> = None;
-            if services
-                .GetObject(&windows::core::BSTR::from("WmiMonitorBrightnessMethods"), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut class_def), None)
-                .is_ok()
-            {
-                if let Some(ref class_def) = class_def {
-                    let _ = class_def.GetMethod(windows::core::w!("WmiSetBrightness"), 0i32, &mut in_cls, std::ptr::null_mut());
+            // GetMethod only works on the class definition, not an instance. Resolve the input signature once.
+            let set_brightness_params = {
+                let mut class_def: Option<IWbemClassObject> = None;
+                let mut in_cls: Option<IWbemClassObject> = None;
+                if services
+                    .GetObject(&windows::core::BSTR::from("WmiMonitorBrightnessMethods"), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut class_def), None)
+                    .is_ok()
+                {
+                    if let Some(ref class_def) = class_def {
+                        let _ = class_def.GetMethod(windows::core::w!("WmiSetBrightness"), 0i32, &mut in_cls, std::ptr::null_mut());
+                    }
                 }
-            }
-            in_cls
-        };
+                in_cls
+            };
 
-        while let Ok(mut brightness) = rx.recv() {
-            // A drag queues a value per event and each write is slow, only the latest matters.
-            while let Ok(newer) = rx.try_recv() {
-                brightness = newer;
-            }
-            let brightness = brightness.min(100);
-            // 1. Laptop internal panel via WMI WmiMonitorBrightnessMethods
-            let wql = windows::core::BSTR::from("WQL");
-            let q = windows::core::BSTR::from("SELECT * FROM WmiMonitorBrightnessMethods");
-            if let Ok(enum_obj) = services.ExecQuery(&wql, &q, WBEM_GENERIC_FLAG_TYPE(0), None) {
-                let mut row = [None::<IWbemClassObject>; 1];
-                let mut returned = 0u32;
-                while enum_obj.Next(-1i32, &mut row, &mut returned).is_ok() && returned > 0 {
-                    if let Some(obj) = row[0].take() {
-                        let mut var = VARIANT::default();
-                        if obj.Get(windows::core::w!("__RELPATH"), 0i32, &mut var, None, None).is_ok() {
-                            let relpath_str = var.Anonymous.Anonymous.Anonymous.bstrVal.to_string();
-                            let _ = VariantClear(&mut var);
-                            if !relpath_str.is_empty() {
-                                let obj_path = windows::core::BSTR::from(relpath_str.as_str());
-                                let method_name = windows::core::BSTR::from("WmiSetBrightness");
+            while let Ok(mut brightness) = rx.recv() {
+                // A drag queues a value per event and each write is slow, only the latest matters.
+                while let Ok(newer) = rx.try_recv() {
+                    brightness = newer;
+                }
+                let brightness = brightness.min(100);
+                // 1. Laptop internal panel via WMI WmiMonitorBrightnessMethods
+                let wql = windows::core::BSTR::from("WQL");
+                let q = windows::core::BSTR::from("SELECT * FROM WmiMonitorBrightnessMethods");
+                if let Ok(enum_obj) = services.ExecQuery(&wql, &q, WBEM_GENERIC_FLAG_TYPE(0), None) {
+                    let mut row = [None::<IWbemClassObject>; 1];
+                    let mut returned = 0u32;
+                    while enum_obj.Next(-1i32, &mut row, &mut returned).is_ok() && returned > 0 {
+                        if let Some(obj) = row[0].take() {
+                            let mut var = VARIANT::default();
+                            if obj.Get(windows::core::w!("__RELPATH"), 0i32, &mut var, None, None).is_ok() {
+                                let relpath_str = if var.Anonymous.Anonymous.vt == VT_BSTR {
+                                    var.Anonymous.Anonymous.Anonymous.bstrVal.to_string()
+                                } else {
+                                    String::new()
+                                };
+                                let _ = VariantClear(&mut var);
+                                if !relpath_str.is_empty() {
+                                    let obj_path = windows::core::BSTR::from(relpath_str.as_str());
+                                    let method_name = windows::core::BSTR::from("WmiSetBrightness");
 
-                                {
                                     if let Some(ref in_cls) = set_brightness_params {
                                         if let Ok(in_params) = in_cls.SpawnInstance(0i32) {
                                             let mut b_var = VARIANT::default();
@@ -240,16 +237,15 @@ pub fn setup_brightness_worker() {
                         }
                     }
                 }
+
+                // 2. Desktop external monitor via Physical Monitor API (DXVA2 DDC/CI)
+                let (found, applied) = set_physical_monitors_brightness(brightness);
+                if found > 0 && applied == 0 {
+                    crate::diagnostics::log(&format!("brightness: {found} external monitor(s) found, none accepted {brightness}"));
+                }
             }
-
-            // 2. Desktop external monitor via Physical Monitor API (DXVA2 DDC/CI)
-            let (found, applied) = set_physical_monitors_brightness(brightness);
-            if found > 0 && applied == 0 {
-                crate::diagnostics::log(&format!("brightness: {found} external monitor(s) found, none accepted {brightness}"));
-            }
-
-
-        }
-        let _ = CoUninitialize();
+            true
+        };
+        let _ = wmi_ran;
     });
 }

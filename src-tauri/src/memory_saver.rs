@@ -256,6 +256,12 @@ fn session_locked() -> bool {
         {
             return false;
         }
+        if buffer.0.is_null() || (bytes as usize) < std::mem::size_of::<WTSINFOEXW>() {
+            if !buffer.0.is_null() {
+                WTSFreeMemory(buffer.0 as *mut _);
+            }
+            return false;
+        }
         let info = &*(buffer.0 as *const WTSINFOEXW);
         let locked = info.Level == 1
             && info.Data.WTSInfoExLevel1.SessionFlags as u32 == WTS_SESSIONSTATE_LOCK;
