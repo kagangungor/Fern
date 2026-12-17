@@ -32,6 +32,10 @@ label_map!(dock_rects, IntRect);
 label_map!(dock_overlap_rects, IntRect);
 label_map!(dock_expanded_rects, IntRect);
 label_map!(notch_rects, IntRect);
+// Notch resting footprint while shown and unhovered. Overlap checks use it so the collapsed 39px
+// pill a hidden notch reports doesn't shrink the overlap area and make the notch flicker, and
+// hovered panels don't artificially inflate the overlap zone.
+label_map!(notch_overlap_rects, IntRect);
 label_map!(dock_hovered, bool);
 label_map!(notch_hovered, bool);
 // Frontend says the notch is off screen (smart/peek), keep it click-through then.
@@ -119,6 +123,7 @@ pub fn clear_window_state(label: &str) {
     if let Ok(mut m) = dock_overlap_rects().lock() { m.remove(label); }
     if let Ok(mut m) = dock_expanded_rects().lock() { m.remove(label); }
     if let Ok(mut m) = notch_rects().lock() { m.remove(label); }
+    if let Ok(mut m) = notch_overlap_rects().lock() { m.remove(label); }
     if let Ok(mut m) = dock_hovered().lock() { m.remove(label); }
     if let Ok(mut m) = notch_hovered().lock() { m.remove(label); }
     if let Ok(mut m) = notch_hidden().lock() { m.remove(label); }
@@ -244,6 +249,12 @@ pub fn dock_overlap_rect(label: &str) -> Option<IntRect> {
         .or_else(|| dock_rects().lock().ok().and_then(|m| m.get(label).copied()))
 }
 
+/// Rect to test notch overlap against: the resting footprint, or the live rect before one is known.
+pub fn notch_overlap_rect(label: &str) -> Option<IntRect> {
+    notch_overlap_rects().lock().ok().and_then(|m| m.get(label).copied())
+        .or_else(|| notch_rects().lock().ok().and_then(|m| m.get(label).copied()))
+}
+
 #[cfg(test)]
 mod overlay_mode_tests {
     use super::*;
@@ -280,5 +291,24 @@ mod overlay_mode_tests {
     fn close_single_instance_handles_is_idempotent() {
         close_single_instance_handles();
         close_single_instance_handles();
+    }
+
+    #[test]
+    fn notch_overlap_rect_prefers_resting_footprint_and_clears_on_window_cleanup() {
+        let label = "main-test-overlap-rect";
+        clear_window_state(label);
+
+        let tuple = |r: IntRect| (r.x, r.y, r.width, r.height);
+        let live_shrunk = IntRect { x: 940, y: -100, width: 39, height: 29 };
+        let resting = IntRect { x: 840, y: 6, width: 240, height: 36 };
+
+        notch_rects().lock().unwrap().insert(label.to_string(), live_shrunk);
+        assert_eq!(notch_overlap_rect(label).map(tuple), Some(tuple(live_shrunk)));
+
+        notch_overlap_rects().lock().unwrap().insert(label.to_string(), resting);
+        assert_eq!(notch_overlap_rect(label).map(tuple), Some(tuple(resting)));
+
+        clear_window_state(label);
+        assert!(notch_overlap_rect(label).is_none());
     }
 }

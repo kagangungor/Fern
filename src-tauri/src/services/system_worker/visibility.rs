@@ -94,6 +94,13 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                         last_monitor_update = now;
                     }
                 }
+                let panel_css_scale = |label: &str| -> (f64, f64) {
+                    let fallback = handle_visibility
+                        .get_webview_window(label)
+                        .and_then(|w| w.scale_factor().ok())
+                        .unwrap_or(cached_scale);
+                    crate::state::get_window_css_scale(label, fallback)
+                };
                 let settings_hwnd = handle_visibility.get_webview_window("settings").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
                 let calendar_hwnd = handle_visibility.get_webview_window("calendar").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
                 use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
@@ -215,11 +222,13 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                                     } else {
                                         should_overlap = false;
                                         if let Some(dr) = crate::state::dock_overlap_rect("dock") {
-                                            should_overlap = rect_overlaps_dock(screen_rect.left, screen_rect.bottom, rect, dr, cached_scale);
+                                            let (sx, sy) = panel_css_scale("dock");
+                                            should_overlap = rect_overlaps_dock(screen_rect.left, screen_rect.bottom, rect, dr, sx, sy);
                                         }
 
-                                        if let Some(nr) = crate::state::notch_rects().lock().ok().and_then(|m| m.get("main").copied()) {
-                                            should_notch_overlap = rect_overlaps_notch(screen_rect.left, screen_rect.top, rect, nr, cached_scale);
+                                        if let Some(nr) = crate::state::notch_overlap_rect("main") {
+                                            let (sx, sy) = panel_css_scale("main");
+                                            should_notch_overlap = rect_overlaps_notch(screen_rect.left, screen_rect.top, rect, nr, sx, sy);
                                         }
                                     }
                                 }
@@ -351,12 +360,13 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                     if cover.covered {
                         return Some(true);
                     }
+                    let (sx, sy) = panel_css_scale(label);
                     Some(if is_dock {
                         crate::state::dock_overlap_rect(label)
-                            .is_some_and(|dr| cover.rects.iter().any(|r| rect_overlaps_dock(mx, cover.bottom, *r, dr, cached_scale)))
+                            .is_some_and(|dr| cover.rects.iter().any(|r| rect_overlaps_dock(mx, cover.bottom, *r, dr, sx, sy)))
                     } else {
-                        crate::state::notch_rects().lock().ok().and_then(|m| m.get(label).copied())
-                            .is_some_and(|nr| cover.rects.iter().any(|r| rect_overlaps_notch(mx, my, *r, nr, cached_scale)))
+                        crate::state::notch_overlap_rect(label)
+                            .is_some_and(|nr| cover.rects.iter().any(|r| rect_overlaps_notch(mx, my, *r, nr, sx, sy)))
                     })
                 };
                 if !fg_on("dock") {
@@ -464,12 +474,14 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                             if covers {
                                 true
                             } else if is_dock {
+                                let (sx, sy) = panel_css_scale(&label);
                                 crate::state::dock_overlap_rect(&label).is_some_and(|dr| {
-                                    rect_overlaps_dock(mx, screen.bottom, rect, dr, cached_scale)
+                                    rect_overlaps_dock(mx, screen.bottom, rect, dr, sx, sy)
                                 })
                             } else {
-                                crate::state::notch_rects().lock().ok().and_then(|m| m.get(&label).copied()).is_some_and(|nr| {
-                                    rect_overlaps_notch(mx, screen.top, rect, nr, cached_scale)
+                                let (sx, sy) = panel_css_scale(&label);
+                                crate::state::notch_overlap_rect(&label).is_some_and(|nr| {
+                                    rect_overlaps_notch(mx, screen.top, rect, nr, sx, sy)
                                 })
                             }
                         }

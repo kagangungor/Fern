@@ -246,11 +246,12 @@ pub(super) fn rect_overlaps_dock(
     monitor_bottom: i32,
     fg_rect: windows::Win32::Foundation::RECT,
     dr: crate::types::IntRect,
-    scale: f64,
+    scale_x: f64,
+    scale_y: f64,
 ) -> bool {
-    let d_left = monitor_left + (dr.x as f64 * scale) as i32;
-    let d_right = d_left + (dr.width as f64 * scale) as i32;
-    let trigger_y = monitor_bottom - (56.0 * scale) as i32;
+    let d_left = monitor_left + (dr.x as f64 * scale_x) as i32;
+    let d_right = d_left + (dr.width as f64 * scale_x) as i32;
+    let trigger_y = monitor_bottom - (56.0 * scale_y) as i32;
     fg_rect.left < d_right - 4 && fg_rect.right > d_left + 4 && fg_rect.bottom > trigger_y + 4
 }
 
@@ -259,14 +260,15 @@ pub(super) fn rect_overlaps_notch(
     monitor_top: i32,
     fg_rect: windows::Win32::Foundation::RECT,
     nr: crate::types::IntRect,
-    scale: f64,
+    scale_x: f64,
+    scale_y: f64,
 ) -> bool {
     if nr.width <= 0 || nr.height <= 0 {
         return false;
     }
-    let n_left = monitor_left + (nr.x as f64 * scale) as i32;
-    let n_right = n_left + (nr.width as f64 * scale) as i32;
-    let trigger_y = monitor_top + ((nr.y.max(0) + 36) as f64 * scale) as i32;
+    let n_left = monitor_left + (nr.x as f64 * scale_x) as i32;
+    let n_right = n_left + (nr.width as f64 * scale_x) as i32;
+    let trigger_y = monitor_top + ((nr.y.max(0) + 36) as f64 * scale_y) as i32;
     fg_rect.left < n_right - 4 && fg_rect.right > n_left + 4 && fg_rect.top < trigger_y - 4
 }
 

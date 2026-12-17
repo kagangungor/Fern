@@ -256,8 +256,19 @@ pub(super) fn overlay_edge_y_span(mon_y: i32, mon_h: i32, scale: f64) -> (i32, i
 
 pub(super) fn notch_x_span_for(label: &str, scale: f64) -> Option<(i32, i32)> {
     let (win_pos, _) = crate::state::main_window_rects().lock().ok().and_then(|m| m.get(label).copied())?;
-    let region = crate::state::notch_rects().try_lock().ok()?;
-    let r = region.get(label).copied()?;
+    let r = crate::state::notch_overlap_rects()
+        .try_lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .or_else(|| {
+            crate::state::notch_rects()
+                .try_lock()
+                .ok()
+                .and_then(|m| m.get(label).copied())
+        })?;
+    if r.width <= 0 || r.height <= 0 {
+        return None;
+    }
     let (scale_x, _) = crate::state::get_window_css_scale(label, scale);
     let left = win_pos.x + (r.x as f64 * scale_x).floor() as i32;
     Some((left, win_pos.x + ((r.x + r.width) as f64 * scale_x).ceil() as i32))

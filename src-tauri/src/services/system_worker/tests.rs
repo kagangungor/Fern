@@ -42,15 +42,15 @@ fn primary_overlap_helpers_account_for_monitor_origin() {
     let dock_rect = IntRect { x: 600, y: 0, width: 720, height: 60 };
     // Specific monitor placed at x=1920..3840
     let fg_on_right = RECT { left: 2600, top: 800, right: 3100, bottom: 1060 };
-    assert!(rect_overlaps_dock(1920, 1080, fg_on_right, dock_rect, 1.0));
+    assert!(rect_overlaps_dock(1920, 1080, fg_on_right, dock_rect, 1.0, 1.0));
     // Window only on primary monitor (0..1920) must not overlap dock on monitor at x=1920
     let fg_on_primary = RECT { left: 600, top: 800, right: 1300, bottom: 1060 };
-    assert!(!rect_overlaps_dock(1920, 1080, fg_on_primary, dock_rect, 1.0));
+    assert!(!rect_overlaps_dock(1920, 1080, fg_on_primary, dock_rect, 1.0, 1.0));
 
     let notch_rect = IntRect { x: 760, y: 0, width: 400, height: 36 };
     let fg_top_right = RECT { left: 2700, top: 10, right: 2900, bottom: 500 };
-    assert!(rect_overlaps_notch(1920, 0, fg_top_right, notch_rect, 1.0));
-    assert!(!rect_overlaps_notch(1920, 0, fg_on_primary, notch_rect, 1.0));
+    assert!(rect_overlaps_notch(1920, 0, fg_top_right, notch_rect, 1.0, 1.0));
+    assert!(!rect_overlaps_notch(1920, 0, fg_on_primary, notch_rect, 1.0, 1.0));
 }
 
 #[test]
@@ -182,15 +182,15 @@ fn window_over_the_panel_strip_counts_as_overlap_on_any_monitor() {
     let near_bottom = RECT { left: 2560 + 1000, top: 600, right: 2560 + 1600, bottom: 1420 };
     let above_dock = RECT { left: 2560 + 1000, top: 200, right: 2560 + 1600, bottom: 900 };
     let beside_dock = RECT { left: 2560 + 100, top: 600, right: 2560 + 600, bottom: 1420 };
-    assert!(rect_overlaps_dock(2560, 1440, near_bottom, dock, 1.0));
-    assert!(!rect_overlaps_dock(2560, 1440, above_dock, dock, 1.0));
-    assert!(!rect_overlaps_dock(2560, 1440, beside_dock, dock, 1.0));
+    assert!(rect_overlaps_dock(2560, 1440, near_bottom, dock, 1.0, 1.0));
+    assert!(!rect_overlaps_dock(2560, 1440, above_dock, dock, 1.0, 1.0));
+    assert!(!rect_overlaps_dock(2560, 1440, beside_dock, dock, 1.0, 1.0));
 
     let notch = crate::types::IntRect { x: 1080, y: 0, width: 400, height: 40 };
     let at_top = RECT { left: 2560 + 1200, top: 0, right: 2560 + 1800, bottom: 700 };
     let lower = RECT { left: 2560 + 1200, top: 300, right: 2560 + 1800, bottom: 900 };
-    assert!(rect_overlaps_notch(2560, 0, at_top, notch, 1.0));
-    assert!(!rect_overlaps_notch(2560, 0, lower, notch, 1.0));
+    assert!(rect_overlaps_notch(2560, 0, at_top, notch, 1.0, 1.0));
+    assert!(!rect_overlaps_notch(2560, 0, lower, notch, 1.0, 1.0));
 }
 
 #[test]
@@ -258,4 +258,46 @@ fn desktop_recovery_triggers_only_on_fresh_desktop_transition() {
     assert!(!should_run_recovery_step(true, 5, 5, false));
     assert!(!should_run_recovery_step(false, 6, 5, false));
     assert!(!should_run_recovery_step(false, 5, 5, true));
+}
+
+#[test]
+fn split_screen_overlap_stays_stable_across_scales_and_offcenter_splits() {
+    use crate::types::IntRect;
+    use windows::Win32::Foundation::RECT;
+
+    // 1920x1080 monitor with 110% text scale (viewport = 1745 CSS px, css_scale = 1.1).
+    let resting_110 = IntRect { x: 752, y: 6, width: 240, height: 36 };
+    let hidden_shrunk_110 = IntRect { x: 853, y: -100, width: 39, height: 29 };
+    let right_half = RECT { left: 960, top: 0, right: 1920, bottom: 1080 };
+
+    // Reproduces the bug when Win32 DPI (1.0) was used against the shrunk 39px pill:
+    assert!(!rect_overlaps_notch(0, 0, right_half, hidden_shrunk_110, 1.0, 1.0));
+    // Resting footprint with actual CSS scale stays true (no flicker).
+    assert!(rect_overlaps_notch(0, 0, right_half, resting_110, 1.1, 1.1));
+
+    // Off-center split (60/40 right window starting at x = 1000 on 1920px @ 100%):
+    let resting_100 = IntRect { x: 840, y: 6, width: 240, height: 36 };
+    let hidden_shrunk_100 = IntRect { x: 940, y: -100, width: 39, height: 29 };
+    let right_40 = RECT { left: 1000, top: 0, right: 1920, bottom: 1080 };
+    assert!(rect_overlaps_notch(0, 0, right_40, resting_100, 1.0, 1.0));
+    assert!(!rect_overlaps_notch(0, 0, right_40, hidden_shrunk_100, 1.0, 1.0));
+
+    // Disabled notch (zero rect) never reports overlap.
+    let disabled = IntRect { x: 0, y: 0, width: 0, height: 0 };
+    assert!(!rect_overlaps_notch(0, 0, right_half, disabled, 1.0, 1.0));
+}
+
+#[test]
+fn secondary_monitor_mixed_dpi_overlap_uses_its_own_css_scale() {
+    use crate::types::IntRect;
+    use windows::Win32::Foundation::RECT;
+
+    // Secondary 1920x1080 monitor at x=1920..3840 running at 125% DPI (viewport = 1536 CSS px).
+    let resting = IntRect { x: 648, y: 0, width: 240, height: 36 };
+    let right_half_secondary = RECT { left: 2880, top: 0, right: 3840, bottom: 1080 };
+
+    // Primary DPI (1.0) wrongly puts n_right at 1920 + 888 = 2808 < 2880 -> missed overlap.
+    assert!(!rect_overlaps_notch(1920, 0, right_half_secondary, resting, 1.0, 1.0));
+    // Window's actual CSS scale (1.25) puts n_left=2730, n_right=3030 -> accurate overlap.
+    assert!(rect_overlaps_notch(1920, 0, right_half_secondary, resting, 1.25, 1.25));
 }

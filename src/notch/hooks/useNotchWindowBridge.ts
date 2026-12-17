@@ -6,7 +6,7 @@ import { getInitialAiSizeMode, type AiSizeMode } from '../../ai/useAiChat';
 import { restingInterval, type RestState } from '../../restingInterval';
 import type { UpdateCheckResult } from '../../updater';
 import type { CcView } from '../components/NotchCommandCenter';
-import type { FernMode } from '../notchDimensions';
+import { computeNotchOverlapRect, type FernMode } from '../notchDimensions';
 import { NOTCH_RECT_RESIZE_THROTTLE_MS } from '../notchTransition';
 
 interface UseNotchWindowBridgeOptions {
@@ -324,6 +324,7 @@ interface UseNotchRectSyncOptions {
   isExpanded: boolean;
   isHidden: boolean;
   notchEnabled: boolean;
+  restingWidth: number;
   notchFloatGap: number;
   notchOffset: number;
   clampedOffset: number;
@@ -346,6 +347,7 @@ export function useNotchRectSync({
   isExpanded,
   isHidden,
   notchEnabled,
+  restingWidth,
   notchFloatGap,
   notchOffset,
   clampedOffset,
@@ -374,10 +376,11 @@ export function useNotchRectSync({
     const updateRect = () => {
       if (!isNotchWindow) return;
       if (!notchEnabled) {
-        const key = '0,0,0,0';
+        const zero = { x: 0, y: 0, width: 0, height: 0 };
+        const key = '0,0,0,0|0,0,0,0';
         if (key === lastSent) return;
         lastSent = key;
-        invoke('update_notch_rect', { rect: { x: 0, y: 0, width: 0, height: 0 } }).catch(() => {
+        invoke('update_notch_rect', { rect: zero, overlapRect: zero }).catch(() => {
           lastSent = '';
         });
         return;
@@ -399,11 +402,20 @@ export function useNotchRectSync({
         const vw = window.innerWidth;
         const vh = window.innerHeight;
         const dpr = window.devicePixelRatio;
-        const key = `${next.x},${next.y},${next.width},${next.height},${vw}x${vh}@${dpr}`;
+        const overlapRect = computeNotchOverlapRect({
+          viewportWidth: vw,
+          restingWidth,
+          scale,
+          notchOffset,
+          notchFloatGap,
+          notchEnabled,
+        });
+        const key = `${next.x},${next.y},${next.width},${next.height}|${overlapRect.x},${overlapRect.y},${overlapRect.width},${overlapRect.height}|${vw}x${vh}@${dpr}`;
         if (key === lastSent) return;
         lastSent = key;
         invoke('update_notch_rect', {
           rect: next,
+          overlapRect,
           viewportWidth: vw,
           viewportHeight: vh,
           dpr,
@@ -466,6 +478,7 @@ export function useNotchRectSync({
     isExpanded,
     isHidden,
     notchEnabled,
+    restingWidth,
     notchFloatGap,
     notchOffset,
     clampedOffset,

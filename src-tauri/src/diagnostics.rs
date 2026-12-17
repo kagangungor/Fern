@@ -255,6 +255,11 @@ fn window_report(app: &AppHandle) -> String {
             out.push_str(&format!("  reported notch rect [{label}]: x={} y={} w={} h={}\n", r.x, r.y, r.width, r.height));
         }
     }
+    if let Ok(m) = crate::state::notch_overlap_rects().lock() {
+        for (label, r) in m.iter() {
+            out.push_str(&format!("  reported notch overlap rect [{label}]: x={} y={} w={} h={}\n", r.x, r.y, r.width, r.height));
+        }
+    }
     out
 }
 

@@ -22,7 +22,12 @@ import {
   shouldUseSmoothAiSpring,
   shouldUseSmoothMusicSpring,
 } from './notch/notchTransition';
-import { computeNotchHeight, computeNotchWidth, type FernMode } from './notch/notchDimensions';
+import {
+  computeNotchHeight,
+  computeNotchWidth,
+  computeRestingNotchWidth,
+  type FernMode,
+} from './notch/notchDimensions';
 import { NotchClassicMediaPlayer } from './notch/components/NotchClassicMediaPlayer';
 import { NotchMainRow } from './notch/components/NotchMainRow';
 import { NotchCommandCenter, type CcView } from './notch/components/NotchCommandCenter';
@@ -336,33 +341,34 @@ function App() {
   const camActive = bridge.privacyState.cam_active;
   const isCalendarMode = fernMode === 'calendar';
 
-  const getDynamicWidth = () =>
-    computeNotchWidth({
-      fernMode,
-      deviceAlert: alerts.deviceAlert,
-      statusWidgets: settings.statusWidgets,
-      isMicMuted: bridge.isMicMuted,
-      privacyAuraEnabled: settings.privacyAuraEnabled,
-      micActive,
-      camActive,
-      isHovered,
-      dualClockExtra: timerClock.dualClockExtra,
-      shelfItemsCount: nav.shelf.items.length,
-      isCalendarMode,
-      settingsCalendarEnabled: settings.settingsCalendarEnabled,
-      showClockColumn: settings.showClockColumn,
-      isMusicMode: media.isMusicMode,
-      mediaLayout: settings.mediaLayout,
-      isLyricsOpen: settings.isLyricsOpen,
-      settingsLyricsEnabled: settings.settingsLyricsEnabled,
-      showPowerPulse: metrics.showPowerPulse,
-      showLowBatteryPulse: metrics.showLowBatteryPulse,
-      showUpdatePulse: bridge.showUpdatePulse,
-      agentWings: tourAgents.agentWings,
-      settingsVisualizerEnabled: settings.settingsVisualizerEnabled,
-      isPlaying: media.isPlaying,
-      settingsAlbumArtEnabled: settings.settingsAlbumArtEnabled,
-    });
+  const notchWidthInput = {
+    fernMode,
+    deviceAlert: alerts.deviceAlert,
+    statusWidgets: settings.statusWidgets,
+    isMicMuted: bridge.isMicMuted,
+    privacyAuraEnabled: settings.privacyAuraEnabled,
+    micActive,
+    camActive,
+    isHovered,
+    dualClockExtra: timerClock.dualClockExtra,
+    shelfItemsCount: nav.shelf.items.length,
+    isCalendarMode,
+    settingsCalendarEnabled: settings.settingsCalendarEnabled,
+    showClockColumn: settings.showClockColumn,
+    isMusicMode: media.isMusicMode,
+    mediaLayout: settings.mediaLayout,
+    isLyricsOpen: settings.isLyricsOpen,
+    settingsLyricsEnabled: settings.settingsLyricsEnabled,
+    showPowerPulse: metrics.showPowerPulse,
+    showLowBatteryPulse: metrics.showLowBatteryPulse,
+    showUpdatePulse: bridge.showUpdatePulse,
+    agentWings: tourAgents.agentWings,
+    settingsVisualizerEnabled: settings.settingsVisualizerEnabled,
+    isPlaying: media.isPlaying,
+    settingsAlbumArtEnabled: settings.settingsAlbumArtEnabled,
+  };
+  const getDynamicWidth = () => computeNotchWidth(notchWidthInput);
+  const restingWidth = computeRestingNotchWidth(notchWidthInput);
 
   const getDynamicHeight = () =>
     computeNotchHeight({
@@ -425,6 +431,7 @@ function App() {
     isExpanded: bridge.isExpanded,
     isHidden,
     notchEnabled: settings.notchEnabled,
+    restingWidth,
     notchFloatGap: settings.notchFloatGap,
     notchOffset: settings.notchOffset,
     clampedOffset,

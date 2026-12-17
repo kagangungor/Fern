@@ -275,3 +275,48 @@ export function computeNotchHeight(input: NotchHeightInput): number {
   }
   return 36;
 }
+
+export const RESTING_NOTCH_HEIGHT = 36;
+
+export function computeRestingNotchWidth(input: NotchWidthInput): number {
+  return computeNotchWidth({
+    ...input,
+    fernMode: input.isMusicMode ? 'music' : 'status',
+    deviceAlert: null,
+    isHovered: false,
+    isCalendarMode: false,
+    showPowerPulse: false,
+    showLowBatteryPulse: false,
+    showUpdatePulse: false,
+  });
+}
+
+export interface NotchOverlapRectInput {
+  viewportWidth: number;
+  restingWidth: number;
+  scale: number;
+  notchOffset: number;
+  notchFloatGap: number;
+  notchEnabled: boolean;
+}
+
+export function computeNotchOverlapRect(input: NotchOverlapRectInput): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const { viewportWidth, restingWidth, scale, notchOffset, notchFloatGap, notchEnabled } = input;
+  if (!notchEnabled || viewportWidth <= 0 || restingWidth <= 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  const maxHalfShift = Math.max(0, (viewportWidth / safeScale - restingWidth) / 2 - 8);
+  const desiredOffset = (Number.isFinite(notchOffset) ? notchOffset : 0) / safeScale;
+  const clampedOffset = Math.max(-maxHalfShift, Math.min(maxHalfShift, desiredOffset));
+  const width = Math.round(restingWidth * safeScale);
+  const height = Math.round(RESTING_NOTCH_HEIGHT * safeScale);
+  const x = Math.round((viewportWidth - width) / 2 + clampedOffset * safeScale);
+  const y = Math.round(Math.max(0, Number.isFinite(notchFloatGap) ? notchFloatGap : 0) * safeScale);
+  return { x, y, width, height };
+}

@@ -2,7 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   computeNotchHeight,
+  computeNotchOverlapRect,
   computeNotchWidth,
+  computeRestingNotchWidth,
   type NotchHeightInput,
   type NotchWidthInput,
 } from "./notchDimensions";
@@ -395,5 +397,81 @@ describe("computeNotchHeight", () => {
         }),
       ),
     ).toBe(138);
+  });
+});
+
+describe("computeRestingNotchWidth", () => {
+  test("stays at resting pill width regardless of hover, expanded panels, or transient pulses", () => {
+    const base = baseWidthInput({
+      dualClockExtra: 48,
+      isMusicMode: true,
+      isPlaying: true,
+      settingsVisualizerEnabled: true,
+      settingsAlbumArtEnabled: true,
+    });
+    const resting = computeRestingNotchWidth(base);
+    expect(resting).toBe(248);
+
+    expect(computeRestingNotchWidth({ ...base, fernMode: "command-center", isHovered: true })).toBe(resting);
+    expect(computeRestingNotchWidth({ ...base, fernMode: "ai", isHovered: true })).toBe(resting);
+    expect(computeRestingNotchWidth({ ...base, fernMode: "calendar", isCalendarMode: true, isHovered: true })).toBe(resting);
+    expect(computeRestingNotchWidth({ ...base, showPowerPulse: true, showUpdatePulse: true })).toBe(resting);
+    expect(
+      computeRestingNotchWidth({
+        ...base,
+        fernMode: "device",
+        deviceAlert: { id: "d1", name: "USB", connected: true, battery: 90, art: "flash-drive", runId: 1 },
+      }),
+    ).toBe(resting);
+  });
+});
+
+describe("computeNotchOverlapRect", () => {
+  test("centers resting pill in viewport CSS pixels across scale, offset, and float gap", () => {
+    expect(
+      computeNotchOverlapRect({
+        viewportWidth: 1920,
+        restingWidth: 240,
+        scale: 1,
+        notchOffset: 0,
+        notchFloatGap: 0,
+        notchEnabled: true,
+      }),
+    ).toEqual({ x: 840, y: 0, width: 240, height: 36 });
+
+    expect(
+      computeNotchOverlapRect({
+        viewportWidth: 1920,
+        restingWidth: 200,
+        scale: 0.8,
+        notchOffset: 100,
+        notchFloatGap: 8,
+        notchEnabled: true,
+      }),
+    ).toEqual({ x: 980, y: 6, width: 160, height: 29 });
+  });
+
+  test("clamps excessive notchOffset inside viewport and returns zero rect when disabled", () => {
+    expect(
+      computeNotchOverlapRect({
+        viewportWidth: 1000,
+        restingWidth: 200,
+        scale: 1,
+        notchOffset: 9999,
+        notchFloatGap: 0,
+        notchEnabled: true,
+      }),
+    ).toEqual({ x: 792, y: 0, width: 200, height: 36 });
+
+    expect(
+      computeNotchOverlapRect({
+        viewportWidth: 1920,
+        restingWidth: 240,
+        scale: 1,
+        notchOffset: 0,
+        notchFloatGap: 6,
+        notchEnabled: false,
+      }),
+    ).toEqual({ x: 0, y: 0, width: 0, height: 0 });
   });
 });
