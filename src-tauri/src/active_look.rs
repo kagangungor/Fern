@@ -1,14 +1,12 @@
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-use windows::Win32::UI::WindowsAndMessaging::{SC_MINIMIZE, WM_ERASEBKGND, WM_NCACTIVATE, WM_SYSCOMMAND};
+use windows::Win32::UI::WindowsAndMessaging::{SC_MINIMIZE, WM_ERASEBKGND, WM_SYSCOMMAND};
 
-// SAFETY: Installed via `SetWindowSubclass`; forwards unhandled messages to `DefSubclassProc` with valid Win32 parameters.
+// SAFETY: Installed via `SetWindowSubclass`; suppresses `WM_ERASEBKGND` to avoid white flashes on resize/maximize
+// without overriding `WM_NCACTIVATE` (so `tao` and WebView2 keep authentic window activation/focus state).
 unsafe extern "system" fn active_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     if msg == WM_ERASEBKGND {
         return LRESULT(1);
-    }
-    if msg == WM_NCACTIVATE {
-        return DefSubclassProc(hwnd, msg, WPARAM(1), lparam);
     }
     DefSubclassProc(hwnd, msg, wparam, lparam)
 }

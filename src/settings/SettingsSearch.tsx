@@ -34,7 +34,8 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
-        inputRef.current?.focus();
+        e.stopPropagation();
+        inputRef.current?.focus({ preventScroll: true });
         setIsOpen(true);
       } else if (e.key === "Escape" && isOpen) {
         setIsOpen(false);
@@ -76,13 +77,25 @@ export function SettingsSearch({ onNavigate }: SettingsSearchProps) {
 
   return (
     <div className="settings-search-container" ref={containerRef}>
-      <div className="settings-search-box">
+      <div
+        className="settings-search-box"
+        onMouseDown={(e) => {
+          if (e.target !== inputRef.current && !(e.target as HTMLElement).closest("button")) {
+            e.preventDefault();
+            inputRef.current?.focus({ preventScroll: true });
+          }
+        }}
+      >
         <Search size={14} className="settings-search-icon" />
         <input
           ref={inputRef}
           type="text"
           className="settings-search-input"
           placeholder={t("settings.searchPlaceholder")}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

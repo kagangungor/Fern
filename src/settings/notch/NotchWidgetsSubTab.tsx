@@ -74,6 +74,8 @@ export function NotchWidgetsSubTab({
               <input
                 type="text"
                 placeholder={t("notch.weather.search")}
+                autoComplete="off"
+                spellCheck={false}
                 value={cityQuery}
                 onChange={(e) => setCityQuery(e.target.value)}
                 onFocus={() => citySearchResults.length > 0 && setShowCityDropdown(true)}
