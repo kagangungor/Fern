@@ -6,16 +6,60 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewWindow};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 
 pub const SETTINGS: &str = "settings";
 pub const CALENDAR: &str = "calendar";
 
-fn immersive_dark_mode_value(theme_mode: Option<&str>) -> i32 {
+fn is_light_hex_color(hex: &str) -> bool {
+    let raw = hex.trim().trim_start_matches('#');
+    let expanded = match raw.len() {
+        3 => raw.chars().flat_map(|c| [c, c]).collect::<String>(),
+        6 => raw.to_string(),
+        _ => return false,
+    };
+    let (Ok(r), Ok(g), Ok(b)) = (
+        u8::from_str_radix(&expanded[0..2], 16),
+        u8::from_str_radix(&expanded[2..4], 16),
+        u8::from_str_radix(&expanded[4..6], 16),
+    ) else {
+        return false;
+    };
+    let linear = |v: u8| {
+        let c = f64::from(v) / 255.0;
+        if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    luminance > 0.4
+}
+
+pub(crate) fn preferred_window_theme(theme_mode: Option<&str>, custom_color: Option<&str>) -> Option<Theme> {
     match theme_mode.map(str::trim) {
-        Some(mode) if mode.eq_ignore_ascii_case("light") => 0,
-        _ => 1,
+        Some(mode) if mode.eq_ignore_ascii_case("light") => Some(Theme::Light),
+        Some(mode) if mode.eq_ignore_ascii_case("auto") => None,
+        Some(mode) if mode.eq_ignore_ascii_case("custom") => {
+            if custom_color.is_some_and(is_light_hex_color) {
+                Some(Theme::Light)
+            } else {
+                Some(Theme::Dark)
+            }
+        }
+        _ => Some(Theme::Dark),
+    }
+}
+
+pub(crate) fn configured_window_theme(app: &AppHandle) -> Option<Theme> {
+    let mode = crate::utils::get_setting_str(app, "fern-theme-mode");
+    let custom_color = crate::utils::get_setting_str(app, "fern-theme-color");
+    preferred_window_theme(mode.as_deref(), custom_color.as_deref())
+}
+
+fn immersive_dark_mode_value(theme: Option<Theme>) -> Option<i32> {
+    match theme {
+        Some(Theme::Light) => Some(0),
+        Some(Theme::Dark) => Some(1),
+        _ => None,
     }
 }
 
@@ -53,9 +97,10 @@ struct Navigation {
 
 static NAVIGATION: Mutex<Navigation> = Mutex::new(Navigation { listening: false, pending: None });
 
-fn apply_window_backdrop(window: &WebviewWindow, dark_mode: i32) {
+fn apply_window_backdrop(window: &WebviewWindow, theme: Option<Theme>) {
+    let _ = window.set_theme(theme);
     let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
-    if let Ok(hwnd) = window.hwnd() {
+    if let (Some(dark_mode), Ok(hwnd)) = (immersive_dark_mode_value(theme), window.hwnd()) {
         // SAFETY: `hwnd` is owned by this window and `dark_mode` is a stack-owned `i32` matching `size_of::<i32>()`.
         unsafe {
             let _ = DwmSetWindowAttribute(
@@ -69,17 +114,23 @@ fn apply_window_backdrop(window: &WebviewWindow, dark_mode: i32) {
 }
 
 fn apply_backdrops_once(app: &AppHandle) {
-    let dark_mode = immersive_dark_mode_value(
-        crate::utils::get_setting_str(app, "fern-theme-mode").as_deref(),
-    );
+    let theme = configured_window_theme(app);
     for label in [SETTINGS, CALENDAR] {
         if let Some(window) = app.get_webview_window(label) {
             let target = window.clone();
             let _ = window.run_on_main_thread(move || {
-                apply_window_backdrop(&target, dark_mode);
+                apply_window_backdrop(&target, theme);
             });
         }
     }
+    if let Some(launcher) = app.get_webview_window("launcher") {
+        let _ = launcher.set_theme(theme);
+    }
+}
+
+/// Immediately syncs Tauri window theme and DWM backdrop on any open Settings/Calendar/Launcher window.
+pub fn sync_window_themes(app: &AppHandle) {
+    apply_backdrops_once(app);
 }
 
 /// Re-applies DWM Acrylic + dark-mode frame attributes to any open Settings/Calendar window.
@@ -120,12 +171,10 @@ where
         match built {
             Ok(window) => {
                 let target = window.clone();
-                let dark_mode = immersive_dark_mode_value(
-                    crate::utils::get_setting_str(&app, "fern-theme-mode").as_deref(),
-                );
+                let theme = configured_window_theme(&app);
                 // SetWindowSubclass only works on the thread that owns the window.
                 let scheduled = window.run_on_main_thread(move || {
-                    apply_window_backdrop(&target, dark_mode);
+                    apply_window_backdrop(&target, theme);
                     if let Ok(hwnd) = target.hwnd() {
                         crate::active_look::keep_active_look(hwnd);
                     }
@@ -157,8 +206,10 @@ fn build(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
             nav.listening = false;
         }
     }
+    let theme = configured_window_theme(app);
     let window = tauri::WebviewWindowBuilder::from_config(app, config)
         .map_err(|e| e.to_string())?
+        .theme(theme)
         .background_color(tauri::window::Color(10, 10, 15, 0))
         .build()
         .map_err(|e| e.to_string())?;
@@ -235,14 +286,22 @@ pub fn on_demand_window_ready(app: AppHandle, window: tauri::Window) {
 
 #[cfg(test)]
 mod tests {
-    use super::immersive_dark_mode_value;
+    use super::{immersive_dark_mode_value, preferred_window_theme};
+    use tauri::Theme;
 
     #[test]
-    fn immersive_dark_mode_uses_dark_unless_light_theme() {
-        assert_eq!(immersive_dark_mode_value(None), 1);
-        assert_eq!(immersive_dark_mode_value(Some("dark")), 1);
-        assert_eq!(immersive_dark_mode_value(Some("system")), 1);
-        assert_eq!(immersive_dark_mode_value(Some("light")), 0);
-        assert_eq!(immersive_dark_mode_value(Some(" light ")), 0);
+    fn preferred_window_theme_locks_dark_or_light_and_follows_os_only_in_auto() {
+        assert_eq!(preferred_window_theme(None, None), Some(Theme::Dark));
+        assert_eq!(preferred_window_theme(Some("dark"), None), Some(Theme::Dark));
+        assert_eq!(preferred_window_theme(Some("system"), None), Some(Theme::Dark));
+        assert_eq!(preferred_window_theme(Some("adaptive"), None), Some(Theme::Dark));
+        assert_eq!(preferred_window_theme(Some("light"), None), Some(Theme::Light));
+        assert_eq!(preferred_window_theme(Some(" light "), None), Some(Theme::Light));
+        assert_eq!(preferred_window_theme(Some("auto"), None), None);
+        assert_eq!(preferred_window_theme(Some("custom"), Some("#161618")), Some(Theme::Dark));
+        assert_eq!(preferred_window_theme(Some("custom"), Some("#f5f2f0")), Some(Theme::Light));
+        assert_eq!(immersive_dark_mode_value(Some(Theme::Dark)), Some(1));
+        assert_eq!(immersive_dark_mode_value(Some(Theme::Light)), Some(0));
+        assert_eq!(immersive_dark_mode_value(None), None);
     }
 }

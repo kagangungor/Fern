@@ -70,6 +70,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
     if let Some(dock_win) = app.get_webview_window("dock") {
         init_dock_window(&app, dock_win, &mode).await;
     }
+    crate::on_demand_windows::refresh_backdrops(&app);
     crate::startup::mark("dock shown");
     crate::startup::settle("dock shown");
 }

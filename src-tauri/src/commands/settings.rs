@@ -78,6 +78,13 @@ fn apply_setting_side_effects(
         crate::i18n::refresh_tray_labels(app);
     }
 
+    if changed_keys
+        .iter()
+        .any(|k| matches!(*k, "fern-theme-mode" | "fern-theme-color"))
+    {
+        crate::on_demand_windows::sync_window_themes(app);
+    }
+
     if changed_keys.contains(&"fern-direct-flip-protection")
         && !crate::direct_flip::is_enabled(app)
     {

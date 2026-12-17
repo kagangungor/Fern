@@ -226,14 +226,17 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .iter()
         .find(|c| c.label == LAUNCHER)
         .ok_or_else(|| "launcher window missing from tauri.conf.json".to_string())?;
+    let theme = crate::on_demand_windows::configured_window_theme(app);
     let window = tauri::WebviewWindowBuilder::from_config(app, config)
         .map_err(|e| e.to_string())?
+        .theme(theme)
         .build()
         .map_err(|e| e.to_string())?;
 
-    let dark_mode: i32 = match crate::utils::get_setting_str(app, "fern-theme-mode").as_deref() {
-        Some(m) if m.trim().eq_ignore_ascii_case("light") => 0,
-        _ => 1,
+    let dark_mode: Option<i32> = match theme {
+        Some(tauri::Theme::Light) => Some(0),
+        Some(tauri::Theme::Dark) => Some(1),
+        _ => None,
     };
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
@@ -246,12 +249,14 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
                     LAUNCHER_SUBCLASS_ID,
                     0,
                 );
-                let _ = DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE,
-                    (&dark_mode as *const i32).cast(),
-                    std::mem::size_of::<i32>() as u32,
-                );
+                if let Some(dark_mode) = dark_mode {
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_USE_IMMERSIVE_DARK_MODE,
+                        (&dark_mode as *const i32).cast(),
+                        std::mem::size_of::<i32>() as u32,
+                    );
+                }
             }
         }
     });
