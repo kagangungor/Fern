@@ -403,7 +403,7 @@ const Dock = memo(function Dock() {
       // Same app pinned under another entry shape (running window vs shortcut) must not duplicate.
       if (pinnedApps.some((a) => isSameApp(a, app))) return;
       newPinned = [...pinnedApps, { ...app, is_pinned: true, is_running: false, hwnd: undefined }];
-      fetchIcon(app.path, app.name);
+      fetchIcon(app.path, app.name, undefined, app.args);
     }
     setPinnedApps(newPinned);
     await invoke('save_pinned_apps', { apps: newPinned });

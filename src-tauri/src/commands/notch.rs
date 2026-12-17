@@ -10,11 +10,8 @@ use crate::utils::*;
 use super::windows::send_win_chord;
 
 #[tauri::command]
-pub async fn set_menu_open(open: bool, rect: Option<IntRect>) {
-    MENU_IS_OPEN.store(open, Ordering::Relaxed);
-    if let Ok(mut r) = MENU_RECT.lock() {
-        *r = rect;
-    }
+pub async fn set_menu_open(window: Window, open: bool, rect: Option<IntRect>) {
+    set_window_menu_state(window.label(), open, rect);
 }
 
 fn needs_exstyle_update(current_ex: usize, noactivate_flag: usize, enable_focus: bool) -> Option<usize> {

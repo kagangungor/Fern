@@ -118,7 +118,8 @@ pub async fn set_live_thumbnails(
 ) -> Result<Vec<isize>, String> {
     let dest_hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     let client_only = client_area_only.unwrap_or(false);
-    crate::live_preview::set_live_thumbnails(&app, dest_hwnd, targets, client_only, session_id).await
+    let scale_factor = window.scale_factor().unwrap_or(1.0);
+    crate::live_preview::set_live_thumbnails(&app, dest_hwnd, targets, client_only, session_id, scale_factor).await
 }
 
 #[tauri::command]

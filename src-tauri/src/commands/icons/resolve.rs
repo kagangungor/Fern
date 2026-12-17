@@ -117,8 +117,15 @@ fn icon_from_exe_neighbourhood(exe: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hwnd: Option<isize>) -> Result<Option<String>, String> {
+pub async fn get_app_icon(
+    app: AppHandle,
+    path: String,
+    name: Option<String>,
+    hwnd: Option<isize>,
+    args: Option<String>,
+) -> Result<Option<String>, String> {
     let original_path = path.clone();
+    let is_pwa_args = args.as_deref().is_some_and(|a| a.contains("--app-id="));
     let cache_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     let cache_path = cache_dir.join("icons_cache.json");
     let cache_key = get_cache_key(&path, name.as_deref());
@@ -177,7 +184,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     } else {
         path.clone()
     };
-    if is_browser_host_process(&browser_check_path) && (hwnd.is_some() || name.is_some()) {
+    if !is_pwa_args && is_browser_host_process(&browser_check_path) && (hwnd.is_some() || name.is_some()) {
         let split = crate::utils::get_setting_str(&app, "fern-dock-split-profiles").as_deref() == Some("true")
             || crate::utils::setting_flag("fern-dock-split-profiles");
         let path_owned = browser_check_path.clone();
@@ -253,7 +260,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         if let Ok(apps) = apps_cache.lock() {
             let scanned = apps.iter().find(|a| {
                 a.icon.is_some()
-                    && (a.path == path
+                    && ((a.path == path && (!is_pwa_args || a.args == args))
                         || (match_by_name && lookup_name.as_deref().is_some_and(|n| a.name.eq_ignore_ascii_case(n))))
             });
             if let Some(scanned) = scanned {
@@ -440,6 +447,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     // Strategy 4: Extract icon from file path
     let path_clone = path.clone();
     let ck_clone = cache_key.clone();
+    let extra_args = args.clone();
     // SAFETY: Initializes STA COM with balanced `CoUninitialize`, passes NUL-terminated `path_u16` and zeroed `SHFILEINFOW` to `SHGetFileInfoW`, and destroys `shfi.hIcon` via `DestroyIcon`.
     let file_icon = tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, CoUninitialize};
@@ -448,11 +456,16 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
         
         let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let result = {
-            let (mut actual_path, args) = if path_clone.to_lowercase().ends_with(".lnk") {
+            let (mut actual_path, mut resolved_args) = if path_clone.to_lowercase().ends_with(".lnk") {
                 resolve_shortcut(&path_clone).unwrap_or((path_clone.clone(), String::new()))
             } else {
                 (path_clone.clone(), String::new())
             };
+            if resolved_args.is_empty() {
+                if let Some(a) = extra_args {
+                    resolved_args = a;
+                }
+            }
 
             // Shortcuts can have their own icon file (Firefox web apps).
             let mut icon_data = if path_clone.to_lowercase().ends_with(".lnk") {
@@ -463,14 +476,14 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
 
             // Web apps keep their icon in the browser profile.
             if icon_data.is_none() {
-                if let Some(pwa_icon_path) = find_browser_pwa_icon(&actual_path, &args) {
+                if let Some(pwa_icon_path) = find_browser_pwa_icon(&actual_path, &resolved_args) {
                     icon_data = image_file_to_base64(&pwa_icon_path);
                 }
             }
 
             // UWP shortcuts launch `explorer.exe shell:AppsFolder\<AUMID>`.
             if icon_data.is_none() {
-                if let Some(aumid) = extract_arg(&args, "shell:AppsFolder\\") {
+                if let Some(aumid) = extract_arg(&resolved_args, "shell:AppsFolder\\") {
                     icon_data = icon_from_aumid(&aumid);
                 }
             }

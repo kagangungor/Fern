@@ -53,18 +53,16 @@ pub(super) fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: window
                 }
             }
 
-            if !is_click_interactive && MENU_IS_OPEN.load(Ordering::Relaxed) {
-                if let Ok(rect) = MENU_RECT.lock() {
-                    if let Some(r) = *rect {
-                        let (css_sx, css_sy) = crate::state::get_window_css_scale(&label, scale);
-                        let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
-                        let rx = left - (5.0 * css_sx) as i32;
-                        let ry = top - (5.0 * css_sy) as i32;
-                        let rw = (right - left) + (10.0 * css_sx) as i32;
-                        let rh = (bottom - top) + (10.0 * css_sy) as i32;
-                        if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
-                            is_click_interactive = true;
-                        }
+            if !is_click_interactive {
+                if let Some(r) = menu_rect_for_window(&label) {
+                    let (css_sx, css_sy) = crate::state::get_window_css_scale(&label, scale);
+                    let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
+                    let rx = left - (5.0 * css_sx) as i32;
+                    let ry = top - (5.0 * css_sy) as i32;
+                    let rw = (right - left) + (10.0 * css_sx) as i32;
+                    let rh = (bottom - top) + (10.0 * css_sy) as i32;
+                    if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
+                        is_click_interactive = true;
                     }
                 }
             }

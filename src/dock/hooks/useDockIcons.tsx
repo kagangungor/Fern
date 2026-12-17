@@ -20,7 +20,7 @@ export function useDockIcons({ t, displayName, showToast }: UseDockIconsOptions)
   const [customIcons, setCustomIcons] = useState<Record<string, string>>({});
   const iconPickerTargetRef = useRef<string | null>(null);
 
-  const fetchIcon = async (path: string, name?: string, hwnd?: number) => {
+  const fetchIcon = async (path: string, name?: string, hwnd?: number, args?: string) => {
     if (path === 'fern-calendar') return;
     const isHost = isBrowserHost(path);
     const cacheKey =
@@ -33,6 +33,7 @@ export function useDockIcons({ t, displayName, showToast }: UseDockIconsOptions)
         path,
         name: name || null,
         hwnd: hwnd || null,
+        args: args || null,
       });
       if (icon) {
         iconRetryRef.current.markSuccess(cacheKey);
@@ -43,14 +44,14 @@ export function useDockIcons({ t, displayName, showToast }: UseDockIconsOptions)
       } else {
         const delay = iconRetryRef.current.markFailure(cacheKey, Date.now());
         if (delay !== null) {
-          setTimeout(() => fetchIcon(path, name, hwnd), delay);
+          setTimeout(() => fetchIcon(path, name, hwnd, args), delay);
         }
       }
     } catch (e) {
       console.error(`Failed to fetch icon for ${path}:`, e);
       const delay = iconRetryRef.current.markFailure(cacheKey, Date.now());
       if (delay !== null) {
-        setTimeout(() => fetchIcon(path, name, hwnd), delay);
+        setTimeout(() => fetchIcon(path, name, hwnd, args), delay);
       }
     }
   };
@@ -75,7 +76,7 @@ export function useDockIcons({ t, displayName, showToast }: UseDockIconsOptions)
     setIconsTick((tick) => tick + 1);
     pinnedApps.forEach((app) => {
       if (isBrowserHost(app.path)) {
-        fetchIcon(app.path, app.name);
+        fetchIcon(app.path, app.name, undefined, app.args);
       }
     });
   };
@@ -88,7 +89,7 @@ export function useDockIcons({ t, displayName, showToast }: UseDockIconsOptions)
       iconRetryRef.current.clear();
       setIconsTick((tick) => tick + 1);
       pinnedApps.forEach((app) =>
-        fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined),
+        fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined, undefined, app.args),
       );
     } catch (e) {
       console.error('Failed to clear icon cache:', e);
@@ -144,7 +145,7 @@ export function useDockIcons({ t, displayName, showToast }: UseDockIconsOptions)
         iconRetryRef.current.resetKey(`${app.path}-${app.hwnd}`);
       }
       setIconsTick((tick) => tick + 1);
-      fetchIcon(app.path, app.name, app.hwnd);
+      fetchIcon(app.path, app.name, app.hwnd, app.args);
     } catch (err) {
       console.error('Failed to remove custom icon:', err);
     }

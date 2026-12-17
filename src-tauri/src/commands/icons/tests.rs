@@ -171,7 +171,27 @@ mod pwa_icon_tests {
 }
 
 mod tests {
-    use super::super::process::{clear_failed_icon_logs, is_application_frame_host, record_failed_icon_once, should_try_hwnd_exe_fallback};
+    use super::super::process::{
+        clear_failed_icon_logs, get_cache_key, is_application_frame_host, record_failed_icon_once,
+        should_try_hwnd_exe_fallback,
+    };
+    use super::super::pwa::is_browser_host_process;
+
+    #[test]
+    fn browser_proxy_hosts_use_name_scoped_cache_keys() {
+        let chrome_proxy = r"C:\Program Files\Google\Chrome\Application\chrome_proxy.exe";
+        let edge_proxy = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge_proxy.exe";
+        assert!(is_browser_host_process(chrome_proxy));
+        assert!(is_browser_host_process(edge_proxy));
+        assert_eq!(
+            get_cache_key(chrome_proxy, Some("YouTube")),
+            format!("{chrome_proxy}:youtube")
+        );
+        assert_eq!(
+            get_cache_key(edge_proxy, Some("Outlook")),
+            format!("{edge_proxy}:outlook")
+        );
+    }
 
     #[test]
     fn detects_application_frame_host_and_hwnd_fallback_candidates() {

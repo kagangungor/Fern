@@ -1,4 +1,4 @@
-use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicI64, AtomicIsize}, Mutex, OnceLock};
+use std::sync::{atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicI64, AtomicIsize, Ordering}, Mutex, OnceLock};
 use std::sync::mpsc::Sender;
 use std::collections::HashMap;
 use crate::types::{SystemCommand, IntRect, AppInfo, MediaInfo};
@@ -171,6 +171,43 @@ pub static MONITOR_SYNC_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 pub static MENU_IS_OPEN: AtomicBool = AtomicBool::new(false);
 pub static MENU_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
+pub static MENU_OWNER_LABEL: Mutex<Option<String>> = Mutex::new(None);
+
+/// Updates dock menu open state and hit-test rect scoped to `owner_label`.
+/// Closing from a window that does not own the currently open menu is ignored so
+/// switching menus across monitors cannot race and dismiss the newly opened menu.
+pub fn set_window_menu_state(owner_label: &str, open: bool, rect: Option<IntRect>) {
+    if let Ok(mut owner) = MENU_OWNER_LABEL.lock() {
+        if open {
+            *owner = Some(owner_label.to_string());
+            if let Ok(mut r) = MENU_RECT.lock() {
+                *r = rect;
+            }
+            MENU_IS_OPEN.store(true, Ordering::Relaxed);
+        } else if owner.is_none() || owner.as_deref() == Some(owner_label) {
+            *owner = None;
+            if let Ok(mut r) = MENU_RECT.lock() {
+                *r = None;
+            }
+            MENU_IS_OPEN.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Returns the active menu rect only for the dock window that owns the open menu.
+pub fn menu_rect_for_window(label: &str) -> Option<IntRect> {
+    if !MENU_IS_OPEN.load(Ordering::Relaxed) {
+        return None;
+    }
+    let matches_owner = MENU_OWNER_LABEL
+        .lock()
+        .ok()
+        .is_some_and(|owner| owner.as_deref() == Some(label));
+    if !matches_owner {
+        return None;
+    }
+    MENU_RECT.lock().ok().and_then(|r| *r)
+}
 pub static DOCK_IS_DRAGGING: AtomicBool = AtomicBool::new(false);
 pub static ICON_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 
@@ -310,5 +347,31 @@ mod overlay_mode_tests {
 
         clear_window_state(label);
         assert!(notch_overlap_rect(label).is_none());
+    }
+
+    #[test]
+    fn menu_state_is_scoped_to_owner_window_and_ignores_other_window_close() {
+        let rect_a = IntRect { x: 100, y: 800, width: 200, height: 260 };
+        let rect_b = IntRect { x: 400, y: 820, width: 200, height: 260 };
+        let tuple = |r: IntRect| (r.x, r.y, r.width, r.height);
+
+        set_window_menu_state("dock", true, Some(rect_a));
+        assert_eq!(menu_rect_for_window("dock").map(tuple), Some(tuple(rect_a)));
+        assert!(menu_rect_for_window("dock-mon2").is_none());
+
+        // Switching menu to another monitor transfers ownership.
+        set_window_menu_state("dock-mon2", true, Some(rect_b));
+        assert!(menu_rect_for_window("dock").is_none());
+        assert_eq!(menu_rect_for_window("dock-mon2").map(tuple), Some(tuple(rect_b)));
+
+        // Stale close from previous monitor must not dismiss the new monitor's menu.
+        set_window_menu_state("dock", false, None);
+        assert!(MENU_IS_OPEN.load(Ordering::Relaxed));
+        assert_eq!(menu_rect_for_window("dock-mon2").map(tuple), Some(tuple(rect_b)));
+
+        // Owner close clears menu state.
+        set_window_menu_state("dock-mon2", false, None);
+        assert!(!MENU_IS_OPEN.load(Ordering::Relaxed));
+        assert!(menu_rect_for_window("dock-mon2").is_none());
     }
 }

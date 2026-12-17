@@ -130,7 +130,13 @@ pub(super) fn resolve_live_exe_for_hwnd(hwnd_raw: isize) -> Option<String> {
 pub(super) fn get_cache_key(path: &str, name: Option<&str>) -> String {
     let path_lc = path.to_lowercase();
     let name_lc = name.map(|n| n.to_lowercase()).unwrap_or_default();
-    if path_lc.contains("msedge.exe") || path_lc.contains("chrome.exe") || path_lc.contains("brave.exe") || path_lc.contains("applicationframehost.exe") {
+    if path_lc.contains("msedge.exe")
+        || path_lc.contains("msedge_proxy.exe")
+        || path_lc.contains("chrome.exe")
+        || path_lc.contains("chrome_proxy.exe")
+        || path_lc.contains("brave.exe")
+        || path_lc.contains("applicationframehost.exe")
+    {
         format!("{}:{}", path, name_lc)
     } else {
         path.to_string()

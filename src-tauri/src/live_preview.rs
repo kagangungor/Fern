@@ -24,8 +24,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const HOST_CLASS_NAME: PCWSTR = w!("FernLivePreviewHost");
-/// Ellipse diameter for `CreateRoundRectRgn` matching `.preview-surface` `border-radius: 8px`.
-const CORNER_DIAMETER_PX: i32 = 16;
+/// Base CSS ellipse diameter for `CreateRoundRectRgn` matching `.preview-surface` `border-radius: 8px`.
+const CORNER_DIAMETER_CSS_PX: i32 = 16;
+
+fn corner_diameter_for_scale(scale_factor: f64) -> i32 {
+    if !scale_factor.is_finite() || scale_factor <= 0.0 {
+        return CORNER_DIAMETER_CSS_PX;
+    }
+    ((CORNER_DIAMETER_CSS_PX as f64 * scale_factor).round() as i32).max(2)
+}
 /// Full-opacity alpha for the layered host window so DWM thumbnail opacity alone
 /// controls the 120ms fade-out without attenuating live previews.
 const HOST_LAYERED_ALPHA: u8 = 255;
@@ -58,7 +65,7 @@ struct HostState {
     thumbnails: HashMap<(isize, isize), ThumbnailRecord>,
     host_windows: HashMap<isize, isize>,
     host_rects: HashMap<isize, RECT>,
-    host_region_rects: HashMap<isize, Vec<RECT>>,
+    host_region_rects: HashMap<isize, (Vec<RECT>, i32)>,
     host_visible: HashMap<isize, bool>,
     active_session: u64,
     dismissed_session: u64,
@@ -173,7 +180,7 @@ fn ensure_host_window(state: &mut HostState, dest_hwnd_val: isize) -> Result<HWN
     Ok(host_hwnd)
 }
 
-fn apply_host_region(host_hwnd: HWND, rects: &[RECT]) {
+fn apply_host_region(host_hwnd: HWND, rects: &[RECT], corner_diameter: i32) {
     if rects.is_empty() {
         return;
     }
@@ -186,8 +193,8 @@ fn apply_host_region(host_hwnd: HWND, rects: &[RECT]) {
                 r.top,
                 r.right + 1,
                 r.bottom + 1,
-                CORNER_DIAMETER_PX,
-                CORNER_DIAMETER_PX,
+                corner_diameter,
+                corner_diameter,
             );
             if rgn.is_invalid() {
                 continue;
@@ -281,6 +288,7 @@ fn handle_set_thumbnails(
     targets: Vec<LiveThumbnailTarget>,
     client_area_only: bool,
     session_id: Option<u64>,
+    scale_factor: f64,
 ) -> Result<Vec<isize>, String> {
     if !should_accept_set_session(
         &mut state.active_session,
@@ -477,10 +485,12 @@ fn handle_set_thumbnails(
     }
 
     if !fitted_rects.is_empty() {
-        let region_changed = state.host_region_rects.get(&dest_hwnd_val) != Some(&fitted_rects);
+        let corner_diameter = corner_diameter_for_scale(scale_factor);
+        let region_key = (fitted_rects, corner_diameter);
+        let region_changed = state.host_region_rects.get(&dest_hwnd_val) != Some(&region_key);
         if region_changed {
-            apply_host_region(host_hwnd, &fitted_rects);
-            state.host_region_rects.insert(dest_hwnd_val, fitted_rects);
+            apply_host_region(host_hwnd, &region_key.0, region_key.1);
+            state.host_region_rects.insert(dest_hwnd_val, region_key);
         }
         set_host_visible(state, dest_hwnd_val, host_hwnd, true);
     } else {
@@ -558,6 +568,7 @@ pub async fn set_live_thumbnails(
     targets: Vec<LiveThumbnailTarget>,
     client_area_only: bool,
     session_id: Option<u64>,
+    scale_factor: f64,
 ) -> Result<Vec<isize>, String> {
     if !is_composition_enabled() {
         return Err("DWM composition is not enabled".to_string());
@@ -572,6 +583,7 @@ pub async fn set_live_thumbnails(
                 targets,
                 client_area_only,
                 session_id,
+                scale_factor,
             )
         });
         let _ = tx.send(res);
@@ -668,6 +680,17 @@ mod tests {
         assert_ne!(style.0 & WS_EX_NOACTIVATE.0, 0, "WS_EX_NOACTIVATE is required so previews never steal focus");
         assert_ne!(style.0 & WS_EX_TOOLWINDOW.0, 0, "WS_EX_TOOLWINDOW hides the host from Alt+Tab and taskbar");
         assert_ne!(style.0 & WS_EX_TOPMOST.0, 0, "WS_EX_TOPMOST keeps live thumbnails above the topmost dock");
+    }
+
+    #[test]
+    fn corner_diameter_scales_with_dpi_and_guards_invalid_values() {
+        assert_eq!(corner_diameter_for_scale(1.0), 16);
+        assert_eq!(corner_diameter_for_scale(1.25), 20);
+        assert_eq!(corner_diameter_for_scale(1.5), 24);
+        assert_eq!(corner_diameter_for_scale(2.0), 32);
+        assert_eq!(corner_diameter_for_scale(0.0), 16);
+        assert_eq!(corner_diameter_for_scale(-1.0), 16);
+        assert_eq!(corner_diameter_for_scale(f64::NAN), 16);
     }
 
     #[test]

@@ -52,7 +52,7 @@ interface UseDockWindowBridgeOptions {
   windowsPollMs: number | null;
   refreshDockMode: () => void;
   loadInitialSettings: () => Promise<void>;
-  fetchIcon: (path: string, name?: string, hwnd?: number) => Promise<void>;
+  fetchIcon: (path: string, name?: string, hwnd?: number, args?: string) => Promise<void>;
   pruneWindowIcons: (running: AppInfo[]) => void;
   pollWindowsRef: React.MutableRefObject<() => void>;
   pinnedItemsRef: React.MutableRefObject<AppInfo[]>;
@@ -290,7 +290,9 @@ export function useDockWindowBridge({
 
       const pinned = await invoke<AppInfo[]>('load_pinned_apps');
       setPinnedApps(pinned.map((a) => ({ ...a, is_pinned: true })));
-      pinned.forEach((app) => fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined));
+      pinned.forEach((app) =>
+        fetchIcon(app.path, isBrowserHost(app.path) ? app.name : undefined, undefined, app.args),
+      );
 
       // Warm the installed apps cache so the add-app popup opens with data.
       invoke<AppInfo[]>('get_installed_apps').catch(() => {});
@@ -385,7 +387,7 @@ export function useDockWindowBridge({
 
       pruneWindowIcons(running);
 
-      running.forEach((app) => fetchIcon(app.path, app.name, app.hwnd));
+      running.forEach((app) => fetchIcon(app.path, app.name, app.hwnd, app.args));
     };
 
     pollWindowsRef.current = poll;

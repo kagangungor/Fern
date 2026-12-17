@@ -247,7 +247,7 @@ export function AddAppPopup({
         Promise.all(
           targets.map(async (app) => {
             try {
-              const icon = await invoke<string | null>("get_app_icon", { path: app.path, name: app.name });
+              const icon = await invoke<string | null>("get_app_icon", { path: app.path, name: app.name, args: app.args || null });
               return [app.path, icon] as const;
             } catch (err) {
               console.error(err);

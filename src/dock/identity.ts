@@ -3,7 +3,14 @@ import type { AppInfo, AppMediaSession } from './types';
 
 // Browser hosts (Edge/Chrome/Brave/ApplicationFrameHost) run every PWA/UWP window, so the
 // title is part of the identity or two PWAs would merge into one item.
-export const HOST_PROCESSES = ['msedge.exe', 'chrome.exe', 'brave.exe', 'applicationframehost.exe'];
+export const HOST_PROCESSES = [
+  'msedge.exe',
+  'msedge_proxy.exe',
+  'chrome.exe',
+  'chrome_proxy.exe',
+  'brave.exe',
+  'applicationframehost.exe',
+];
 
 export function isBrowserHost(path: string) {
   const p = path.toLowerCase();

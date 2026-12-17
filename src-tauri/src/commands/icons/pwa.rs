@@ -57,7 +57,13 @@ pub fn is_aumid_path(path: &str) -> bool {
 
 pub(crate) fn is_browser_host_process(path: &str) -> bool {
     let p = path.to_lowercase();
-    p.contains("msedge.exe") || p.contains("chrome.exe") || p.contains("brave.exe") || p.contains("vivaldi.exe") || p.contains("firefox.exe")
+    p.contains("msedge.exe")
+        || p.contains("msedge_proxy.exe")
+        || p.contains("chrome.exe")
+        || p.contains("chrome_proxy.exe")
+        || p.contains("brave.exe")
+        || p.contains("vivaldi.exe")
+        || p.contains("firefox.exe")
 }
 
 pub(in crate::commands) fn browser_window_profile(hwnd: HWND, path: &str) -> Option<crate::utils::BrowserProfile> {

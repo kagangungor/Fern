@@ -127,19 +127,17 @@ pub(super) fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32:
                                 }
                             }
 
-                            if !is_click_interactive && MENU_IS_OPEN.load(Ordering::Relaxed) {
-                                if let Ok(rect) = MENU_RECT.lock() {
-                                    if let Some(r) = *rect {
-                                        let scale = dock_win.scale_factor().unwrap_or(1.0);
-                                        let (css_sx, css_sy) = crate::state::get_window_css_scale("dock", scale);
-                                        let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
-                                        let rx = left - (5.0 * css_sx) as i32;
-                                        let ry = top - (5.0 * css_sy) as i32;
-                                        let rw = (right - left) + (10.0 * css_sx) as i32;
-                                        let rh = (bottom - top) + (10.0 * css_sy) as i32;
-                                        if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
-                                            is_click_interactive = true;
-                                        }
+                            if !is_click_interactive {
+                                if let Some(r) = menu_rect_for_window("dock") {
+                                    let scale = dock_win.scale_factor().unwrap_or(1.0);
+                                    let (css_sx, css_sy) = crate::state::get_window_css_scale("dock", scale);
+                                    let (left, top, right, bottom) = css_rect_to_physical_bounds_xy(win_pos.x, win_pos.y, r, css_sx, css_sy);
+                                    let rx = left - (5.0 * css_sx) as i32;
+                                    let ry = top - (5.0 * css_sy) as i32;
+                                    let rw = (right - left) + (10.0 * css_sx) as i32;
+                                    let rh = (bottom - top) + (10.0 * css_sy) as i32;
+                                    if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
+                                        is_click_interactive = true;
                                     }
                                 }
                             }
