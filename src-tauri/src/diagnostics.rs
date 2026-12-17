@@ -26,13 +26,29 @@ pub fn init() {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let _ = LOG_DIR.set(dir);
+    let _ = LOG_DIR.set(dir.clone());
+    remove_stale_report(&dir, env!("CARGO_PKG_VERSION"));
     install_panic_hook();
     log(&format!(
         "---- Fern {} starting (pid {}) ----",
         env!("CARGO_PKG_VERSION"),
         std::process::id()
     ));
+}
+
+fn report_matches_version(content: &str, version: &str) -> bool {
+    content
+        .lines()
+        .take(8)
+        .any(|line| line.trim().strip_prefix("Fern:").map(str::trim) == Some(version))
+}
+
+fn remove_stale_report(dir: &std::path::Path, current_version: &str) {
+    let path = dir.join(REPORT_FILE);
+    let Ok(content) = fs::read_to_string(&path) else { return };
+    if !report_matches_version(&content, current_version) {
+        let _ = fs::remove_file(&path);
+    }
 }
 
 pub fn log_dir() -> Option<PathBuf> {
@@ -146,6 +162,16 @@ fn windows_version() -> String {
         .map(|v| v.to_string())
         .unwrap_or_default();
     format!("{name} {display} (build {build}.{ubr})")
+}
+
+fn windows_theme() -> String {
+    const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let label = |name: &str| match reg_value(KEY, name).as_deref() {
+        Some("0x0") | Some("0") => "dark",
+        Some("0x1") | Some("1") => "light",
+        _ => "unknown",
+    };
+    format!("apps={}, system={}", label("AppsUseLightTheme"), label("SystemUsesLightTheme"))
 }
 
 fn gpu_names() -> String {
@@ -262,7 +288,9 @@ pub fn build_report(app: &AppHandle) -> String {
         "Fern diagnostics\n\
          ==================\n\
          Fern: {version}\n\
+         Generated: {generated}\n\
          Windows: {windows}\n\
+         Windows theme: {windows_theme}\n\
          WebView2: {webview}\n\
          WebView2 GPU: {webview_gpu}\n\
          GPU: {gpu}\n\
@@ -276,7 +304,9 @@ pub fn build_report(app: &AppHandle) -> String {
          Settings:\n{settings}\n\n\
          Recent log:\n{log}\n",
         version = env!("CARGO_PKG_VERSION"),
+        generated = chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
         windows = windows_version(),
+        windows_theme = windows_theme(),
         webview = tauri::webview_version().unwrap_or_else(|_| "unknown".into()),
         webview_gpu = webview_gpu,
         gpu = gpu_names(),
@@ -296,4 +326,35 @@ pub fn build_report(app: &AppHandle) -> String {
         let _ = fs::write(dir.join(REPORT_FILE), &report);
     }
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{remove_stale_report, report_matches_version, REPORT_FILE};
+
+    #[test]
+    fn report_matches_version_checks_header_exact_version() {
+        let report = "Fern diagnostics\n==================\nFern: 2.4.0\nGenerated: 2026-12-17 07:30:00\n";
+        assert!(report_matches_version(report, "2.4.0"));
+        assert!(!report_matches_version(report, "2.4.1"));
+        assert!(!report_matches_version(report, "2.1.3"));
+        assert!(!report_matches_version("empty", "2.4.0"));
+    }
+
+    #[test]
+    fn remove_stale_report_deletes_only_mismatched_version() {
+        let dir = std::env::temp_dir().join(format!("fern-diag-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(REPORT_FILE);
+
+        std::fs::write(&path, "Fern diagnostics\n==================\nFern: 2.1.3\n").unwrap();
+        remove_stale_report(&dir, "2.4.0");
+        assert!(!path.exists());
+
+        std::fs::write(&path, "Fern diagnostics\n==================\nFern: 2.4.0\n").unwrap();
+        remove_stale_report(&dir, "2.4.0");
+        assert!(path.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

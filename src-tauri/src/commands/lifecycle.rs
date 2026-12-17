@@ -97,8 +97,9 @@ pub async fn get_diagnostics(app: AppHandle) -> String {
 }
 
 #[tauri::command]
-pub fn open_log_folder() -> Result<(), String> {
+pub async fn open_log_folder(app: AppHandle) -> Result<(), String> {
     let dir = crate::diagnostics::log_dir().ok_or_else(|| "No log folder yet".to_string())?;
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::diagnostics::build_report(&app)).await;
     std::process::Command::new("explorer")
         .arg(&dir)
         .spawn()
