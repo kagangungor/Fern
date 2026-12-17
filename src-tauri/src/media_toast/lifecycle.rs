@@ -90,6 +90,7 @@ pub fn close_all(app: &AppHandle) {
         clear_label_tracking(&label);
         if let Some(win) = app.get_webview_window(&label) {
             if let Ok(hwnd) = win.hwnd() {
+                // SAFETY: `hwnd` comes from a live toast `WebviewWindow`; `cloak_off` is a stack-owned `u32` matching `size_of::<u32>()` for `DWMWA_CLOAK`.
                 unsafe {
                     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
                     use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
@@ -226,6 +227,7 @@ pub fn hide_media_toast_window(app: AppHandle, label: String, generation: u64) {
 
     if let Some(win) = app.get_webview_window(&label) {
         if let Ok(hwnd) = win.hwnd() {
+            // SAFETY: `hwnd` comes from a live toast `WebviewWindow`; `cloak_off` is a stack-owned `u32` matching `size_of::<u32>()` for `DWMWA_CLOAK`.
             unsafe {
                 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
                 use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};

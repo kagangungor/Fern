@@ -93,6 +93,7 @@ pub(in crate::services) fn apply_capture_ui_state(app: &AppHandle, active: bool)
             if active {
                 crate::utils::set_window_click_through(&win, true);
                 if let Ok(hwnd) = win.hwnd() {
+                    // SAFETY: `hwnd` belongs to a live Tauri `WebviewWindow`; `ShowWindow(SW_HIDE)` is safe on valid handles.
                     unsafe {
                         use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
                         let _ = ShowWindow(hwnd, SW_HIDE);
@@ -102,6 +103,7 @@ pub(in crate::services) fn apply_capture_ui_state(app: &AppHandle, active: bool)
                 position_notch_window(&win);
                 if should_show_notch {
                     if let Ok(hwnd) = win.hwnd() {
+                        // SAFETY: `hwnd` belongs to a live Tauri `WebviewWindow`; `ShowWindow(SW_SHOWNOACTIVATE)` is safe on valid handles.
                         unsafe {
                             use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
                             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);

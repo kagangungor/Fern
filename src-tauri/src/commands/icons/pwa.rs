@@ -86,17 +86,21 @@ pub(super) fn icon_from_resource(location: &str) -> Option<String> {
     }
     let wide: Vec<u16> = file.encode_utf16().chain(std::iter::once(0)).collect();
     let mut large = HICON::default();
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `&mut large` is a valid stack `HICON` out-parameter.
     let count = unsafe { ExtractIconExW(windows::core::PCWSTR(wide.as_ptr()), index, Some(&mut large), None, 1) };
     if count == 0 || large.is_invalid() {
         return None;
     }
+    // SAFETY: `large` is a valid `HICON` returned by `ExtractIconExW`.
     let icon = unsafe { icon_to_base64(large) };
+    // SAFETY: `large` is owned by this function from `ExtractIconExW` and destroyed once.
     let _ = unsafe { DestroyIcon(large) };
     icon
 }
 
 /// Icon for a shell app id via shell:AppsFolder (SHGetFileInfoW can't do these).
 pub(super) fn icon_from_aumid(aumid: &str) -> Option<String> {
+    // SAFETY: Caller has initialized COM on this thread and `wide` is a NUL-terminated UTF-16 shell parsing name.
     unsafe {
         use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName};
 
@@ -126,6 +130,7 @@ pub(in crate::commands) fn find_aumid_by_family(family: &str) -> Option<String> 
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SHGetKnownFolderIDList, FOLDERID_AppsFolder, SHGetDesktopFolder, IShellFolder, IEnumIDList, SHGetNameFromIDList, ILCombine, ILFree, SIGDN_DESKTOPABSOLUTEPARSING, SHCONTF_FOLDERS, SHCONTF_NONFOLDERS};
 
+    // SAFETY: Caller has initialized COM on this thread; every PIDL from `SHGetKnownFolderIDList`/`Next`/`ILCombine` is null-checked and freed with `CoTaskMemFree`/`ILFree`.
     unsafe {
         let pidl_apps = SHGetKnownFolderIDList(&FOLDERID_AppsFolder, 0, None).ok()?;
         let result = (|| -> Option<String> {
@@ -224,6 +229,7 @@ pub(crate) fn is_browser_pwa_aumid(id: &str) -> bool {
     id.contains('!') || id.contains("_crx_") || browser_web_app_id_from_aumid(id).is_some()
 }
 
+// SAFETY: Caller has initialized COM on this thread; `GetWindowThreadProcessId` validates `hwnd` and writes to stack `&mut pid`.
 pub(super) unsafe fn pwa_icon_for_window(hwnd: HWND, process_path: &str) -> Option<String> {
     // The window's own AUMID is the most reliable, the command line isn't (Edge reuses its browser process).
     match crate::utils::get_window_app_user_model_id(hwnd) {
@@ -395,6 +401,7 @@ pub(super) fn url_shortcut_icon(path: &str) -> Option<String> {
             }
         }
     }
+    // SAFETY: `wide` is NUL-terminated UTF-16, `&mut large` is a stack out-parameter, and any returned `HICON` is destroyed with `DestroyIcon`.
     unsafe {
         use windows::Win32::UI::Shell::ExtractIconExW;
         use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};

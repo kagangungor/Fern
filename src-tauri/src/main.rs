@@ -66,6 +66,7 @@ use crate::utils::*;
 use crate::services::*;
 use crate::commands::*;
 
+// SAFETY: Installed via `SetConsoleCtrlHandler`; runs on a Windows control-handler thread and only updates atomics and taskbar visibility before returning `BOOL(0)`.
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
         SHUTTING_DOWN.store(true, Ordering::SeqCst);
@@ -101,11 +102,13 @@ fn main() {
 
     startup::begin();
 
+    // SAFETY: `ctrl_handler` has static lifetime and matches the `PHANDLER_ROUTINE` calling convention.
     unsafe {
         let _ = SetConsoleCtrlHandler(Some(ctrl_handler), true);
     }
 
     // Single-instance enforcement
+    // SAFETY: `mutex_name` and `event_name` are NUL-terminated UTF-16 buffers valid across the Win32 calls; handles are closed on duplicate exit or kept alive in statics for process lifetime.
     unsafe {
         use windows::Win32::System::Threading::{CreateMutexW, CreateEventW, OpenEventW, SetEvent, SYNCHRONIZATION_ACCESS_RIGHTS};
         use windows::Win32::Foundation::{GetLastError, CloseHandle};
@@ -482,6 +485,7 @@ fn main() {
                         use windows::Win32::Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0};
                         let h_event = HANDLE(h_event as *mut _);
                         loop {
+                            // SAFETY: `h_event` is a valid non-null event `HANDLE` created at startup and kept open for the process lifetime.
                             let result = unsafe { WaitForSingleObject(h_event, INFINITE) };
                             if result == WAIT_OBJECT_0 {
                                 crate::on_demand_windows::open(&app_handle, crate::on_demand_windows::SETTINGS);

@@ -298,6 +298,7 @@ pub(super) fn monitor_for_toast_label(app: &AppHandle, label: &str) -> Option<Mo
 }
 
 pub(super) fn monitor_work_bottom(ml: i32, mt: i32, mw: i32, mh: i32) -> i32 {
+    // SAFETY: `hmon` is checked via `!is_invalid()` before calling `GetMonitorInfoW` with a stack-owned `MONITORINFO` whose `cbSize` is set.
     unsafe {
         use windows::Win32::Graphics::Gdi::{
             GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,

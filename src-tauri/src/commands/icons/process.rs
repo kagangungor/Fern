@@ -64,6 +64,7 @@ fn find_uwp_child_exe_path(host_hwnd: HWND, host_pid: u32) -> Option<String> {
         fallback_pid: Option<u32>,
     }
 
+    // SAFETY: Invoked synchronously by `EnumChildWindows` with `lparam` pointing to the caller's live stack `Search` and a valid `child` `HWND`.
     unsafe extern "system" fn enum_child_proc(
         child: HWND,
         lparam: LPARAM,
@@ -92,6 +93,7 @@ fn find_uwp_child_exe_path(host_hwnd: HWND, host_pid: u32) -> Option<String> {
         preferred_pid: None,
         fallback_pid: None,
     };
+    // SAFETY: `search` lives on the stack across synchronous `EnumChildWindows` and is only mutated by `enum_child_proc` on this thread.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
         let _ = EnumChildWindows(
@@ -113,6 +115,7 @@ pub(super) fn resolve_live_exe_for_hwnd(hwnd_raw: isize) -> Option<String> {
         return None;
     }
     let mut pid = 0u32;
+    // SAFETY: `hwnd` was checked non-null and `&mut pid` is a valid stack out-parameter.
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }

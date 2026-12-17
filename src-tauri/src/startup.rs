@@ -18,6 +18,7 @@ static START: OnceLock<Instant> = OnceLock::new();
 static SETTLED: AtomicBool = AtomicBool::new(false);
 
 fn set_priority(class: PROCESS_CREATION_FLAGS) {
+    // SAFETY: `GetCurrentProcess` returns a valid pseudo-handle for the current process.
     unsafe {
         let _ = SetPriorityClass(GetCurrentProcess(), class);
     }

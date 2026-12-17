@@ -136,6 +136,7 @@ pub(super) fn launch_path_inner(path: &str, args: Option<&str>, elevate: bool) {
         }
     }
     const SE_ERR_ACCESSDENIED: usize = 5;
+    // SAFETY: `_com` initializes STA COM on this thread, and every `PCWSTR` passed to `ShellExecuteW` points to a live NUL-terminated UTF-16 `Vec<u16>` or null.
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;

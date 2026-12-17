@@ -81,6 +81,7 @@ pub fn app_media_control(app_id: String, action: String) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn open_media_source_app() {
+    // SAFETY: `h_app_id` is a valid NUL-terminated `HSTRING`, `hwnd` is validated before Win32 calls, and `data` stays alive on the stack across synchronous `EnumWindows`.
     unsafe {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
         use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE, IsIconic, IsWindowVisible, FindWindowW, EnumWindows, GetWindowThreadProcessId};
@@ -117,6 +118,7 @@ pub fn open_media_source_app() {
 
         struct EnumData { process_name: String, found_hwnd: Option<HWND> }
 
+        // SAFETY: Invoked synchronously by `EnumWindows` with `lparam` pointing to the caller's live stack `EnumData` and a valid `HWND`.
         unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
             let data = &mut *(lparam.0 as *mut EnumData);
             if !IsWindowVisible(hwnd).as_bool() {
@@ -137,6 +139,7 @@ pub fn open_media_source_app() {
         }
 
         let mut data = EnumData { process_name, found_hwnd: None };
+        // SAFETY: `data` outlives the synchronous `EnumWindows` call and is only accessed by `enum_callback` on this thread.
         let callback: unsafe extern "system" fn(HWND, LPARAM) -> windows::core::BOOL = enum_callback;
         let _ = EnumWindows(Some(callback), LPARAM(&mut data as *mut EnumData as isize));
 

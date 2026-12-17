@@ -20,6 +20,7 @@ fn ancestor_owner() -> (Option<u64>, Option<u32>, Option<u64>) {
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER};
 
     let mut parents: HashMap<u32, (u32, String)> = HashMap::new();
+    // SAFETY: Initializes `PROCESSENTRY32W::dwSize` before iterating the toolhelp snapshot and closes `snapshot` via `CloseHandle`.
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return (None, None, None);
@@ -48,6 +49,7 @@ fn ancestor_owner() -> (Option<u64>, Option<u32>, Option<u64>) {
         chain: Vec<u32>,
         found: Vec<(usize, u64)>,
     }
+    // SAFETY: `EnumWindows` callback; `lparam` points to the stack-owned `Search` struct for the synchronous enumeration.
     unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let search = &mut *(lparam.0 as *mut Search);
         if IsWindowVisible(hwnd).as_bool() && GetWindow(hwnd, GW_OWNER).map(|o| o.0.is_null()).unwrap_or(true) {
@@ -60,6 +62,7 @@ fn ancestor_owner() -> (Option<u64>, Option<u32>, Option<u64>) {
         BOOL(1)
     }
     let mut search = Search { chain, found: Vec::new() };
+    // SAFETY: `search` lives on the stack for the synchronous duration of `EnumWindows`.
     unsafe {
         let _ = EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize));
     }

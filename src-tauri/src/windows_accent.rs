@@ -37,6 +37,7 @@ fn backup_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn read_value(key: &str, name: &str, binary: bool) -> Saved {
+    // SAFETY: `key_w` and `name_w` are NUL-terminated UTF-16, `buf` matches `size`, and `hkey` is closed before returning.
     unsafe {
         let key_w = wide(key);
         let name_w = wide(name);
@@ -61,6 +62,7 @@ fn read_value(key: &str, name: &str, binary: bool) -> Saved {
 }
 
 fn write_value(key: &str, name: &str, value: &Saved) -> bool {
+    // SAFETY: `key_w` and `name_w` are NUL-terminated UTF-16, value slices are valid byte buffers, and `hkey` is closed before returning.
     unsafe {
         let key_w = wide(key);
         let name_w = wide(name);
@@ -111,6 +113,7 @@ fn broadcast() {
         *guard = Some(std::time::Instant::now());
     }
     let setting = wide("ImmersiveColorSet");
+    // SAFETY: `setting` is a NUL-terminated UTF-16 string and `&mut result` is stack-owned for synchronous `SendMessageTimeoutW`.
     unsafe {
         let mut result = 0usize;
         let _ = SendMessageTimeoutW(

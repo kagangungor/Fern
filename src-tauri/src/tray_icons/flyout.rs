@@ -56,7 +56,9 @@ fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
                 on_button = true;
                 break;
             }
+            // SAFETY: `el` is a live COM `IUIAutomationElement` returned by `GetFocusedElement` on this MTA thread.
             let id = unsafe { el.CurrentAutomationId() }.map(|s| s.to_string()).unwrap_or_default();
+            // SAFETY: `el` is a live COM `IUIAutomationElement` returned by `GetFocusedElement` on this MTA thread.
             let name = unsafe { el.CurrentName() }.map(|s| s.to_string()).unwrap_or_default();
             focused_desc = format!("{id}|{name}");
         }
@@ -479,6 +481,7 @@ pub fn schedule_taskbar_layout_refresh() {
             .map(|&hwnd| (hwnd, unsafe { GetWindowLongA(hwnd, GWL_EXSTYLE) }))
             .collect();
         for &(hwnd, ex) in &originals {
+            // SAFETY: `hwnd` is an Explorer taskbar handle from `all_taskbars`; makes it layered alpha-0 and shows it without activation.
             unsafe {
                 SetWindowLongA(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
                 let _ = SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 0, LWA_ALPHA);
@@ -487,6 +490,7 @@ pub fn schedule_taskbar_layout_refresh() {
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
         for &(hwnd, ex) in &originals {
+            // SAFETY: `hwnd` is an Explorer taskbar handle whose original extended style `ex` is restored after hiding.
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 SetWindowLongA(hwnd, GWL_EXSTYLE, ex);

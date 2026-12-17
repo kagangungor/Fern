@@ -48,6 +48,7 @@ fn generic_exe_icon() -> Option<&'static str> {
     use std::sync::OnceLock;
     static GENERIC: OnceLock<Option<String>> = OnceLock::new();
     GENERIC
+        // SAFETY: `name` is NUL-terminated UTF-16, `shfi` is zero-initialized with matching size, `hIcon` is destroyed via `DestroyIcon`, and COM uninit is balanced.
         .get_or_init(|| unsafe {
             use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
             use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
@@ -87,9 +88,12 @@ fn icon_from_exe_neighbourhood(exe: &str) -> Option<String> {
 
     let wide: Vec<u16> = exe.encode_utf16().chain(std::iter::once(0)).collect();
     let mut large = HICON::default();
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `&mut large` is a valid stack `HICON` out-parameter.
     let extracted = unsafe { ExtractIconExW(windows::core::PCWSTR(wide.as_ptr()), 0, Some(&mut large), None, 1) };
     if extracted > 0 && !large.is_invalid() {
+        // SAFETY: `large` is a valid `HICON` returned by `ExtractIconExW`.
         let icon = unsafe { icon_to_base64(large) };
+        // SAFETY: `large` is owned by this function from `ExtractIconExW` and destroyed once.
         let _ = unsafe { DestroyIcon(large) };
         if let Some(icon) = icon.filter(|i| !is_generic_icon(i)) {
             return Some(icon);
@@ -147,6 +151,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     if let Some(h) = hwnd {
         let path_lc = path.to_lowercase();
         if path_lc.ends_with("\\javaw.exe") || path_lc.ends_with("\\java.exe") {
+            // SAFETY: `h_hwnd` is queried with `SMTO_ABORTIFHUNG` and stack `&mut res`; any borrowed `HICON` is checked valid before `icon_to_base64` and not destroyed.
             let icon = tauri::async_runtime::spawn_blocking(move || unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{GetClassLongPtrW, GCLP_HICON, WM_GETICON, ICON_BIG, SendMessageTimeoutW, SMTO_ABORTIFHUNG};
                 let h_hwnd = HWND(h as *mut _);
@@ -270,6 +275,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
 
     if !is_browser_host_process(&browser_check_path) || name.is_none() {
         let path_for_pin = path.clone();
+        // SAFETY: Initializes MTA COM on this blocking worker thread and balances `CoUninitialize` only when `CoInitializeEx` succeeds.
         let pin_icon = tauri::async_runtime::spawn_blocking(move || unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};
             let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
@@ -320,11 +326,13 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     if aumid_opt.is_some() || packaged_exe {
         let path_owned = path.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
+            // SAFETY: Initializes STA COM on this blocking worker thread before Shell COM calls.
             let com_ok = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED).is_ok() };
             let icon = match aumid_opt {
                 Some(aumid) => icon_from_aumid(&aumid),
                 None => packaged_exe_icon(&path_owned),
             };
+            // SAFETY: Balances the matching successful `CoInitializeEx` on this thread after Shell COM objects are dropped.
             if com_ok { unsafe { windows::Win32::System::Com::CoUninitialize(); } }
             icon
         }).await.unwrap_or(None);
@@ -339,6 +347,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     // Strategy 3: Extract icon from live window HWND
     if let Some(h) = hwnd {
         let path_owned = path.clone();
+        // SAFETY: Runs on a blocking worker thread; `h_hwnd` is queried with `SMTO_ABORTIFHUNG` and borrowed `HICON` handles are checked valid before `icon_to_base64`.
         let result = tauri::async_runtime::spawn_blocking(move || unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoUninitialize};
             use windows::Win32::UI::WindowsAndMessaging::{GetClassLongPtrW, GCLP_HICON, WM_GETICON, ICON_BIG, SendMessageTimeoutW, SMTO_ABORTIFHUNG};
@@ -403,6 +412,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                 if exe.to_ascii_lowercase().contains("\\windowsapps\\") {
                     let exe_for_pkg = exe.clone();
                     let pkg_icon = tauri::async_runtime::spawn_blocking(move || {
+                        // SAFETY: Initializes STA COM on this blocking worker thread before Shell COM calls.
                         let com_ok = unsafe {
                             windows::Win32::System::Com::CoInitializeEx(
                                 None,
@@ -412,6 +422,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
                         };
                         let icon = packaged_exe_icon(&exe_for_pkg);
                         if com_ok {
+                            // SAFETY: Balances the matching successful `CoInitializeEx` on this thread after `packaged_exe_icon` drops its COM objects.
                             unsafe { windows::Win32::System::Com::CoUninitialize(); }
                         }
                         icon
@@ -434,6 +445,7 @@ pub async fn get_app_icon(app: AppHandle, path: String, name: Option<String>, hw
     // Strategy 4: Extract icon from file path
     let path_clone = path.clone();
     let ck_clone = cache_key.clone();
+    // SAFETY: Initializes STA COM with balanced `CoUninitialize`, passes NUL-terminated `path_u16` and zeroed `SHFILEINFOW` to `SHGetFileInfoW`, and destroys `shfi.hIcon` via `DestroyIcon`.
     let file_icon = tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, CoUninitialize};
         use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};

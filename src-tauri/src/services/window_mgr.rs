@@ -930,6 +930,7 @@ mod tests {
     fn names_a_process_from_the_process_list() {
         let own = std::env::current_exe().unwrap();
         let expected = own.file_name().unwrap().to_string_lossy().to_string();
+        // SAFETY: `process_exe_name` takes a PID value, uses a stack-initialized `PROCESSENTRY32W`, and closes its snapshot handle.
         let found = unsafe { super::process_exe_name(std::process::id()) };
         assert_eq!(found.as_deref(), Some(expected.as_str()));
     }

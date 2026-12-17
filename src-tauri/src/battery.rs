@@ -83,6 +83,7 @@ fn read_power_mode(plugged_in: bool) -> Option<&'static str> {
     };
     let mut buffer = [0u16; 64];
     let mut size = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: `buffer` and `size` are stack-owned out-parameters matching `buffer`'s byte capacity; subkey and value are static NUL-terminated UTF-16 strings.
     let status = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
@@ -103,6 +104,7 @@ fn read_power_mode(plugged_in: bool) -> Option<&'static str> {
 
 fn details_sync() -> BatteryDetails {
     let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is a stack-owned `SYSTEM_POWER_STATUS` out-parameter.
     if unsafe { GetSystemPowerStatus(&mut status) }.is_err() {
         return BatteryDetails::default();
     }
@@ -152,6 +154,7 @@ impl ComGuard {
     fn new() -> Self {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         Self {
+            // SAFETY: Initializes COM in MTA mode on the current thread; balanced by `CoUninitialize` in `Drop` only when `is_ok()`.
             initialized: unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok(),
         }
     }
@@ -160,6 +163,7 @@ impl ComGuard {
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.initialized {
+            // SAFETY: Paired with a successful `CoInitializeEx` on this thread when `self.initialized` is true.
             unsafe { windows::Win32::System::Com::CoUninitialize() };
         }
     }
@@ -185,6 +189,7 @@ mod tests {
 
     #[test]
     fn com_guard_balances_every_initialization() {
+        // SAFETY: Runs on a fresh test thread and pairs every successful `CoInitializeEx` with `CoUninitialize`.
         std::thread::spawn(|| unsafe {
             for _ in 0..3 {
                 assert!(ComGuard::new().initialized);
@@ -200,6 +205,7 @@ mod tests {
 
     #[test]
     fn com_guard_leaves_a_failed_initialization_alone() {
+        // SAFETY: Runs on a fresh test thread and balances its STA `CoInitializeEx` with `CoUninitialize`.
         std::thread::spawn(|| unsafe {
             assert_eq!(CoInitializeEx(None, COINIT_APARTMENTTHREADED), S_OK);
             let guard = ComGuard::new();

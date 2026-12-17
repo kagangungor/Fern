@@ -29,6 +29,7 @@ struct Wlan {
 
 impl Wlan {
     fn open() -> Result<Self, String> {
+        // SAFETY: Output params are stack-owned; `WlanEnumInterfaces` list is null-checked, read within `dwNumberOfItems`, and freed via `WlanFreeMemory`; `handle` is closed on error or in `Drop`.
         unsafe {
             let mut negotiated = 0u32;
             let mut handle = HANDLE::default();
@@ -58,6 +59,7 @@ impl Wlan {
 
 impl Drop for Wlan {
     fn drop(&mut self) {
+        // SAFETY: `self.handle` was opened by `WlanOpenHandle` and is closed exactly once on drop.
         unsafe { WlanCloseHandle(self.handle, None) };
     }
 }
@@ -106,6 +108,7 @@ fn profile_xml(ssid: &str, password: Option<&str>, sae: bool) -> String {
 
 fn scan_networks() -> Result<Vec<WifiNetwork>, String> {
     let wlan = Wlan::open()?;
+    // SAFETY: `wlan.handle` is open; `list` is null-checked after `WlanGetAvailableNetworkList`, read up to `dwNumberOfItems`, and freed with `WlanFreeMemory`.
     unsafe {
         let _ = WlanScan(wlan.handle, &wlan.interface, None, None, None);
         let mut list: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
@@ -146,6 +149,7 @@ fn scan_networks() -> Result<Vec<WifiNetwork>, String> {
 fn set_wlan_profile(wlan: &Wlan, ssid: &str, password: Option<&str>, sae: bool) -> u32 {
     let xml = wide(&profile_xml(ssid, password, sae));
     let mut reason = 0u32;
+    // SAFETY: `wlan.handle` is open, `xml` is a NUL-terminated UTF-16 buffer valid for the call, and `reason` is a stack-owned out-parameter.
     unsafe { WlanSetProfile(wlan.handle, &wlan.interface, 0, PCWSTR(xml.as_ptr()), None, true, None, &mut reason) }
 }
 
@@ -155,6 +159,7 @@ fn connect_network(ssid: &str, password: Option<&str>) -> Result<(), String> {
     let networks = scan_networks()?;
     let known = networks.iter().any(|n| n.ssid == ssid && n.known);
     let sae = networks.iter().any(|n| n.ssid == ssid && n.sae);
+    // SAFETY: `wlan.handle` is open; `profile_name` (NUL-terminated UTF-16) and `dot11` remain alive for the synchronous `WlanConnect` call.
     unsafe {
         let profile_name = wide(ssid);
         if !known || password.is_some() {
@@ -198,6 +203,7 @@ pub async fn wifi_connect(ssid: String, password: Option<String>) -> Result<(), 
 pub async fn wifi_disconnect() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
         let wlan = Wlan::open()?;
+        // SAFETY: `wlan.handle` is a valid WLAN client handle opened by `Wlan::open()`.
         if unsafe { WlanDisconnect(wlan.handle, &wlan.interface, None) } != 0 {
             return Err("Could not disconnect".to_string());
         }
@@ -212,6 +218,7 @@ pub async fn wifi_forget(ssid: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let wlan = Wlan::open()?;
         let name = wide(&ssid);
+        // SAFETY: `wlan.handle` is open and `name` is a NUL-terminated UTF-16 buffer valid for the call.
         if unsafe { WlanDeleteProfile(wlan.handle, &wlan.interface, PCWSTR(name.as_ptr()), None) } != 0 {
             return Err("Could not forget this network".to_string());
         }
@@ -260,6 +267,7 @@ fn lan_status_sync() -> LanStatus {
     let none = LanStatus { present: false, connected: false, name: String::new() };
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
 
+    // SAFETY: `buffer` is 8-byte aligned (`Vec<u64>`) with at least `size` bytes; linked `IP_ADAPTER_ADDRESSES_LH` nodes live inside `buffer` and are traversed until null.
     unsafe {
         let mut size = 0u32;
         GetAdaptersAddresses(0, flags, None, None, &mut size);
@@ -306,6 +314,7 @@ pub async fn get_lan_status() -> LanStatus {
 pub fn open_ethernet_settings() {
     use windows::Win32::UI::Shell::ShellExecuteA;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    // SAFETY: Verb and URI are static NUL-terminated C-string literals valid for the `ShellExecuteA` call.
     unsafe {
         let _ = ShellExecuteA(
             None,

@@ -64,6 +64,7 @@ fn monitor_wallpaper(left: i32, top: i32) -> Option<Wallpaper> {
     use windows::Win32::UI::Shell::{
         DesktopWallpaper, IDesktopWallpaper, DWPOS_CENTER, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH, DWPOS_TILE,
     };
+    // SAFETY: Initializes COM MTA, frees every COM-allocated monitor ID and wallpaper path, drops COM objects inside the closure, then uninitializes COM.
     unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let found = (|| {
@@ -111,6 +112,7 @@ fn desktop_wallpaper() -> Wallpaper {
         SystemParametersInfoW, SPI_GETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     };
     let mut buf = [0u16; 1024];
+    // SAFETY: `buf` is a stack-owned `[u16; 1024]` out-buffer and `buf.len()` passes the character capacity required by `SPI_GETDESKWALLPAPER`.
     let ok = unsafe {
         SystemParametersInfoW(
             SPI_GETDESKWALLPAPER,
@@ -124,6 +126,7 @@ fn desktop_wallpaper() -> Wallpaper {
     Wallpaper {
         path: if ok { non_empty(String::from_utf16_lossy(&buf[..len])) } else { None },
         fit: wallpaper_fit(),
+        // SAFETY: `GetSysColor` is a stateless read-only GDI color query.
         color: colorref_rgb(unsafe { GetSysColor(COLOR_BACKGROUND) }),
     }
 }
@@ -133,6 +136,7 @@ fn background_type() -> Option<u32> {
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
     let mut value = 0u32;
     let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: Subkey/value names are static NUL-terminated UTF-16 literals and `&mut value` matches `size` (`size_of::<u32>()`).
     unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -175,6 +179,7 @@ fn read_desktop_string(name: windows::core::PCWSTR) -> Option<String> {
     use windows::Win32::System::Registry::{
         RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE,
     };
+    // SAFETY: Subkey and `name` are static NUL-terminated UTF-16 literals, `buf` matches `size`, and `hkey` is closed before returning.
     unsafe {
         let mut hkey = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, windows::core::w!("Control Panel\\Desktop"), Some(0), KEY_READ, &mut hkey).is_err() {
@@ -333,13 +338,16 @@ fn window_behind(hwnd: isize, area: windows::Win32::Foundation::RECT) -> bool {
         WS_EX_TRANSPARENT,
     };
     let own = std::process::id();
+    // SAFETY: `GetWindow` safely accepts any `HWND` value and returns an error/null if invalid.
     let mut next = unsafe { GetWindow(HWND(hwnd as *mut _), GW_HWNDNEXT) }.unwrap_or_default();
     for _ in 0..1000 {
         if next.is_invalid() {
             break;
         }
         let h = next;
+        // SAFETY: `h` is a non-null `HWND` from the previous `GetWindow` step.
         next = unsafe { GetWindow(h, GW_HWNDNEXT) }.unwrap_or_default();
+        // SAFETY: All Win32 queries take `h` and stack-owned out-buffers (`pid`, `class`, `alpha`, `flags`) with bounded lengths.
         unsafe {
             if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
                 continue;

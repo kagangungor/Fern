@@ -13,6 +13,7 @@ fn consent_value(subkey: &str) -> Option<String> {
     let name: Vec<u16> = "Value".encode_utf16().chain(Some(0)).collect();
     let mut buf = [0u16; 32];
     let mut len = (buf.len() * 2) as u32;
+    // SAFETY: `key` and `name` are NUL-terminated UTF-16 and `buf` byte length is passed in `len` to `RegGetValueW`.
     let status = unsafe {
         RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len))
     };
@@ -39,6 +40,7 @@ fn audio_visualization_wanted(app: &AppHandle) -> bool {
         && !microphone_blocked()
 }
 
+// SAFETY: Caller must pass a non-null `WAVEFORMATEX` pointer from `GetMixFormat`; `SubFormat` is read unaligned only when `cbSize >= 22`.
 unsafe fn is_ieee_float_format(format_ptr: *const windows::Win32::Media::Audio::WAVEFORMATEX) -> bool {
     const WAVE_FORMAT_IEEE_FLOAT_TAG: u16 = 0x0003;
     const WAVE_FORMAT_EXTENSIBLE_TAG: u16 = 0xFFFE;
@@ -89,6 +91,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
             CoInitializeEx, CoTaskMemFree,
             COINIT_APARTMENTTHREADED, CoCreateInstance, CLSCTX_ALL
         };
+        // SAFETY: Initializes COM STA on this dedicated worker thread; WASAPI buffers are null/silent-checked and released before the next packet.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
@@ -125,6 +128,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                     struct MixFormatGuard(*mut windows::Win32::Media::Audio::WAVEFORMATEX);
                     impl Drop for MixFormatGuard {
                         fn drop(&mut self) {
+                            // SAFETY: `self.0` was allocated by `IAudioClient::GetMixFormat` via the COM task allocator and is freed once on drop.
                             unsafe { CoTaskMemFree(Some(self.0 as *const _)); }
                         }
                     }

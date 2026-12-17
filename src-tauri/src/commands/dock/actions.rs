@@ -18,15 +18,18 @@ pub fn get_drives() -> Vec<DockDrive> {
     use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
     const DRIVE_REMOVABLE: u32 = 2;
     const DRIVE_FIXED: u32 = 3;
+    // SAFETY: `GetLogicalDrives` takes no pointers and has no preconditions.
     let mask = unsafe { GetLogicalDrives() };
     let mut drives = Vec::new();
     for i in 0..26u32 {
         if mask & (1 << i) == 0 { continue; }
         let letter = (b'A' + i as u8) as char;
         let root: Vec<u16> = format!("{letter}:\\").encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: `root` is a NUL-terminated UTF-16 drive root string.
         let kind = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) };
         if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE { continue; }
         let mut name = [0u16; 64];
+        // SAFETY: `root` is NUL-terminated UTF-16 and `&mut name` is a valid stack buffer passed with its slice length.
         let label = unsafe {
             GetVolumeInformationW(PCWSTR(root.as_ptr()), Some(&mut name), None, None, None, None)
                 .map(|_| String::from_utf16_lossy(&name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())]))
@@ -58,6 +61,7 @@ pub async fn open_dock_extra(target: String) -> Result<(), String> {
 fn take_foreground(window: &tauri::Window) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
     let Ok(hwnd) = window.hwnd() else { return };
+    // SAFETY: Passes a valid 1-element `INPUT` slice with matching `cbSize == size_of::<INPUT>()`.
     unsafe { SendInput(&[INPUT::default()], std::mem::size_of::<INPUT>() as i32) };
     if !crate::tray_icons::restore_foreground(HWND(hwnd.0 as _)) {
         crate::diagnostics::log("launch: could not take the foreground first");
@@ -96,6 +100,7 @@ pub async fn open_app(app: AppHandle, window: tauri::Window, app_name: String, a
             let exe = format!("{root}\\System32\\Taskmgr.exe");
             let wide_exe: Vec<u16> = exe.encode_utf16().chain(std::iter::once(0)).collect();
             let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: `wide_open` and `wide_exe` are NUL-terminated UTF-16 strings with null optional parameters.
             let res = unsafe {
                 windows::Win32::UI::Shell::ShellExecuteW(
                     None,

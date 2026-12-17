@@ -45,6 +45,7 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
 
 fn import_taskbar_pins() -> Option<Vec<AppInfo>> {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    // SAFETY: Initializes MTA COM on this blocking worker thread and balances `CoUninitialize` only when `CoInitializeEx` succeeds.
     unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let pins = crate::taskbar_pins::read_pins();

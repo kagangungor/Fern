@@ -101,6 +101,7 @@ fn read_reg_sz(hkey: HKEY, value_name: Option<&str>) -> Option<String> {
         .unwrap_or(PCWSTR::null());
     let mut reg_type = REG_SZ;
     let mut byte_len: u32 = 0;
+    // SAFETY: `hkey` is a live registry handle, `name_ptr` is NUL-terminated UTF-16 or null, and `buf` is sized to at least `byte_len` bytes.
     unsafe {
         if RegQueryValueExW(hkey, name_ptr, None, Some(&mut reg_type), None, Some(&mut byte_len))
             .is_err()
@@ -132,6 +133,7 @@ fn scan_registry_browsers(root: HKEY, out: &mut Vec<BrowserInfo>, seen: &mut Has
         .encode_utf16()
         .collect();
     let mut parent = HKEY::default();
+    // SAFETY: All subkey paths are NUL-terminated UTF-16, `name_buf` is stack-owned with matching length, and all opened HKEYs are closed.
     unsafe {
         if RegOpenKeyExW(root, PCWSTR(subkey.as_ptr()), Some(0), KEY_READ, &mut parent).is_err() {
             return;
@@ -266,6 +268,7 @@ pub fn open_web_url(url: String, browser_path: Option<String>) -> Result<(), Str
     }
     let wide_url: Vec<u16> = trimmed.encode_utf16().chain(std::iter::once(0)).collect();
     let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    // SAFETY: `verb` and `wide_url` are NUL-terminated UTF-16 buffers valid for the duration of `ShellExecuteW`.
     unsafe {
         let res = ShellExecuteW(
             None,
@@ -346,6 +349,7 @@ pub fn open_file_path(
             path.replace('"', "")
         );
         let wide_args: Vec<u16> = args_str.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: `verb`, `exe`, `wide_args`, and optional `wide_dir` are NUL-terminated UTF-16 buffers outliving `ShellExecuteW`.
         unsafe {
             let res = ShellExecuteW(
                 None,
@@ -367,6 +371,7 @@ pub fn open_file_path(
     let verb: Vec<u16> = if elevate { "runas\0" } else { "open\0" }
         .encode_utf16()
         .collect();
+    // SAFETY: `verb`, `wide_path`, and optional `wide_dir` are NUL-terminated UTF-16 buffers outliving `ShellExecuteW`.
     unsafe {
         let res = ShellExecuteW(
             None,
@@ -387,7 +392,9 @@ pub fn open_file_path(
 #[tauri::command]
 pub fn launcher_system_action(action: String) -> Result<(), String> {
     match action.as_str() {
+        // SAFETY: `LockWorkStation` takes no pointers or handles and safely locks the interactive session.
         "lock" => unsafe { LockWorkStation().map_err(|e| e.to_string()) },
+        // SAFETY: `SetSuspendState` takes only boolean flags with no pointer preconditions.
         "sleep" => unsafe {
             let ok = SetSuspendState(false, false, false);
             if ok {

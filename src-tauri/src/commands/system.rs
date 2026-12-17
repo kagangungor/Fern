@@ -54,6 +54,7 @@ fn is_wlan_connected_sync() -> bool {
         WlanOpenHandle, WlanQueryInterface, WLAN_INTERFACE_INFO_LIST,
     };
 
+    // SAFETY: Stack out-params are valid; every buffer returned by WlanEnumInterfaces/WlanQueryInterface is freed with WlanFreeMemory before WlanCloseHandle.
     unsafe {
         let mut negotiated_version = 0u32;
         let mut client_handle = HANDLE::default();
@@ -136,6 +137,7 @@ pub async fn set_bluetooth_state(enabled: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub fn open_bluetooth_settings() {
+    // SAFETY: `ShellExecuteA` receives static NUL-terminated ASCII C strings and null optional parameters.
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteA;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -145,6 +147,7 @@ pub fn open_bluetooth_settings() {
 
 #[tauri::command]
 pub fn open_airplane_mode_settings() {
+    // SAFETY: `ShellExecuteA` receives static NUL-terminated ASCII C strings and null optional parameters.
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteA;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -186,6 +189,7 @@ pub async fn has_battery() -> Result<bool, String> {
         use windows::System::Power::{BatteryStatus, PowerManager};
         use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
         let mut power = SYSTEM_POWER_STATUS::default();
+        // SAFETY: `&mut power` points to a valid stack-allocated `SYSTEM_POWER_STATUS` out-parameter.
         let power_ok = unsafe { GetSystemPowerStatus(&mut power) }.is_ok();
         let manager = PowerManager::BatteryStatus();
         crate::diagnostics::log(&format!(
@@ -206,6 +210,7 @@ pub async fn has_battery() -> Result<bool, String> {
 
 #[tauri::command]
 pub fn open_battery_saver_settings() {
+    // SAFETY: `ShellExecuteA` receives static NUL-terminated ASCII C strings and null optional parameters.
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteA;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -247,6 +252,7 @@ pub fn get_cpu_usage() -> Result<u32, String> {
     static LAST_TIMES: std::sync::OnceLock<std::sync::Mutex<(u64, u64, u64)>> = std::sync::OnceLock::new();
     let lock = LAST_TIMES.get_or_init(|| std::sync::Mutex::new((0, 0, 0)));
 
+    // SAFETY: `idle`, `kernel`, and `user` are valid stack-allocated `FILETIME` out-parameters.
     unsafe {
         let mut idle = windows::Win32::Foundation::FILETIME::default();
         let mut kernel = windows::Win32::Foundation::FILETIME::default();
@@ -269,6 +275,7 @@ pub fn get_cpu_usage() -> Result<u32, String> {
 
 #[tauri::command]
 pub fn get_ram_usage() -> Result<f32, String> {
+    // SAFETY: `mem` is a valid stack `MEMORYSTATUSEX` with `dwLength` initialized to its exact byte size.
     unsafe {
         let mut mem = windows::Win32::System::SystemInformation::MEMORYSTATUSEX::default();
         mem.dwLength = std::mem::size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32;
@@ -280,6 +287,7 @@ pub fn get_ram_usage() -> Result<f32, String> {
 
 #[tauri::command]
 pub fn get_disk_space() -> Result<u64, String> {
+    // SAFETY: `w!("C:\\")` is a static NUL-terminated UTF-16 string and all three `u64` out-parameters live on the stack.
     unsafe {
         let mut free_bytes = 0u64;
         let mut total_bytes = 0u64;
@@ -319,6 +327,7 @@ const PROTECTED_PROCESS_NAMES: &[&str] = &[
 
 #[tauri::command]
 pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
+    // SAFETY: `entry.dwSize` and `counters.cb` match their struct sizes, `handle.raw()` is valid for the scope, and `snapshot` is closed with `CloseHandle`.
     unsafe {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -364,6 +373,7 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
 
 #[tauri::command]
 pub fn kill_process(pid: u32, _name: Option<String>) -> Result<(), String> {
+    // SAFETY: `term_handle` is returned by `OpenProcess` on success, passed to `TerminateProcess`, and closed with `CloseHandle`.
     unsafe {
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
@@ -401,6 +411,7 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
     let lock = LAST_SAMPLE.get_or_init(|| std::sync::Mutex::new(None));
 
     let (mut total_in, mut total_out) = (0u64, 0u64);
+    // SAFETY: `table_ptr` is checked non-null after `GetIfTable2` succeeds, indexed up to `NumEntries`, and freed via `FreeMibTable`.
     unsafe {
         let mut table_ptr: *mut windows::Win32::NetworkManagement::IpHelper::MIB_IF_TABLE2 = std::ptr::null_mut();
         let ret = windows::Win32::NetworkManagement::IpHelper::GetIfTable2(&mut table_ptr);
@@ -435,6 +446,7 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
 
 #[tauri::command]
 pub fn get_windows_accent_color() -> Option<String> {
+    // SAFETY: Subkey/value names are static UTF-16 strings, output buffers match `value_size`, and every opened `HKEY` is closed with `RegCloseKey`.
     unsafe {
         use windows::Win32::System::Registry::{RegOpenKeyExW, RegQueryValueExW, RegCloseKey, HKEY_CURRENT_USER, KEY_READ, REG_BINARY, REG_DWORD};
         
@@ -504,6 +516,7 @@ pub fn get_system_accent_color() -> Result<String, String> {
     }
 
     // Fallback to DwmGetColorizationColor
+    // SAFETY: `&mut color` and `&mut opaque` are valid stack-allocated out-parameters for `DwmGetColorizationColor`.
     unsafe {
         let mut color = 0u32;
         let mut opaque = windows::core::BOOL(0);

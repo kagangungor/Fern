@@ -99,6 +99,7 @@ fn webviews_low_memory(state: RestState, media_playing: bool, settings_open: boo
 
 /// Asks a single WebView2 window to switch between low and normal memory usage target levels.
 pub fn set_window_low_memory(window: &tauri::WebviewWindow, low: bool) {
+    // SAFETY: `with_webview` runs on the WebView2 UI thread where the COM controller and `ICoreWebView2_19` are valid.
     let _ = window.with_webview(move |webview| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
@@ -179,6 +180,7 @@ fn trim_targets(me: u32, processes: &[(u32, u32, String)]) -> Vec<u32> {
 
 fn list_processes() -> Vec<(u32, u32, String)> {
     let mut processes = Vec::new();
+    // SAFETY: `entry.dwSize` is set to `size_of::<PROCESSENTRY32W>()`, and the snapshot handle is closed before returning.
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return processes;
@@ -203,6 +205,7 @@ fn list_processes() -> Vec<(u32, u32, String)> {
 }
 
 fn trim_process(pid: u32) -> bool {
+    // SAFETY: `GetCurrentProcess` returns a valid pseudo-handle, and any opened process handle is closed after `EmptyWorkingSet`.
     unsafe {
         if pid == std::process::id() {
             return EmptyWorkingSet(GetCurrentProcess()).is_ok();
@@ -226,6 +229,7 @@ fn trim_all() -> usize {
 }
 
 fn idle_ms() -> u64 {
+    // SAFETY: `info.cbSize` is initialized to `size_of::<LASTINPUTINFO>()` and `info` is a valid stack-owned out-param.
     unsafe {
         let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         if !GetLastInputInfo(&mut info).as_bool() {
@@ -237,6 +241,7 @@ fn idle_ms() -> u64 {
 }
 
 fn session_locked() -> bool {
+    // SAFETY: `WTSQuerySessionInformationW` allocates a `WTSINFOEXW` buffer on success, which is read then freed via `WTSFreeMemory`.
     unsafe {
         let mut buffer = PWSTR::null();
         let mut bytes = 0u32;

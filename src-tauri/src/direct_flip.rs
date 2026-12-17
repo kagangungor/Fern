@@ -80,8 +80,10 @@ pub(crate) fn should_keep_hidden_on_init(mode: &str, direct_flip_hidden: bool) -
 pub fn ensure_visible(win: &WebviewWindow, label: &str) {
     let _ = win.show();
     if let Ok(hwnd) = win.hwnd() {
+        // SAFETY: `hwnd` was obtained from a live `WebviewWindow`; `IsWindowVisible` validates the handle.
         let visible_now = unsafe { IsWindowVisible(hwnd).as_bool() };
         if !visible_now {
+            // SAFETY: `hwnd` is a valid application window handle; `SW_SHOWNOACTIVATE` shows it without stealing focus.
             unsafe {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
@@ -173,11 +175,13 @@ pub fn sync_window(win: &WebviewWindow, label: &str, should_hide: bool) {
 
     let Ok(hwnd) = win.hwnd() else { return };
     if should_hide {
+        // SAFETY: `hwnd` was obtained from a live `WebviewWindow`; `IsWindowVisible` validates the handle.
         let visible_now = unsafe { IsWindowVisible(hwnd).as_bool() };
         if !visible_now {
             // Window is already hidden by something else (e.g. dock/notch disabled); do not claim it.
             return;
         }
+        // SAFETY: `hwnd` is a valid application window handle; `SW_HIDE` hides the window natively.
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
@@ -192,6 +196,7 @@ pub fn sync_window(win: &WebviewWindow, label: &str, should_hide: bool) {
         if let Ok(mut set) = hidden_windows().lock() {
             set.remove(label);
         }
+        // SAFETY: `hwnd` is a valid application window handle; `SW_SHOWNOACTIVATE` restores it without stealing focus.
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
@@ -222,6 +227,7 @@ pub fn restore_all(app: &AppHandle) {
 }
 
 fn restore_hwnd(hwnd: HWND, label: &str) {
+    // SAFETY: `hwnd` was obtained from a live `WebviewWindow`; `SW_SHOWNOACTIVATE` restores it without stealing focus.
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }

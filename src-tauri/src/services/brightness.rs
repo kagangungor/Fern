@@ -9,11 +9,13 @@ static DDC_APPLIED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32:
 fn set_physical_monitors_brightness(brightness: u32) -> (u32, u32) {
     DDC_FOUND.store(0, Ordering::Relaxed);
     DDC_APPLIED.store(0, Ordering::Relaxed);
+    // SAFETY: Invokes `EnumDisplayMonitors` with `monitor_enum_proc`, passing `brightness` by value in `LPARAM`.
     unsafe {
         use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
         use windows::Win32::Foundation::{RECT, LPARAM};
         use windows::core::BOOL;
 
+        // SAFETY: `EnumDisplayMonitors` callback; allocates a `count`-element `PHYSICAL_MONITOR` array, uses valid out-params, and destroys handles via `DestroyPhysicalMonitors`.
         unsafe extern "system" fn monitor_enum_proc(
             hmonitor: HMONITOR,
             _: HDC,
@@ -137,6 +139,7 @@ fn external_brightness_only(rx: std::sync::mpsc::Receiver<u32>) {
 pub fn setup_brightness_worker() {
     let (tx, rx) = channel::<u32>();
     let _ = BRIGHTNESS_SENDER.set(tx);
+    // SAFETY: Dedicated worker thread initializes COM MTA via `CoInitializeEx`, passes valid BSTR/VARIANT/out-params to WMI, and clears `VARIANT`s via `VariantClear`.
     std::thread::spawn(move || unsafe {
         // Direct WMI COM + DXVA2 implementation (zero child processes spawned).
         use windows::Win32::System::Com::{

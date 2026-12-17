@@ -46,6 +46,7 @@ impl ShelfDropTarget {
         if let Some(paths) = unsafe { Self::extract_files(data) } {
             return Some(DragPayload::Files(paths));
         }
+        // SAFETY: `data` is a live COM `IDataObject` forwarded from `extract`'s OLE drag-and-drop caller.
         unsafe { Self::extract_text(data) }.map(DragPayload::Text)
     }
     // SAFETY: Queries `CF_HDROP` from `data` and always releases the `STGMEDIUM` before returning.
@@ -269,7 +270,9 @@ unsafe fn inject(hwnd: HWND, app: &AppHandle, label: &str, out: &mut Vec<IDropTa
         cursor_effect: Cell::new(DROPEFFECT_NONE),
     }
     .into();
+    // SAFETY: STA COM is initialized by the caller and `hwnd` is a valid notch window or child handle.
     let _ = unsafe { RevokeDragDrop(hwnd) };
+    // SAFETY: STA COM is initialized by the caller, `hwnd` is valid, and `&target` is a live COM `IDropTarget`.
     if unsafe { RegisterDragDrop(hwnd, &target) }.is_ok() {
         out.push(target);
     }

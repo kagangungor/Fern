@@ -19,6 +19,7 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+// SAFETY: `hkey` must be a valid writable registry key handle; `name_w` and `value_w` are NUL-terminated UTF-16 buffers with exact byte length.
 unsafe fn set_string(hkey: HKEY, name: &str, value: &str) -> windows::core::Result<()> {
     let name_w = wide(name);
     let value_w = wide(value);
@@ -26,6 +27,7 @@ unsafe fn set_string(hkey: HKEY, name: &str, value: &str) -> windows::core::Resu
     RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_SZ, Some(bytes)).ok()
 }
 
+// SAFETY: `hkey` must be a valid writable registry key handle; `name_w` is NUL-terminated UTF-16 and `bytes` is a 4-byte `REG_DWORD`.
 unsafe fn set_dword(hkey: HKEY, name: &str, value: u32) -> windows::core::Result<()> {
     let name_w = wide(name);
     let bytes = value.to_le_bytes();
@@ -50,6 +52,7 @@ fn dir_size_kb(path: &std::path::Path) -> u32 {
 }
 
 fn known_folder(rfid: *const GUID) -> Option<PathBuf> {
+    // SAFETY: `rfid` points to a static `FOLDERID_*` GUID and the returned `PWSTR` is freed via `pwstr_to_string_and_free`.
     unsafe {
         let pwstr = SHGetKnownFolderPath(rfid, KF_FLAG_CREATE, None).ok()?;
         // SAFETY: `SHGetKnownFolderPath` returns a COM-allocated NUL-terminated UTF-16 string.
@@ -70,6 +73,7 @@ pub fn desktop_dir(all_users: bool) -> Option<PathBuf> {
 }
 
 fn create_shortcut(lnk_path: &Path, target: &Path) -> windows::core::Result<()> {
+    // SAFETY: Caller initializes COM on this thread before calling; all path/description buffers are NUL-terminated UTF-16.
     unsafe {
         let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL)?;
 
@@ -106,6 +110,7 @@ fn migrate_start_menu_shortcut(exe: &Path, all_users: bool) {
 
     let fixed = programs_dir.join("Fern.lnk");
     if !fixed.exists() {
+        // SAFETY: `CoInitializeEx` is paired with `CoUninitialize` whenever initialization succeeded (`S_OK`/`S_FALSE`), after COM objects drop.
         let created = unsafe {
             let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
             let res = create_shortcut(&fixed, exe);
@@ -179,6 +184,7 @@ pub fn heal_uninstall_registration() {
     let icon_str = format!("{},0", current_exe.to_string_lossy());
     let size_kb = dir_size_kb(install_dir);
 
+    // SAFETY: `subkey_w` is NUL-terminated UTF-16, `hkey` is a valid writable handle on success, and `RegCloseKey` closes it before returning.
     unsafe {
         let root = if all_users { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
         let subkey_w = wide(UNINSTALL_SUBKEY);

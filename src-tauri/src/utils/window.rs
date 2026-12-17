@@ -37,6 +37,7 @@ where
 /// state, until the style guard restores the real one. Writes only when the style differs.
 pub fn set_click_through(hwnd: HWND, ignore: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE};
+    // SAFETY: Reads and updates `GWL_EXSTYLE` on `hwnd`; Win32 rejects stale handles without memory corruption.
     unsafe {
         let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
         let wanted = click_through_style(current, ignore);
@@ -68,6 +69,7 @@ fn click_through_style(style: u32, ignore: bool) -> u32 {
 /// This helper uses the raw Win32 call with the correct flags and re-stamps
 /// `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` to prevent both problems.
 pub fn re_assert_topmost(hwnd: HWND) {
+    // SAFETY: Re-asserts topmost z-order and `GWL_EXSTYLE` flags on `hwnd` via standard Win32 window calls.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             SetWindowPos, GetWindowLongPtrW, SetWindowLongPtrW,
@@ -98,6 +100,7 @@ pub fn re_assert_topmost(hwnd: HWND) {
 /// re-composites the session and can leave transparent topmost WebView2 surfaces beneath WorkerW
 /// or blank even while `IsWindowVisible` stays true.
 pub fn re_assert_topmost_and_repaint(hwnd: HWND) {
+    // SAFETY: Re-asserts topmost z-order, updates `GWL_EXSTYLE`, and triggers `RedrawWindow` on `hwnd`.
     unsafe {
         use windows::Win32::Graphics::Gdi::{
             RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
@@ -139,6 +142,7 @@ pub fn is_captioned_maximized(is_maximized: bool, style: u32) -> bool {
 
 /// True for real fullscreen: client area covers the monitor and it isn't a captioned maximized window.
 pub fn is_window_fullscreen(hwnd: HWND) -> bool {
+    // SAFETY: Initializes `MONITORINFO::cbSize`, passes stack-owned `RECT`/`POINT` out-params, and validates the monitor handle before querying it.
     unsafe {
         use windows::Win32::Foundation::{POINT, RECT};
         use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};

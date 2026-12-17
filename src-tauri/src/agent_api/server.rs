@@ -61,6 +61,7 @@ fn close_all_sse_subscribers() {
 fn random_token() -> Option<String> {
     use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
     let mut bytes = [0u8; 24];
+    // SAFETY: `bytes` is a valid writable stack buffer and `BCRYPT_USE_SYSTEM_PREFERRED_RNG` requires no algorithm handle.
     unsafe { BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().ok()?;
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }

@@ -39,6 +39,7 @@ pub(super) fn flyout_owns_focus() -> bool {
     if fg.0.is_null() {
         return false;
     }
+    // SAFETY: `fg` was checked non-null above and `GetAncestor` is a read-only Win32 query.
     let root = unsafe { GetAncestor(fg, GA_ROOT) };
     let root = if root.0.is_null() { fg } else { root };
     is_flyout_focus_class(class_name(root).as_str())
@@ -56,6 +57,7 @@ pub(super) fn foreground_is_overflow_flyout(flyout: HWND) -> bool {
     if fg.0.is_null() {
         return false;
     }
+    // SAFETY: `fg` was checked non-null above and `GetAncestor` is a read-only Win32 query.
     let root = unsafe { GetAncestor(fg, GA_ROOT) };
     let root = if root.0.is_null() { fg } else { root };
     fg == flyout
@@ -110,6 +112,7 @@ pub(super) fn dismiss_taskbar_tooltips() {
                     || name.contains("Xaml_WindowedPopupClass")
                 {
                     if crate::utils::is_window_visible(hwnd) {
+                        // SAFETY: `hwnd` is a currently visible Explorer tooltip/popup enumerated by `EnumWindows`.
                         unsafe { let _ = ShowWindow(hwnd, SW_HIDE); }
                     }
                 }

@@ -46,6 +46,7 @@ pub(crate) fn compute_launcher_position(
 }
 
 fn active_monitor_work_area() -> Option<(i32, i32, i32, i32)> {
+    // SAFETY: `pt` and `info` (with `cbSize` set) are stack-owned out-parameters for Win32 cursor/monitor queries.
     unsafe {
         let mut pt = POINT::default();
         GetCursorPos(&mut pt).ok()?;
@@ -132,6 +133,7 @@ fn is_keymenu_syscommand(wparam: usize) -> bool {
 // Releasing Alt after Alt+Space lands on the newly focused launcher window and triggers
 // WM_SYSCOMMAND(SC_KEYMENU), putting the borderless window into an invisible menu-focus state
 // that suppresses WebView2 mouse hover until the next keystroke.
+// SAFETY: Installed via `SetWindowSubclass` on the launcher window; removes itself on `WM_NCDESTROY` and forwards to `DefSubclassProc`.
 unsafe extern "system" fn launcher_subclass_proc(
     hwnd: HWND,
     msg: u32,
@@ -150,6 +152,7 @@ unsafe extern "system" fn launcher_subclass_proc(
 }
 
 fn force_foreground(hwnd: HWND) -> bool {
+    // SAFETY: Runs on the window's owning main thread with a valid `hwnd`; any `AttachThreadInput(..., true)` is paired with `AttachThreadInput(..., false)`.
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
         if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
@@ -182,6 +185,7 @@ fn present(win: &WebviewWindow) {
     // WebView2 IPC callback or background thread, to avoid COM re-entrancy / SendMessage deadlocks.
     let _ = win.run_on_main_thread(move || {
         position_on_active_monitor(&target);
+        // SAFETY: `AllowSetForegroundWindow(ASFW_ANY)` takes only an integer flag and has no pointer preconditions.
         unsafe {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
         }
@@ -201,6 +205,7 @@ fn present(win: &WebviewWindow) {
                     return;
                 }
                 if let Ok(hwnd) = check_win.hwnd() {
+                    // SAFETY: `GetForegroundWindow` takes no pointers and returns the current foreground `HWND` (or null).
                     let is_fg = unsafe { GetForegroundWindow() == hwnd };
                     if !is_fg {
                         force_foreground(hwnd);
@@ -233,6 +238,7 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
         if let Ok(hwnd) = target.hwnd() {
+            // SAFETY: Runs on the main thread with a live `hwnd`; `launcher_subclass_proc` has static lifetime and `&dark_mode` matches `size_of::<i32>()`.
             unsafe {
                 let _ = SetWindowSubclass(
                     hwnd,
@@ -260,6 +266,7 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
                         return;
                     }
                     if let Ok(hwnd) = target.hwnd() {
+                        // SAFETY: `GetForegroundWindow` takes no pointers and returns the current foreground `HWND` (or null).
                         if unsafe { GetForegroundWindow() == hwnd } {
                             return;
                         }
@@ -346,6 +353,7 @@ pub fn hide(app: &AppHandle) {
 }
 
 pub fn toggle(app: &AppHandle) {
+    // SAFETY: `GetCurrentProcessId` and `AllowSetForegroundWindow` take no pointers and operate on the current process ID.
     unsafe {
         let _ = AllowSetForegroundWindow(GetCurrentProcessId());
     }

@@ -21,6 +21,7 @@ static COUNTS: OnceLock<Mutex<HashMap<isize, Option<u32>>>> = OnceLock::new();
 
 pub fn start(app: AppHandle) {
     let _ = APP.set(app);
+    // SAFETY: Registers a static class name and `shell_proc` on a dedicated thread, then pumps messages with a stack-owned `MSG`.
     std::thread::spawn(|| unsafe {
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -65,6 +66,7 @@ pub fn start(app: AppHandle) {
     });
 }
 
+// SAFETY: Win32 window procedure for the `FernAttentionHook` message window; delegates unhandled messages to `DefWindowProcW`.
 unsafe extern "system" fn shell_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let shellhook = SHELLHOOK.load(Ordering::Relaxed);
     if shellhook != 0 && msg == shellhook {
@@ -86,6 +88,7 @@ fn hwnd(raw: isize) -> HWND {
 }
 
 fn root_owner(raw: isize) -> isize {
+    // SAFETY: `GetAncestor` validates the `HWND` in the kernel and returns a null handle if invalid.
     unsafe { GetAncestor(hwnd(raw), GA_ROOTOWNER) }.0 as isize
 }
 
@@ -96,6 +99,7 @@ fn emit(list: Vec<isize>) {
 }
 
 fn flash(raw: isize) {
+    // SAFETY: `GetForegroundWindow` takes no pointers and returns the current foreground `HWND` (or null).
     if raw == 0 || unsafe { GetForegroundWindow() }.0 as isize == raw {
         return;
     }
@@ -121,6 +125,7 @@ fn seen(raw: isize) {
     let Ok(mut list) = FLASHING.lock() else { return };
     let before = list.len();
     list.retain(|&h| {
+        // SAFETY: `IsWindow` safely validates any arbitrary `HWND` value without dereferencing user memory.
         h != raw && (root == 0 || (h != root && root_owner(h) != root)) && unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
     });
     if list.len() != before {
@@ -136,6 +141,7 @@ fn closed(raw: isize) {
     }
     let Ok(mut list) = FLASHING.lock() else { return };
     let before = list.len();
+    // SAFETY: `IsWindow` safely validates each cached `HWND` value.
     list.retain(|&h| h != raw && unsafe { IsWindow(Some(hwnd(h))) }.as_bool());
     if list.len() != before {
         emit(list.clone());
@@ -161,6 +167,7 @@ fn title_changed(raw: isize) {
         return;
     }
     let mut buf = [0u16; 256];
+    // SAFETY: `buf` is a stack-owned mutable UTF-16 slice bounded by its length; `GetWindowTextW` validates `hwnd(raw)`.
     let len = unsafe { GetWindowTextW(hwnd(raw), &mut buf) }.max(0) as usize;
     let count = title_count(&String::from_utf16_lossy(&buf[..len]));
     let counts = COUNTS.get_or_init(|| Mutex::new(HashMap::new()));
@@ -179,6 +186,7 @@ fn title_changed(raw: isize) {
 #[tauri::command]
 pub fn get_attention_windows() -> Vec<isize> {
     let Ok(mut list) = FLASHING.lock() else { return Vec::new() };
+    // SAFETY: `IsWindow` safely validates each cached `HWND` value.
     list.retain(|&h| unsafe { IsWindow(Some(hwnd(h))) }.as_bool());
     list.clone()
 }

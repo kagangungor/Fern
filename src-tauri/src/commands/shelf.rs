@@ -58,6 +58,7 @@ fn shelf_shell_thumbnail(path: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
 
     let _com = crate::utils::ComGuard::mta();
+    // SAFETY: `_com` keeps COM initialized on this thread, `HSTRING` is NUL-terminated UTF-16, and any non-null `HBITMAP` is deleted with `DeleteObject` after reading.
     unsafe {
         let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&windows::core::HSTRING::from(path), None).ok()?;
         let hbitmap = factory

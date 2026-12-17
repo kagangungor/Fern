@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::HICON;
 use super::settings_io::setting_flag_default_true;
 use super::window::get_now_ms;
 
+// SAFETY: Caller must provide a valid `IShellItemImageFactory` on a COM-initialized thread; the returned `HBITMAP` is deleted via `DeleteObject`.
 pub(crate) unsafe fn image_factory_to_base64(
     factory: &windows::Win32::UI::Shell::IShellItemImageFactory,
 ) -> Option<String> {
@@ -31,6 +32,7 @@ pub(crate) unsafe fn image_factory_to_base64(
     b64
 }
 
+// SAFETY: Caller must pass a valid absolute `ITEMIDLIST` pointer on a COM-initialized thread; any returned `HICON` is destroyed via `DestroyIcon`.
 pub unsafe fn icon_from_absolute_pidl(pidl: *const windows::Win32::UI::Shell::Common::ITEMIDLIST) -> Option<String> {
     use windows::Win32::UI::Shell::{
         IShellItemImageFactory, SHCreateItemFromIDList, SHFILEINFOW, SHGetFileInfoW,
@@ -61,6 +63,7 @@ pub unsafe fn icon_from_absolute_pidl(pidl: *const windows::Win32::UI::Shell::Co
     }
 }
 
+// SAFETY: Requires COM initialization on the calling thread; `wide` is NUL-terminated UTF-16 and the allocated PIDL is freed with `CoTaskMemFree`.
 pub unsafe fn icon_from_parsing_name(name: &str) -> Option<String> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::SHParseDisplayName;
@@ -73,6 +76,7 @@ pub unsafe fn icon_from_parsing_name(name: &str) -> Option<String> {
     icon
 }
 
+// SAFETY: Caller must pass a valid `HICON` on a COM-initialized thread; WIC stream `HGLOBAL` is locked/copied/unlocked before the stream drops.
 pub unsafe fn icon_to_base64(hicon: HICON) -> Option<String> {
     let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
     let bitmap = factory.CreateBitmapFromHICON(hicon).ok()?;
@@ -281,6 +285,7 @@ fn wgc_allowed(hwnd: HWND) -> bool {
 
 pub(crate) fn is_chrome_window(hwnd: HWND) -> bool {
     let mut buf = [0u16; 64];
+    // SAFETY: `buf` is a stack-owned writable UTF-16 buffer; `GetClassNameW` writes at most `buf.len()` code units.
     let len = unsafe { windows::Win32::UI::WindowsAndMessaging::GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
     String::from_utf16_lossy(&buf[..len]).starts_with("Chrome_WidgetWin")
 }
@@ -288,6 +293,7 @@ pub(crate) fn is_chrome_window(hwnd: HWND) -> bool {
 /// Returns true if any other visible, uncloaked top-level app window sits above `hwnd` in the
 /// z-order and overlaps `target_rect`. Used to prevent `BitBlt(hdc_screen)` from capturing
 /// another program on top of the target window.
+// SAFETY: Walks z-order via read-only Win32 window queries with a stack-owned `pid` out-param, capped at 64 steps.
 unsafe fn is_window_occluded(hwnd: HWND, target_rect: windows::Win32::Foundation::RECT) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
@@ -333,6 +339,7 @@ pub fn capture_hwnd_raw_bgra_in_front(hwnd: HWND) -> Option<(Vec<u8>, u32, u32)>
 }
 
 fn capture_hwnd_raw_bgra_inner(hwnd: HWND, assume_in_front: bool) -> Option<(Vec<u8>, u32, u32)> {
+    // SAFETY: Validates `hwnd` via `IsWindow`, allocates an exact `width * height * 4` pixel buffer for `GetDIBits`, and releases all GDI objects before returning.
     unsafe {
         use windows::Win32::Graphics::Gdi::{
             CreateCompatibleDC, CreateCompatibleBitmap, SelectObject, DeleteObject, DeleteDC,
@@ -453,12 +460,14 @@ pub fn image_file_to_base64(path: &str) -> Option<String> {
 }
 
 /// HBITMAP to base64 PNG.
+// SAFETY: Caller must pass a valid `HBITMAP` on a COM-initialized thread; WIC reads it synchronously without taking ownership.
 pub unsafe fn hbitmap_to_base64(hbitmap: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<String> {
     let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
     let bitmap = factory.CreateBitmapFromHBITMAP(hbitmap, windows::Win32::Graphics::Gdi::HPALETTE::default(), windows::Win32::Graphics::Imaging::WICBitmapUsePremultipliedAlpha).ok()?;
     wic_bitmap_to_base64(&factory, &bitmap)
 }
 
+// SAFETY: Caller provides valid COM WIC factory and bitmap source; the stream's `HGLOBAL` is locked, encoded, and unlocked before the stream drops.
 unsafe fn wic_bitmap_to_base64(factory: &IWICImagingFactory, bitmap: &windows::Win32::Graphics::Imaging::IWICBitmapSource) -> Option<String> {
     let stream = CreateStreamOnHGlobal(HGLOBAL(std::ptr::null_mut()), true).ok()?;
     let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).ok()?;

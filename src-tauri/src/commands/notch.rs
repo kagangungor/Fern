@@ -45,6 +45,7 @@ pub fn set_window_keyboard_focus(window: Window, enabled: bool) {
         }
     }
     let Ok(hwnd) = window.hwnd() else { return };
+    // SAFETY: `hwnd` comes from a live Tauri window; Win32 style and foreground calls validate the handle.
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as usize;
         let noactivate = WS_EX_NOACTIVATE.0 as usize;
@@ -194,6 +195,7 @@ pub async fn init_notch_window(app: &AppHandle, main_win: tauri::WebviewWindow, 
 
 #[tauri::command]
 pub fn hide_native_osd() {
+    // SAFETY: `class1` is a static NUL-terminated ASCII string and `ShowWindowAsync` only runs on a valid `HWND` returned by `FindWindowA`.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, ShowWindowAsync, SW_HIDE};
         let class1 = windows::core::PCSTR(c"NativeHWNDHost".as_ptr() as *const u8);
@@ -210,6 +212,7 @@ pub(crate) fn bring_window_to_front(app: &AppHandle, label: &str) {
         let _ = win.unminimize();
         let _ = win.set_focus();
         if let Ok(hwnd) = win.hwnd() {
+            // SAFETY: `hwnd` is obtained from a live Tauri `WebviewWindow` and passed to `ShowWindow`/`SetForegroundWindow`.
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW};
                 let _ = ShowWindow(hwnd, SW_SHOW);
@@ -272,6 +275,7 @@ pub fn open_tray_at_cursor(app: AppHandle) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut cursor = POINT::default();
+    // SAFETY: `&mut cursor` is a valid stack-allocated `POINT` out-parameter.
     let anchor = unsafe { GetCursorPos(&mut cursor) }.ok().map(|_| (cursor.x, cursor.y - 4));
     std::thread::spawn(move || crate::tray_icons::open_native_tray(Some(app), anchor, None));
 }
@@ -286,6 +290,7 @@ pub fn open_tray_from_button(window: Window, app: AppHandle, dx: f64, dy: f64) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut cursor = POINT::default();
+    // SAFETY: `&mut cursor` is a valid stack-allocated `POINT` out-parameter.
     let anchor = unsafe { GetCursorPos(&mut cursor) }.ok().map(|_| (cursor.x + dx.round() as i32, cursor.y + dy.round() as i32 - 8));
     let source_dock_label = window.label().to_string();
     std::thread::spawn(move || {
@@ -303,6 +308,7 @@ fn notch_anchor(app: &AppHandle) -> Option<(i32, i32)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let mut cursor = POINT::default();
+    // SAFETY: `&mut cursor` is a valid stack-allocated `POINT` out-parameter.
     unsafe { GetCursorPos(&mut cursor).ok()?; }
 
     let windows = crate::state::main_window_rects().lock().ok()?.clone();
@@ -347,6 +353,7 @@ fn ensure_overlay_hidden_native(win: &tauri::WebviewWindow) {
         let _guard = OVERLAY_WIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _ = win.hide();
         if let Ok(hwnd) = win.hwnd() {
+            // SAFETY: `hwnd` belongs to the live overlay window and `cloak_off` is a valid 4-byte `u32` buffer matching `size_of::<u32>()`.
             unsafe {
                 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
                 use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, ShowWindow, SW_HIDE};
@@ -459,6 +466,7 @@ pub async fn show_overlay_safely(app: AppHandle, mode: Option<String>) {
     };
     let show_gen = crate::state::OVERLAY_SHOW_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let raw_hwnd = hwnd.0 as isize;
+    // SAFETY: `raw_hwnd` comes from the long-lived overlay window, serialized by `OVERLAY_WIN_LOCK`, and `cloak_on`/`cloak_off` match `size_of::<u32>()`.
     let _ = tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK};
@@ -523,6 +531,7 @@ pub async fn show_overlay_safely(app: AppHandle, mode: Option<String>) {
 
 #[tauri::command]
 pub fn open_wifi_settings() {
+    // SAFETY: `ShellExecuteA` receives static NUL-terminated ASCII C strings and null optional parameters.
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -533,6 +542,7 @@ pub fn open_wifi_settings() {
 
 #[tauri::command]
 pub fn open_sound_settings() {
+    // SAFETY: `ShellExecuteA` receives static NUL-terminated ASCII C strings and null optional parameters.
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -543,6 +553,7 @@ pub fn open_sound_settings() {
 
 #[tauri::command]
 pub fn open_notification_center() {
+    // SAFETY: `ShellExecuteA` receives static NUL-terminated ASCII C strings and null optional parameters.
     unsafe {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -555,6 +566,7 @@ pub fn open_notification_center() {
 pub fn pointer_over_notch(window: Window) -> bool {
     let label = window.label().to_string();
     let mut pt = windows::Win32::Foundation::POINT::default();
+    // SAFETY: `&mut pt` is a valid stack-allocated `POINT` out-parameter.
     if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_err() {
         return false;
     }

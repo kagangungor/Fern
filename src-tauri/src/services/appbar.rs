@@ -11,6 +11,7 @@ pub fn notch_target_top(monitor_pos_x: i32, monitor_pos_y: i32, monitor_w: i32, 
     if !crate::utils::setting_flag("fern-notch-respect-workarea") {
         return monitor_pos_y;
     }
+    // SAFETY: `MonitorFromPoint` returns a valid `HMONITOR` or null; `mi.cbSize` is initialized before `GetMonitorInfoW`.
     unsafe {
         use windows::Win32::Foundation::POINT;
         use windows::Win32::Graphics::Gdi::{
@@ -56,6 +57,7 @@ pub fn position_notch_window(window: &tauri::WebviewWindow) -> bool {
     let target_top = notch_target_top(m_pos.x, m_pos.y, m_size.width as i32, m_size.height as i32);
     let target_width = m_size.width as i32;
 
+    // SAFETY: `hwnd` is obtained from a live `WebviewWindow`; `current_rect` is a stack-owned out-param for `GetWindowRect`.
     unsafe {
         use windows::Win32::Foundation::RECT;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -172,6 +174,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
         let pr = ((56.0 * fern_scale) * scale) as i32;
         let reserve_space = crate::utils::setting_flag_default_true("fern-dock-reserve-space");
 
+        // SAFETY: `hwnd` is obtained from a live `WebviewWindow`; `APPBARDATA::cbSize` is initialized and `current_rect` is stack-owned.
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, GetWindowRect, SWP_NOZORDER, SWP_NOACTIVATE, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE as WS_EX_NA, SWP_FRAMECHANGED};
             use windows::Win32::Foundation::RECT;
@@ -266,6 +269,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
 }
 
 pub fn unregister_appbar_native(hwnd: HWND) {
+    // SAFETY: `APPBARDATA::cbSize` is initialized before passing `&mut abd` to `SHAppBarMessage(ABM_REMOVE, ...)`.
     unsafe {
         use windows::Win32::UI::Shell::{SHAppBarMessage, APPBARDATA, ABM_REMOVE};
         let mut abd = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, hWnd: hwnd, ..Default::default() };

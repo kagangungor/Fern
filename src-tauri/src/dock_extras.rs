@@ -10,6 +10,7 @@ pub struct RecycleBinStatus {
 
 #[tauri::command]
 pub fn get_recycle_bin_status() -> Result<RecycleBinStatus, String> {
+    // SAFETY: `info` is a stack-owned `SHQUERYRBINFO` with `cbSize` initialized; null root queries all recycle bins.
     unsafe {
         let mut info = SHQUERYRBINFO {
             cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
@@ -30,6 +31,7 @@ pub fn get_recycle_bin_status() -> Result<RecycleBinStatus, String> {
 
 #[tauri::command]
 pub fn empty_recycle_bin(confirm: Option<bool>) -> Result<(), String> {
+    // SAFETY: Null owner `HWND` and null root path empty all recycle bins with validated `SHERB_*` flags.
     unsafe {
         // SHERB_NOCONFIRMATION = 0x00000001
         // SHERB_NOPROGRESSUI = 0x00000002

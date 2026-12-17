@@ -133,6 +133,7 @@ fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+// SAFETY: Caller invokes on a COM-initialized thread; all UTF-16 paths are NUL-terminated and returned PIDL/PWSTR allocations are freed.
 unsafe fn store_item_path(lnk: &Path) -> Option<String> {
     let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).ok()?;
     let persist: IPersistFile = shell_link.cast().ok()?;
@@ -222,6 +223,7 @@ fn store_pins(blob: &[u8]) -> Vec<(usize, String)> {
     found
 }
 
+// SAFETY: Caller invokes on a COM-initialized thread; `wide` is NUL-terminated UTF-16 and the returned `PWSTR` is freed via `pwstr_to_string_and_free`.
 unsafe fn store_display_name(aumid: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
     let wide: Vec<u16> = format!("shell:AppsFolder\\{aumid}").encode_utf16().chain(std::iter::once(0)).collect();
@@ -244,6 +246,7 @@ pub fn shell_app_name(aumid: &str, fallback: &str) -> String {
     }
     let resolved = {
         let _com = crate::utils::ComGuard::mta();
+        // SAFETY: COM is initialized on this thread via `_com` for the duration of `store_display_name`.
         unsafe { store_display_name(aumid) }
     };
     if let Ok(mut c) = cache.lock() {
@@ -285,6 +288,7 @@ pub fn read_pins() -> Option<Vec<AppInfo>> {
             Pin::Store(aumid) => {
                 let path = format!("shell:AppsFolder\\{aumid}");
                 if apps.iter().any(|a| a.path.eq_ignore_ascii_case(&path)) { continue; }
+                // SAFETY: `store_display_name` handles COM errors cleanly if COM is uninitialized and frees its own `PWSTR`.
                 let name = unsafe { store_display_name(&aumid) }
                     .unwrap_or_else(|| aumid.split_once('!').map(|(_, a)| a.to_string()).unwrap_or_else(|| aumid.clone()));
                 apps.push(AppInfo { name, path, icon: None, is_running: false, hwnd: None, executable: None, all_hwnds: None, args: None, aliases: None });
@@ -303,6 +307,7 @@ pub fn read_pins() -> Option<Vec<AppInfo>> {
         } else if is_explorer_pin(&lnk) {
             let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
             (format!(r"{}\explorer.exe", windir), Some("explorer.exe".to_string()), None)
+        // SAFETY: `store_item_path` returns `None` on COM errors and frees all returned Shell allocations.
         } else if let Some(item) = unsafe { store_item_path(&lnk) } {
             (item, None, None)
         } else {
@@ -345,6 +350,7 @@ pub(crate) fn expand_env(s: &str) -> String {
     out
 }
 
+// SAFETY: Caller invokes on a COM-initialized thread; `buf` is stack-owned, paths are NUL-terminated UTF-16, and the extracted `HICON` is destroyed.
 unsafe fn shortcut_custom_icon(lnk: &Path) -> Option<String> {
     let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).ok()?;
     let persist: IPersistFile = shell_link.cast().ok()?;
@@ -372,6 +378,7 @@ pub fn icon_for_target(target: &str) -> Option<String> {
     if target.to_lowercase().starts_with("shell:") { return None; }
     let lower = target.to_lowercase();
     let (_, lnk) = pin_shortcuts().iter().find(|(t, _)| *t == lower)?;
+    // SAFETY: `shortcut_custom_icon` fails cleanly if COM is uninitialized and destroys any extracted `HICON`.
     unsafe { shortcut_custom_icon(lnk) }
 }
 
@@ -385,6 +392,7 @@ pub fn icon_for_named_pin(target: &str, name: &str) -> Option<String> {
                 .file_stem()
                 .is_some_and(|stem| stem.to_string_lossy().to_lowercase() == name_lower)
     })?;
+    // SAFETY: `shortcut_custom_icon` fails cleanly if COM is uninitialized and destroys any extracted `HICON`.
     unsafe { shortcut_custom_icon(lnk) }
 }
 

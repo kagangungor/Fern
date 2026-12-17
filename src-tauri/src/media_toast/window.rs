@@ -15,6 +15,7 @@ use super::state::{
 
 fn apply_toast_window_styles(hwnd: HWND) {
     crate::utils::re_assert_topmost(hwnd);
+    // SAFETY: `hwnd` is a live media-toast window handle; `GetWindowLongPtrW`/`SetWindowLongPtrW` only update `GWL_EXSTYLE` flags.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
@@ -75,6 +76,7 @@ fn build_toast_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, Str
         if let Ok(hwnd) = win_for_setup.hwnd() {
             crate::active_look::prevent_minimize(hwnd);
             apply_toast_window_styles(hwnd);
+            // SAFETY: Runs on the main thread with a live toast `hwnd`; `SW_HIDE` hides the newly built window.
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -166,6 +168,7 @@ pub(super) fn reveal_ready_window(
     );
 
     let hwnd_res = win.hwnd();
+    // SAFETY: `hwnd` comes from a live `WebviewWindow` and `rect` is a stack-owned `RECT` out-parameter for `GetWindowRect`.
     let needs_bounds_update = hwnd_res.as_ref().ok().map_or(true, |&hwnd| unsafe {
         use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
         let mut rect = RECT::default();
@@ -195,6 +198,7 @@ pub(super) fn reveal_ready_window(
         entry.generation = generation;
         entry.want_visible = true;
 
+        // SAFETY: `hwnd` comes from a live `WebviewWindow`; `IsWindowVisible` validates the handle.
         let visible_now = unsafe {
             use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
             IsWindowVisible(hwnd).as_bool()
@@ -221,6 +225,7 @@ pub(super) fn reveal_ready_window(
 
     let raw_hwnd = hwnd.0 as isize;
     let label_owned = label.to_string();
+    // SAFETY: `raw_hwnd` is the toast window's `HWND`; `cloak_on`/`cloak_off` are stack-owned `u32` values matching `size_of::<u32>()` for `DWMWA_CLOAK`.
     let _ = tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK};
         use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNA};

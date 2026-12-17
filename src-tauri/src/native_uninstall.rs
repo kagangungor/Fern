@@ -33,10 +33,12 @@ pub fn requested() -> bool {
 fn message(text: &str, flags: windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE) -> windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_RESULT {
     let text_w = wide(text);
     let title_w = wide(TITLE);
+    // SAFETY: `text_w` and `title_w` are NUL-terminated UTF-16 buffers that outlive the synchronous `MessageBoxW` call.
     unsafe { MessageBoxW(None, PCWSTR(text_w.as_ptr()), PCWSTR(title_w.as_ptr()), flags | MB_TOPMOST) }
 }
 
 pub fn is_elevated() -> bool {
+    // SAFETY: `token`, `elevation`, and `size` are valid stack-owned out-params, and `token` is closed with `CloseHandle`.
     unsafe {
         let mut token = HANDLE::default();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
@@ -61,6 +63,7 @@ fn relaunch_elevated(exe: &Path) -> bool {
     let exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let verb_w = wide("runas");
     let args_w = wide("--uninstall");
+    // SAFETY: `verb_w`, `exe_w`, and `args_w` are NUL-terminated UTF-16 buffers valid for the duration of `ShellExecuteW`.
     let result = unsafe {
         ShellExecuteW(None, PCWSTR(verb_w.as_ptr()), PCWSTR(exe_w.as_ptr()), PCWSTR(args_w.as_ptr()), None, SW_SHOWNORMAL)
     };
@@ -125,6 +128,7 @@ fn remove_shortcuts(all_users: bool) {
 }
 
 fn remove_registry(all_users: bool) {
+    // SAFETY: All registry key/value arguments are NUL-terminated UTF-16 buffers paired with predefined root HKEYs.
     unsafe {
         let root = if all_users { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
         let subkey_w = wide(UNINSTALL_SUBKEY);

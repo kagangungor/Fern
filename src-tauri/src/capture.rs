@@ -25,7 +25,7 @@ struct SharedCaptureDevice {
     d3d: IDirect3DDevice,
 }
 
-// Safety: All callers initialize MTA COM (`ComGuard::mta()`) and serialize access via `CAPTURE_DEVICE`.
+// SAFETY: All callers initialize MTA COM (`ComGuard::mta()`) and serialize access via `CAPTURE_DEVICE`.
 unsafe impl Send for SharedCaptureDevice {}
 
 impl Drop for SharedCaptureDevice {
@@ -35,6 +35,7 @@ impl Drop for SharedCaptureDevice {
 }
 
 impl SharedCaptureDevice {
+    // SAFETY: Caller must have initialized MTA COM; output pointers are stack-owned `Option` out-parameters for `D3D11CreateDevice`.
     unsafe fn create() -> Option<Self> {
         let mut device = None;
         let mut context = None;
@@ -57,6 +58,7 @@ impl SharedCaptureDevice {
         Some(Self { device, context, d3d })
     }
 
+    // SAFETY: Caller holds `CAPTURE_DEVICE` lock and `self.device` is a live `ID3D11Device` COM interface.
     unsafe fn is_healthy(&self) -> bool {
         self.device.GetDeviceRemovedReason().is_ok()
     }
@@ -87,6 +89,7 @@ impl Drop for FrameGuard {
 
 pub fn capture_window_bgra(hwnd: HWND) -> Option<(Vec<u8>, u32, u32)> {
     let _com = crate::utils::ComGuard::mta();
+    // SAFETY: `_com` initializes MTA COM for the enclosing scope; `CAPTURE_DEVICE` serializes D3D11 access; mapped staging rows are bounded by `width * 4` and `height` and unmapped before dropping resources.
     unsafe {
         if !GraphicsCaptureSession::IsSupported().ok()? {
             return None;

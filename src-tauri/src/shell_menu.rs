@@ -138,6 +138,7 @@ struct MenuMessageCtx {
     cm3: Option<IContextMenu3>,
 }
 
+// SAFETY: Win32 window procedure; `GWLP_USERDATA` points to a stack-pinned `MenuMessageCtx` on the STA thread until zeroed before `DestroyWindow`.
 unsafe extern "system" fn shell_menu_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -173,6 +174,7 @@ unsafe extern "system" fn shell_menu_wnd_proc(
 fn ensure_owner_class_registered() -> Result<(), String> {
     static REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
     REGISTERED
+        // SAFETY: `class_name` is a NUL-terminated UTF-16 string and `shell_menu_wnd_proc` is a valid `WNDPROC` registered once.
         .get_or_init(|| unsafe {
             let class_name: Vec<u16> = "FernShellMenuHost\0".encode_utf16().collect();
             let hinstance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
@@ -191,6 +193,7 @@ fn ensure_owner_class_registered() -> Result<(), String> {
         .clone()
 }
 
+// SAFETY: Caller must invoke on the STA thread owning `cm`; `buf` is a 128-`u16` writable out-buffer matching `GCS_VERBW` character count.
 unsafe fn query_verb_wide(cm: &IContextMenu, offset: usize) -> Option<String> {
     let mut buf = [0u16; 128];
     let ok = cm
@@ -213,6 +216,7 @@ unsafe fn query_verb_wide(cm: &IContextMenu, offset: usize) -> Option<String> {
     }
 }
 
+// SAFETY: `hmenu` must be a valid popup menu populated by `cm` on the calling STA thread.
 unsafe fn filter_shell_menu(hmenu: HMENU, cm: &IContextMenu) {
     let count = GetMenuItemCount(Some(hmenu));
     if count <= 0 {
@@ -315,6 +319,7 @@ fn shell_menu_worker() -> &'static mpsc::Sender<ShellMenuRequest> {
         let _ = std::thread::Builder::new()
             .name("fern-shell-menu-sta".into())
             .spawn(move || {
+                // SAFETY: Initializes COM STA once at startup of the dedicated `fern-shell-menu-sta` worker thread.
                 let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 while let Ok(req) = rx.recv() {
                     let res = show_shell_menu_on_sta(req.target, req.anchor_screen);
@@ -327,6 +332,7 @@ fn shell_menu_worker() -> &'static mpsc::Sender<ShellMenuRequest> {
 
 fn create_temp_owner_window() -> Result<HWND, String> {
     ensure_owner_class_registered()?;
+    // SAFETY: `FernShellMenuHost` class was registered above and `class_name` is a NUL-terminated UTF-16 buffer.
     unsafe {
         let class_name: Vec<u16> = "FernShellMenuHost\0".encode_utf16().collect();
         let hinstance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
@@ -348,6 +354,7 @@ fn create_temp_owner_window() -> Result<HWND, String> {
     }
 }
 
+// SAFETY: Caller must run on an initialized COM thread and free the returned non-null `ITEMIDLIST` via `CoTaskMemFree`.
 unsafe fn parse_target_pidl(target: &str) -> Result<*mut ITEMIDLIST, String> {
     let wide_target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
     let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
@@ -366,6 +373,7 @@ fn show_shell_menu_on_sta(
     let _menu_guard = MenuOpenGuard::enter();
     let started = Instant::now();
 
+    // SAFETY: Runs on the STA worker thread; PIDL, `HMENU`, and owner `HWND` are freed/destroyed, and `GWLP_USERDATA` is cleared before `ctx` drops.
     unsafe {
         let pidl = parse_target_pidl(&target)?;
         let mut child_pidl: *mut ITEMIDLIST = std::ptr::null_mut();
@@ -504,6 +512,7 @@ pub async fn show_native_app_menu(
 
     let anchor_screen = window.hwnd().ok().and_then(|win_hwnd| {
         let mut rect = windows::Win32::Foundation::RECT::default();
+        // SAFETY: `win_hwnd` is a valid Tauri window handle and `&mut rect` is a stack-owned writable out-param.
         let ok = unsafe { GetWindowRect(win_hwnd, &mut rect).is_ok() };
         if !ok {
             return None;

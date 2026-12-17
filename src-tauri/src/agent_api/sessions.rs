@@ -229,6 +229,7 @@ pub(super) fn process_start_time(pid: u32) -> Option<u64> {
     if pid == 0 {
         return None;
     }
+    // SAFETY: Opens `pid` with read-only limited-query access, fills stack-owned `FILETIME` out-params, and closes `handle` via `CloseHandle`.
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let (mut created, mut exited, mut kernel, mut user) = (
@@ -254,6 +255,7 @@ pub(super) fn is_user_quiet() -> bool {
     use windows::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
+    // SAFETY: `SHQueryUserNotificationState` writes to an internal out-param with no caller-provided pointers.
     unsafe {
         match SHQueryUserNotificationState() {
             Ok(state) => state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE,

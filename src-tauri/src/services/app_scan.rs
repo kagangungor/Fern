@@ -20,6 +20,7 @@ pub fn trigger_app_scan() {
         use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, CoTaskMemFree};
         use windows::Win32::UI::Shell::{SHGetKnownFolderIDList, FOLDERID_AppsFolder, SHGetDesktopFolder, IShellFolder, IEnumIDList, SHGetNameFromIDList, SIGDN_NORMALDISPLAY, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH, SIGDN_URL};
         let mut apps = Vec::new();
+        // SAFETY: Initializes COM STA for this thread, scopes all Shell COM objects before `CoUninitialize`, and frees all allocated PIDLs via `CoTaskMemFree`.
         unsafe {
             let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
             // Use a scope to ensure COM objects are dropped before CoUninitialize
@@ -104,6 +105,7 @@ pub fn trigger_app_scan() {
         // Shortcut resolution uses IShellLinkW, which needs COM on this thread.
         let mut resolved_target_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut shortcut_targets: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        // SAFETY: Initializes COM STA on this worker thread for `IShellLinkW` shortcut resolution; paired with `CoUninitialize` below when `shortcut_com_ok`.
         let shortcut_com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
         for dir in &shortcut_dirs {
             let root = std::path::Path::new(dir);
@@ -111,6 +113,7 @@ pub fn trigger_app_scan() {
                 collect_shortcuts(root, &mut apps, &mut resolved_target_names, &mut shortcut_targets, 0);
             }
         }
+        // SAFETY: `shortcut_com_ok` is true only when `CoInitializeEx` succeeded above on this thread, balancing the COM init count.
         if shortcut_com_ok { unsafe { CoUninitialize(); } }
 
         attach_app_paths_aliases(&mut apps, &shortcut_targets, &scan_app_paths_registry());
@@ -188,6 +191,7 @@ fn shortcut_display_name(path: &std::path::Path) -> String {
             .unwrap_or_default()
     };
 
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `shfi` is a zero-initialized `SHFILEINFOW` out-param with matching byte size.
     unsafe {
         let mut shfi: SHFILEINFOW = std::mem::zeroed();
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -433,6 +437,7 @@ fn read_default_reg_string(hkey: windows::Win32::System::Registry::HKEY) -> Opti
 
     let mut reg_type = REG_SZ;
     let mut byte_len: u32 = 0;
+    // SAFETY: `hkey` is an open registry handle from the caller; queries byte size first, then reads into a sufficiently sized `Vec<u16>`.
     unsafe {
         if RegQueryValueExW(
             hkey,
@@ -480,6 +485,7 @@ fn scan_app_paths_root(
         .encode_utf16()
         .collect();
     let mut parent = HKEY::default();
+    // SAFETY: `subkey` and `key_wide` are NUL-terminated UTF-16, stack buffers pass their lengths, and every opened `HKEY` is closed via `RegCloseKey`.
     unsafe {
         if RegOpenKeyExW(root, PCWSTR(subkey.as_ptr()), Some(0), KEY_READ, &mut parent).is_err() {
             return;

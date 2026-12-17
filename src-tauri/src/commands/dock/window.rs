@@ -90,6 +90,7 @@ fn try_position_autohide_dock(dock_win: &tauri::WebviewWindow) -> bool {
     let m_size = *monitor.size();
     let m_pos = *monitor.position();
     let final_y = m_pos.y + m_size.height as i32 - ph;
+    // SAFETY: `hwnd` comes from a live Tauri `WebviewWindow` and `SetWindowPos` receives valid monitor-derived coordinates.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -324,6 +325,7 @@ async fn change_dock_mode_for_window(app: &AppHandle, dock_win: tauri::WebviewWi
                                 continue;
                             }
                             let final_y = m_pos.y + m_size.height as i32 - ph;
+                            // SAFETY: `hwnd_val` was just fetched non-zero from `dock_clone.hwnd()` in this iteration and passed to `SetWindowPos`.
                             unsafe {
                                 use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED};
                                 use windows::Win32::Foundation::HWND;

@@ -83,6 +83,7 @@ pub struct BtPairingRequest {
 }
 
 pub(super) fn com_init() {
+    // SAFETY: Initializes COM MTA on the calling worker thread; `RPC_E_CHANGED_MODE` or `S_FALSE` is safely ignored.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }

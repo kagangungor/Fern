@@ -16,6 +16,7 @@ impl ComGuard {
     pub fn mta() -> Self {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         Self {
+            // SAFETY: Initializes COM MTA on the calling thread; `Drop` calls `CoUninitialize` only when `is_ok()`.
             initialized: unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok(),
         }
     }
@@ -25,6 +26,7 @@ impl ComGuard {
             CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
         };
         Self {
+            // SAFETY: Initializes COM STA on the calling thread; `Drop` calls `CoUninitialize` only when `is_ok()`.
             initialized: unsafe {
                 CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
             }
@@ -36,12 +38,14 @@ impl ComGuard {
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.initialized {
+            // SAFETY: `self.initialized` is true only when `CoInitializeEx` succeeded on this thread, pairing the init count.
             unsafe { windows::Win32::System::Com::CoUninitialize() };
         }
     }
 }
 
 pub fn resolve_shortcut(path: &str) -> Option<(String, String)> {
+    // SAFETY: Uses COM `IShellLinkW`/`IPersistFile` with NUL-terminated UTF-16 `wide_path` and stack-owned output buffers.
     unsafe {
         let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).ok()?;
         let persist_file: IPersistFile = shell_link.cast().ok()?;
@@ -73,6 +77,7 @@ pub fn exe_description(path: &str) -> Option<String> {
         return hit;
     }
 
+    // SAFETY: `path_w` and `sub_w` are NUL-terminated UTF-16, `buf` is sized by `GetFileVersionInfoSizeW`, and `VerQueryValueW` returns pointers into `buf`.
     let result = unsafe {
         let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
         let path_w = wide(path);
@@ -109,6 +114,7 @@ pub fn exe_description(path: &str) -> Option<String> {
 /// Icon file a shortcut declares for itself (Firefox web apps, customized shortcuts).
 /// Only real image files, icon references into exes/DLLs are ignored.
 pub fn get_shortcut_icon_location(path: &str) -> Option<String> {
+    // SAFETY: Uses COM `IShellLinkW`/`IPersistFile` with NUL-terminated UTF-16 `wide_path` and stack-owned output buffers.
     unsafe {
         let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_ALL).ok()?;
         let persist_file: IPersistFile = shell_link.cast().ok()?;
@@ -244,6 +250,7 @@ pub fn moved_squirrel_exe(path: &str) -> Option<String> {
 fn app_paths_lookup(file: &str) -> Option<String> {
     use windows::Win32::System::Registry::{HKEY, RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 
+    // SAFETY: `subkey` is NUL-terminated UTF-16, `buffer` size is passed in bytes, and every opened `HKEY` is closed via `RegCloseKey`.
     unsafe {
         let subkey: Vec<u16> = format!("Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{}", file)
             .encode_utf16()
@@ -279,6 +286,7 @@ fn app_paths_lookup(file: &str) -> Option<String> {
 fn search_system_path(file: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::SearchPathW;
 
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `buffer` is a writable UTF-16 slice passed to `SearchPathW`.
     unsafe {
         let wide: Vec<u16> = file.encode_utf16().chain(std::iter::once(0)).collect();
         let mut buffer = vec![0u16; 32768];
@@ -319,6 +327,7 @@ fn known_install_location(file: &str) -> Option<String> {
 }
 
 fn window_app_user_model_property(hwnd: HWND, pid: u32) -> Option<String> {
+    // SAFETY: `SHGetPropertyStoreForWindow` queries a read-only property store and `prop` is cleared with `PropVariantClear` on every path.
     unsafe {
         use windows::Win32::Foundation::PROPERTYKEY;
         use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};

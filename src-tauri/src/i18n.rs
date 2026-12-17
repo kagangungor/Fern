@@ -24,6 +24,7 @@ fn catalog() -> &'static HashMap<&'static str, Messages> {
 fn system_language() -> String {
     use windows::Win32::Globalization::GetUserDefaultLocaleName;
     let mut buf = [0u16; 85];
+    // SAFETY: `buf` is a stack-owned 85-u16 buffer (`LOCALE_NAME_MAX_LENGTH`) passed as a bounded slice to `GetUserDefaultLocaleName`.
     let len = unsafe { GetUserDefaultLocaleName(&mut buf) };
     if len <= 0 {
         return "en".into();

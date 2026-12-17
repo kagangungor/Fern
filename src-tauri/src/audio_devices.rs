@@ -22,12 +22,14 @@ pub struct AudioDevice {
     is_default: bool,
 }
 
+// SAFETY: Caller must ensure COM is initialized on the current thread and `device` is a valid `IMMDevice`.
 unsafe fn device_id(device: &IMMDevice) -> Option<String> {
     let raw = device.GetId().ok()?;
     // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
     Some(crate::utils::pwstr_to_string_and_free(raw))
 }
 
+// SAFETY: Caller must ensure COM is initialized on the current thread and `device` is a valid `IMMDevice`; `PropVariantClear` frees `value`.
 unsafe fn device_name(device: &IMMDevice) -> String {
     let Ok(store) = device.OpenPropertyStore(STGM_READ) else { return "Audio device".into() };
     let Ok(mut value) = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) else { return "Audio device".into() };
@@ -42,6 +44,7 @@ unsafe fn device_name(device: &IMMDevice) -> String {
 
 fn list_devices() -> Result<Vec<AudioDevice>, String> {
     let _com = crate::utils::ComGuard::mta();
+    // SAFETY: `_com` initializes COM for the enclosing scope and outlives all WASAPI COM interfaces created inside this block.
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let default = enumerator
@@ -60,9 +63,11 @@ fn list_devices() -> Result<Vec<AudioDevice>, String> {
 }
 
 fn set_default(id: &str) -> Result<(), String> {
+    // SAFETY: Function pointer signatures matching `IPolicyConfig::SetDefaultEndpoint` (vtable slot 13) and `IUnknown::Release` (slot 2).
     type SetDefaultEndpoint = unsafe extern "system" fn(*mut std::ffi::c_void, PCWSTR, ERole) -> HRESULT;
     type Release = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
     let _com = crate::utils::ComGuard::mta();
+    // SAFETY: `_com` initializes COM; `query` returns an `IPolicyConfig` pointer whose vtable slots 13 and 2 are called with a NUL-terminated UTF-16 `wide` buffer before releasing `raw`.
     unsafe {
         let unknown: IUnknown = CoCreateInstance(&CPOLICY_CONFIG_CLIENT, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         let mut raw: *mut std::ffi::c_void = std::ptr::null_mut();

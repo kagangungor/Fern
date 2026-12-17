@@ -80,6 +80,7 @@ pub fn query_process_image_path(pid: u32) -> Option<String> {
 /// # Safety
 /// `pwstr` must either be null or point to a valid NUL-terminated UTF-16 buffer allocated
 /// by the COM task allocator (`CoTaskMemAlloc`).
+// SAFETY: Caller guarantees `pwstr` is null or a valid COM-allocated NUL-terminated UTF-16 buffer freed once here.
 pub unsafe fn pwstr_to_string_and_free(pwstr: PWSTR) -> String {
     if pwstr.0.is_null() {
         return String::new();
@@ -306,6 +307,7 @@ mod tests {
 
     #[test]
     fn pwstr_to_string_and_free_handles_null_pointer() {
+        // SAFETY: Passing `PWSTR::null()` satisfies `pwstr_to_string_and_free`'s null-pointer precondition.
         let s = unsafe { pwstr_to_string_and_free(PWSTR::null()) };
         assert!(s.is_empty());
     }

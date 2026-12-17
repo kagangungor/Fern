@@ -5,6 +5,7 @@ use super::hooks::{COVERS_DIRTY, VISIBILITY_THREAD};
 use super::mouse_hit::CAPTURE_RECHECK;
 
 pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
+    // SAFETY: Installs out-of-context WinEvent hooks with valid `extern "system"` callbacks kept alive for process lifetime.
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
         use windows::Win32::UI::WindowsAndMessaging::{WINEVENT_OUTOFCONTEXT, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_FOREGROUND};
@@ -33,6 +34,7 @@ pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
     }
 }
 
+// SAFETY: WinEvent hook callback invoked by Windows on the message-loop thread; validates `hwnd` before querying stack-owned buffers.
 unsafe extern "system" fn focus_event_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     _event: u32,
@@ -91,6 +93,7 @@ unsafe extern "system" fn focus_event_proc(
 
         std::thread::sleep(std::time::Duration::from_millis(450));
         let hwnd = HWND(hwnd_raw as *mut _);
+        // SAFETY: `IsWindow` and `IsIconic` safely accept any raw `HWND` value, returning false if stale.
         unsafe {
             if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() { return; }
         }
@@ -99,6 +102,7 @@ unsafe extern "system" fn focus_event_proc(
         if crate::utils::is_window_fullscreen(hwnd) { return; }
 
         let mut text = [0u16; 2];
+        // SAFETY: `text` is a stack-owned writable UTF-16 buffer; `GetWindowTextW` writes at most `text.len()` code units.
         unsafe {
             if GetWindowTextW(hwnd, &mut text) == 0 { return; }
         }
@@ -135,6 +139,7 @@ impl Drop for ThumbnailCaptureGuard {
     }
 }
 
+// SAFETY: WinEvent hook callback invoked by Windows on the message-loop thread; validates `hwnd` before querying stack-owned buffers.
 unsafe extern "system" fn thumbnail_capture_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
@@ -175,6 +180,7 @@ unsafe extern "system" fn thumbnail_capture_proc(
 
         std::thread::sleep(std::time::Duration::from_millis(450));
         let hwnd = HWND(hwnd_raw as *mut _);
+        // SAFETY: `IsWindow` and `IsIconic` safely accept any raw `HWND` value, returning false if stale.
         unsafe {
             if !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() { return; }
         }
@@ -200,6 +206,7 @@ unsafe extern "system" fn thumbnail_capture_proc(
                     guard.insert(hwnd_raw, (img, crate::utils::get_now_ms()));
                     if guard.len() > 15 {
                         guard.retain(|&k, _| {
+                            // SAFETY: `IsWindow` safely validates any raw or stale `HWND` handle value.
                             unsafe { IsWindow(Some(HWND(k as *mut _))).as_bool() }
                         });
                     }

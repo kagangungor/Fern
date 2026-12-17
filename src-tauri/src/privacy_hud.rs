@@ -30,6 +30,7 @@ fn wide(s: &str) -> Vec<u16> {
 
 pub fn get_default_capture_mute() -> Result<bool, String> {
     let _com = crate::utils::ComGuard::mta();
+    // SAFETY: COM is initialized on this thread via `_com` before creating and querying WASAPI COM interfaces.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
@@ -48,6 +49,7 @@ pub fn get_default_capture_mute() -> Result<bool, String> {
 
 pub fn set_default_capture_mute(muted: bool) -> Result<bool, String> {
     let _com = crate::utils::ComGuard::mta();
+    // SAFETY: COM is initialized on this thread via `_com`; `SetMute` accepts a null event-context GUID pointer.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
@@ -96,6 +98,7 @@ fn check_consent_store_path(
     is_active: &mut bool,
     active_apps: &mut Vec<String>,
 ) {
+    // SAFETY: All registry paths/value names are NUL-terminated UTF-16, buffers are sized to stack-owned locals, and opened HKEYs are closed.
     unsafe {
         let subpath_w = wide(subpath);
         let mut root_key = HKEY::default();
@@ -216,6 +219,7 @@ fn is_capture_audio_active(active_apps: &mut Vec<String>) -> bool {
     let _com = crate::utils::ComGuard::mta();
     let own_pid = std::process::id();
     let mut found = false;
+    // SAFETY: COM is initialized on this thread via `_com`, and returned WASAPI interfaces are managed by `windows` RAII wrappers.
     unsafe {
         let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else {
             return false;

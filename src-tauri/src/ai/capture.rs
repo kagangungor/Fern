@@ -33,6 +33,7 @@ impl NotchExclusionGuard {
             .and_then(|win| win.hwnd().ok())
             .map(|h| HWND(h.0));
 
+        // SAFETY: `h` belongs to the live `"main"` Tauri window and `SetWindowDisplayAffinity` validates the `HWND`.
         let active_hwnd = hwnd.filter(|&h| unsafe {
             SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE).is_ok()
         });
@@ -44,6 +45,7 @@ impl NotchExclusionGuard {
 impl Drop for NotchExclusionGuard {
     fn drop(&mut self) {
         if let Some(hwnd) = self.hwnd {
+            // SAFETY: `hwnd` previously succeeded in `SetWindowDisplayAffinity` and is restored to `WDA_NONE` on drop.
             let _ = unsafe { SetWindowDisplayAffinity(hwnd, WDA_NONE) };
         }
     }
@@ -54,6 +56,7 @@ struct ScreenDcGuard(HDC);
 impl Drop for ScreenDcGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid screen `HDC` acquired from `GetDC(None)` and released once on drop.
             unsafe {
                 ReleaseDC(None, self.0);
             }
@@ -66,6 +69,7 @@ struct MemDcGuard(HDC);
 impl Drop for MemDcGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid memory `HDC` from `CreateCompatibleDC` with no selected caller bitmap and deleted once on drop.
             unsafe {
                 let _ = DeleteDC(self.0);
             }
@@ -78,6 +82,7 @@ struct BitmapGuard(HBITMAP);
 impl Drop for BitmapGuard {
     fn drop(&mut self) {
         if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid `HBITMAP` from `CreateCompatibleBitmap`, deselected before drop, and deleted once.
             unsafe {
                 let _ = DeleteObject(HGDIOBJ(self.0.0));
             }
@@ -93,6 +98,7 @@ struct SelectGuard {
 impl Drop for SelectGuard {
     fn drop(&mut self) {
         if !self.dc.is_invalid() && !self.prev.is_invalid() {
+            // SAFETY: `self.dc` and `self.prev` are valid GDI handles; restoring `prev` deselects the temporary bitmap before either is deleted.
             unsafe {
                 SelectObject(self.dc, self.prev);
             }
@@ -186,6 +192,7 @@ pub fn encode_bgra_to_jpeg_data_url(
 }
 
 fn active_monitor_rect() -> Result<(i32, i32, i32, i32), String> {
+    // SAFETY: `&mut cursor` and `&mut info` (with `cbSize` set to `size_of::<MONITORINFO>()`) are valid stack out-parameters.
     unsafe {
         let mut cursor = POINT::default();
         if GetCursorPos(&mut cursor).is_ok() {
@@ -219,6 +226,7 @@ fn active_monitor_rect() -> Result<(i32, i32, i32, i32), String> {
 fn capture_screen_bgra() -> Result<(Vec<u8>, u32, u32), String> {
     let (x, y, width, height) = active_monitor_rect()?;
 
+    // SAFETY: GDI handles are RAII-guarded in reverse drop order, `select_guard` is dropped before `GetDIBits`, `bmiHeader.biSize` matches `BITMAPINFOHEADER`, and `buf` holds `width * height * 4` bytes for 32-bit `BI_RGB`.
     unsafe {
         let screen_dc = ScreenDcGuard(GetDC(None));
         if screen_dc.0.is_invalid() {
@@ -297,6 +305,7 @@ fn is_capturable_window(hwnd: HWND, own_pid: u32) -> bool {
         return false;
     }
 
+    // SAFETY: `hwnd` was checked non-null and `&mut pid` is a valid stack out-parameter.
     unsafe {
         let mut pid: u32 = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
@@ -326,6 +335,7 @@ fn walk_z_order(start: HWND, own_pid: u32) -> Option<HWND> {
         if is_capturable_window(cur, own_pid) {
             return Some(cur);
         }
+        // SAFETY: `cur` was checked non-null by the loop guard; `GetWindow` validates the `HWND` and returns `Err` at end of z-order.
         cur = match unsafe { GetWindow(cur, GW_HWNDNEXT) } {
             Ok(next) => next,
             Err(_) => break,
@@ -336,11 +346,13 @@ fn walk_z_order(start: HWND, own_pid: u32) -> Option<HWND> {
 
 fn find_target_window() -> Option<HWND> {
     let own_pid = std::process::id();
+    // SAFETY: `GetForegroundWindow` takes no pointers and has no preconditions.
     let fg = unsafe { GetForegroundWindow() };
     if let Some(found) = walk_z_order(fg, own_pid) {
         return Some(found);
     }
 
+    // SAFETY: `GetTopWindow(None)` takes no pointers and returns the top-level window handle or an error.
     let top = unsafe { GetTopWindow(None) }.ok()?;
     walk_z_order(top, own_pid)
 }

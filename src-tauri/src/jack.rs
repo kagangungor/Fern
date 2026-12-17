@@ -116,6 +116,7 @@ pub fn jack_state(active: &[Endpoint]) -> Option<Jack> {
 }
 
 fn string_prop(device: &IMMDevice, key: &PROPERTYKEY) -> Option<String> {
+    // SAFETY: Called on a COM-initialized thread with a valid `IMMDevice` and `PROPERTYKEY`; `PROPVARIANT` cleans up on drop.
     unsafe {
         let value = device
             .OpenPropertyStore(STGM_READ)
@@ -183,6 +184,7 @@ fn is_jack_container(container: &GUID) -> bool {
 /// The computer's own active audio endpoints, including what's plugged into
 /// its jack. Bluetooth and USB outputs are left out.
 fn active_endpoints() -> Vec<Endpoint> {
+    // SAFETY: Called only from the COM-initialized jack watcher threads; all WASAPI COM interfaces are RAII-managed.
     unsafe {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
@@ -305,6 +307,7 @@ impl IMMNotificationClient_Impl for Client_Impl {
 pub fn setup_jack_notifications(app: AppHandle) {
     let _ = APP.set(app);
     std::thread::spawn(|| {
+        // SAFETY: Initializes MTA COM on this dedicated process-lifetime jack notification thread.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
@@ -313,6 +316,7 @@ pub fn setup_jack_notifications(app: AppHandle) {
         }
         let (tx, rx) = channel::<()>();
         std::thread::spawn(move || {
+            // SAFETY: Initializes MTA COM on this dedicated jack debounce worker thread before calling `active_endpoints()`.
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
@@ -331,6 +335,7 @@ pub fn setup_jack_notifications(app: AppHandle) {
                 }
             }
         });
+        // SAFETY: MTA COM is initialized on this thread; `enumerator` and `client` are kept alive for the thread's lifetime while callbacks are registered.
         unsafe {
             let Ok(enumerator) =
                 CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)

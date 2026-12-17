@@ -262,6 +262,7 @@ fn watch(selector: &HSTRING, watch: Arc<Watch>) -> windows::core::Result<DeviceW
 pub fn setup_usb_notifications(app: AppHandle) {
     let _ = APP.set(app);
     std::thread::spawn(|| {
+        // SAFETY: Initializes COM MTA on this dedicated USB watcher setup thread before WinRT enumeration calls.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }

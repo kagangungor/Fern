@@ -465,6 +465,7 @@ pub fn setup_settings_watcher(app: AppHandle) {
             OPEN_EXISTING, ReadDirectoryChangesW,
         };
 
+        // SAFETY: `dir_path` is a NUL-terminated UTF-16 buffer, `notify_buffer` and `bytes_returned` live on the stack for synchronous `ReadDirectoryChangesW`, and `dir_handle` is closed with `CloseHandle`.
         unsafe {
             let dir_path: Vec<u16> = config_dir.to_string_lossy()
                 .encode_utf16()

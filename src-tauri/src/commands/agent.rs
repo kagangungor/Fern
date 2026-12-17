@@ -8,6 +8,7 @@ pub async fn focus_agent_window(window: u64) {
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
+    // SAFETY: `hwnd` is validated with `IsWindow` before Win32 calls, and `AttachThreadInput` is detached in a paired call whenever it succeeds.
     unsafe {
         let hwnd = HWND(window as usize as *mut _);
         if !IsWindow(Some(hwnd)).as_bool() {

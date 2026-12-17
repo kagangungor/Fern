@@ -62,6 +62,7 @@ fn log_once(app: &AppHandle) {
     let windows = app.webview_windows();
     for (label, window) in &windows {
         let frame_label = label.clone();
+        // SAFETY: `with_webview` runs on the WebView2 UI thread where the COM controller and `ICoreWebView2_20` are valid.
         let _ = window.with_webview(move |webview| unsafe {
             let Ok(core) = webview.controller().CoreWebView2() else { return };
             let Ok(core) = core.cast::<ICoreWebView2_20>() else { return };
@@ -78,6 +79,7 @@ fn log_once(app: &AppHandle) {
         });
     }
     let Some((_, window)) = windows.into_iter().next() else { return };
+    // SAFETY: `with_webview` runs on the WebView2 UI thread where `ICoreWebView2Environment13` and its callback interfaces are valid.
     let _ = window.with_webview(|webview| unsafe {
         let Ok(env) = webview.environment().cast::<ICoreWebView2Environment13>() else { return };
         let handler = GetProcessExtendedInfosCompletedHandler::create(Box::new(|_, infos| {
@@ -105,6 +107,7 @@ fn log_once(app: &AppHandle) {
     });
 }
 
+// SAFETY: Caller must invoke on the WebView2 UI thread with a live `ICoreWebView2ProcessExtendedInfo` COM pointer.
 unsafe fn frame_labels(info: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2ProcessExtendedInfo) -> Vec<String> {
     let mut labels = Vec::new();
     let Ok(frames) = info.AssociatedFrameInfos() else { return labels };
@@ -132,6 +135,7 @@ unsafe fn frame_labels(info: &webview2_com::Microsoft::Web::WebView2::Win32::ICo
 }
 
 fn process_usage(pid: u32) -> (u64, u64) {
+    // SAFETY: `PROCESS_MEMORY_COUNTERS_EX` extends `PROCESS_MEMORY_COUNTERS` with matching byte size, all out-params are stack-owned, and `handle` is closed.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (0, 0) };
         let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
@@ -165,6 +169,7 @@ const METRICS: &[&str] = &[
 ];
 
 fn call_cdp(window: &tauri::WebviewWindow, method: &'static str, params: &'static str, on_result: Option<Box<dyn FnOnce(String) + Send>>) {
+    // SAFETY: `with_webview` runs on the WebView2 UI thread where `ICoreWebView2` and `CallDevToolsProtocolMethod` are valid.
     let _ = window.with_webview(move |webview| unsafe {
         let Ok(core) = webview.controller().CoreWebView2() else { return };
         let mut on_result = on_result;
@@ -221,6 +226,7 @@ fn count_scripts(app: &AppHandle) {
     for (label, window) in &windows {
         for event in ["Debugger.scriptParsed", "Network.requestWillBeSent"] {
             let l = label.clone();
+            // SAFETY: `with_webview` runs on the WebView2 UI thread where `ICoreWebView2` and its CDP event receiver are valid.
             let _ = window.with_webview(move |webview| unsafe {
                 let Ok(core) = webview.controller().CoreWebView2() else { return };
                 let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(&HSTRING::from(event)) else { return };
@@ -292,6 +298,7 @@ fn remove_receivers(window: &tauri::WebviewWindow) {
     let _ = window.run_on_main_thread(|| {
         RECEIVERS.with(|r| {
             for (receiver, token) in r.borrow_mut().drain(..) {
+                // SAFETY: Runs on the UI thread that owns `RECEIVERS`, removing each registered CDP event token once.
                 unsafe {
                     let _ = receiver.remove_DevToolsProtocolEventReceived(token);
                 }
@@ -314,6 +321,7 @@ fn memory_dump(app: &AppHandle) {
     }
     TRACE_DONE.store(false, std::sync::atomic::Ordering::Relaxed);
     for event in ["Tracing.dataCollected", "Tracing.tracingComplete"] {
+        // SAFETY: `with_webview` runs on the WebView2 UI thread where `ICoreWebView2` and its tracing CDP receiver are valid.
         let _ = window.with_webview(move |webview| unsafe {
             let Ok(core) = webview.controller().CoreWebView2() else { return };
             let Ok(receiver) = core.GetDevToolsProtocolEventReceiver(&HSTRING::from(event)) else { return };

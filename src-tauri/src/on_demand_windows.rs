@@ -56,6 +56,7 @@ static NAVIGATION: Mutex<Navigation> = Mutex::new(Navigation { listening: false,
 fn apply_window_backdrop(window: &WebviewWindow, dark_mode: i32) {
     let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
     if let Ok(hwnd) = window.hwnd() {
+        // SAFETY: `hwnd` is owned by this window and `dark_mode` is a stack-owned `i32` matching `size_of::<i32>()`.
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,

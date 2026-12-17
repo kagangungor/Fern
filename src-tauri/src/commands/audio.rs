@@ -10,6 +10,7 @@ pub fn set_volume(volume: f32) { if let Some(sender) = COMMAND_SENDER.get() { le
 
 /// Friendly exe name from version info (FileDescription), else the file stem.
 /// Cached because the mixer polls.
+// SAFETY: Delegates to `friendly_process_name_uncached`, which queries Win32 version info on owned UTF-16 buffers.
 unsafe fn friendly_process_name(path: &str) -> String {
     let cache = PROCESS_NAME_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
@@ -24,6 +25,7 @@ unsafe fn friendly_process_name(path: &str) -> String {
     name
 }
 
+// SAFETY: `wide`/`query_wide` are NUL-terminated UTF-16, `data` is sized by `GetFileVersionInfoSizeW`, and `VerQueryValueW` output pointers are null- and length-checked before slicing.
 unsafe fn friendly_process_name_uncached(path: &str) -> String {
     use windows::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -101,6 +103,7 @@ unsafe fn friendly_process_name_uncached(path: &str) -> String {
 }
 
 /// Runs f for every audio session on every active output (sets up and tears down COM itself).
+// SAFETY: Initializes MTA COM on the current thread, drops all COM interfaces inside the closure before balanced `CoUninitialize`, and passes valid session refs to `f`.
 unsafe fn for_each_audio_session<F: FnMut(&windows::Win32::Media::Audio::IAudioSessionControl2)>(
     mut f: F,
 ) -> Result<(), String> {
@@ -159,6 +162,7 @@ unsafe fn for_each_audio_session<F: FnMut(&windows::Win32::Media::Audio::IAudioS
 /// Apps with an audio session, one per process, playing ones first.
 #[tauri::command]
 pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
+    // SAFETY: Runs on a blocking worker thread where `for_each_audio_session` manages COM lifetime and yields valid session interfaces.
     tauri::async_runtime::spawn_blocking(|| unsafe {
         use std::collections::HashSet;
         use windows::Win32::Media::Audio::{
@@ -218,6 +222,7 @@ pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
 #[tauri::command]
 pub async fn set_app_volume(pid: u32, volume: f32) -> Result<(), String> {
     let volume = volume.clamp(0.0, 1.0);
+    // SAFETY: Runs on a blocking worker thread where `for_each_audio_session` manages COM lifetime and `SetMasterVolume`/`SetMute` accept null event-context GUID pointers.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::Media::Audio::ISimpleAudioVolume;
 
@@ -239,6 +244,7 @@ pub async fn set_app_volume(pid: u32, volume: f32) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_app_mute(pid: u32, muted: bool) -> Result<(), String> {
+    // SAFETY: Runs on a blocking worker thread where `for_each_audio_session` manages COM lifetime and `SetMute` accepts a null event-context GUID pointer.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::Media::Audio::ISimpleAudioVolume;
 
@@ -279,6 +285,7 @@ pub fn get_volume() -> f32 {
 /// first volume-change fires before the overlay can listen.
 #[tauri::command]
 pub async fn get_volume_state() -> Result<VolumeChangeEvent, String> {
+    // SAFETY: Runs on a blocking worker thread, initializes MTA COM, drops all COM interfaces inside the closure before balanced `CoUninitialize`, and reads volume/mute.
     tauri::async_runtime::spawn_blocking(|| unsafe {
         use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
         use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator};

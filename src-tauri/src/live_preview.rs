@@ -682,6 +682,7 @@ mod tests {
         };
 
         let hwnd = create_host_window(None).expect("create_host_window should succeed");
+        // SAFETY: `hwnd` was just created on this test thread; `alpha` and `flags` are stack-owned out-parameters, and `DestroyWindow` cleans up `hwnd`.
         unsafe {
             let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             assert_ne!(ex_style & WS_EX_LAYERED.0, 0);

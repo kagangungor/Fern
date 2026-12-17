@@ -21,6 +21,7 @@ use super::types::{
 
 fn audio_filters() -> HashMap<GUID, Vec<String>> {
     let mut filters: HashMap<GUID, Vec<String>> = HashMap::new();
+    // SAFETY: Called after `com_init()` on this thread; COM interfaces are reference-counted and `filter_id` is freed via `pwstr_to_string_and_free`.
     unsafe {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
@@ -67,6 +68,7 @@ fn audio_filters() -> HashMap<GUID, Vec<String>> {
 /// Sends a one-shot reconnect or disconnect to a Bluetooth audio filter.
 /// Fails for filters that aren't Bluetooth audio.
 fn send_oneshot(filter_id: &str, connect: bool) -> windows::core::Result<()> {
+    // SAFETY: Called after `com_init()`; `property` and `returned` are stack-owned with exact `size_of::<KSIDENTIFIER>()` and null/0 data buffer.
     unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;

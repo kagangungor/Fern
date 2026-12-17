@@ -209,11 +209,13 @@ pub fn close_single_instance_handles() {
     use windows::Win32::Foundation::HANDLE;
     if let Some(&h) = SINGLE_INSTANCE_MUTEX_HANDLE.get() {
         if h != 0 {
+            // SAFETY: `h` is the non-zero single-instance mutex `HANDLE` created at startup and closed on shutdown.
             unsafe { let _ = CloseHandle(HANDLE(h as *mut _)); }
         }
     }
     if let Some(&h) = SINGLE_INSTANCE_EVENT_HANDLE.get() {
         if h != 0 {
+            // SAFETY: `h` is the non-zero single-instance event `HANDLE` created at startup and closed on shutdown.
             unsafe { let _ = CloseHandle(HANDLE(h as *mut _)); }
         }
     }

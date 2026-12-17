@@ -113,6 +113,7 @@ pub fn set_window_regions(
     // is layered before the region lands, keeping the click-through state it has.
     // Avoid touching GWL_EXSTYLE when WS_EX_LAYERED is already set so we never race with
     // process_mouse_move updating WS_EX_TRANSPARENT.
+    // SAFETY: `hwnd` is owned by this Tauri window and `GetWindowLongPtrW` is a read-only style query.
     let ex_style = unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE};
         GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32
@@ -122,6 +123,7 @@ pub fn set_window_regions(
         let click_through = ex_style & WS_EX_TRANSPARENT.0 != 0;
         crate::utils::set_click_through(hwnd, click_through);
     }
+    // SAFETY: Each temporary `part` HRGN is deleted after `CombineRgn`, and `region` is deleted if `SetWindowRgn` fails (otherwise owned by the OS).
     unsafe {
         let region = CreateRectRgn(0, 0, 0, 0);
         for rect in physical {

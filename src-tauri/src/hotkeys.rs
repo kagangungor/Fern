@@ -151,6 +151,7 @@ fn apply(
     reg_media_next: &mut bool,
     reg_media_prev: &mut bool,
 ) {
+    // SAFETY: Called only on the dedicated hotkey message thread; registers/unregisters thread-associated hotkeys (`HWND = None`) by unique IDs.
     unsafe {
         if *reg_notch {
             let _ = UnregisterHotKey(None, NOTCH_HOTKEY_ID);
@@ -367,6 +368,7 @@ fn apply(
 }
 
 pub fn start(app: AppHandle) {
+    // SAFETY: Dedicated hotkey thread initializes its Win32 message queue via `PeekMessageW` and pumps `GetMessageW` into a stack-owned `MSG`.
     std::thread::spawn(move || unsafe {
         let mut msg = MSG::default();
         let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
@@ -437,6 +439,7 @@ pub fn start(app: AppHandle) {
 pub fn reload() {
     let id = THREAD_ID.load(Ordering::SeqCst);
     if id != 0 {
+        // SAFETY: `id` is the Win32 thread ID recorded after the hotkey thread created its message queue; `PostThreadMessageW` fails cleanly if the thread has exited.
         unsafe {
             let _ = PostThreadMessageW(id, RELOAD, WPARAM(0), LPARAM(0));
         }

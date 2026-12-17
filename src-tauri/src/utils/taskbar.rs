@@ -57,6 +57,7 @@ pub fn run_taskbar_watchdog(parent_pid: u32, marker: PathBuf) {
     };
     // Only treat a missing PID as an already-exited parent. Access denied or
     // another wait failure must not restore the taskbar over a live Fern.
+    // SAFETY: `OpenProcess` with `PROCESS_SYNCHRONIZE` returns a waitable handle that is closed via `CloseHandle` right after `WaitForSingleObject`.
     unsafe {
         match OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
             Ok(parent) => {
@@ -132,10 +133,12 @@ fn rect_is_on_screen(r: &windows::Win32::Foundation::RECT) -> bool {
     r.left > -5000 && r.top > -5000
 }
 
+// SAFETY: Passes a stack-owned `Vec<(RECT, bool)>` pointer to the synchronous `EnumDisplayMonitors` callback `collect`.
 unsafe fn monitor_rects() -> Vec<(windows::Win32::Foundation::RECT, bool)> {
     use windows::Win32::Foundation::{LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 
+    // SAFETY: `EnumDisplayMonitors` callback; `lparam` points to the stack-owned `monitors` `Vec` for the synchronous call duration.
     unsafe extern "system" fn collect(hmon: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> windows::core::BOOL {
         let list = &mut *(lparam.0 as *mut Vec<(RECT, bool)>);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -161,6 +164,7 @@ fn taskbar_monitor(monitors: &[(windows::Win32::Foundation::RECT, bool)], primar
     }
 }
 
+// SAFETY: Calls `GetWindowRect` with a stack-owned `RECT` and repositions `hwnd` via `SetWindowPos`.
 unsafe fn park_below_monitor(hwnd: windows::Win32::Foundation::HWND, primary: bool) {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
@@ -173,6 +177,7 @@ unsafe fn park_below_monitor(hwnd: windows::Win32::Foundation::HWND, primary: bo
     let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+// SAFETY: Calls `GetWindowRect` with a stack-owned `RECT` and restores `hwnd` position via `SetWindowPos`.
 unsafe fn restore_tray_position(hwnd: windows::Win32::Foundation::HWND, primary: bool, saved: Option<windows::Win32::Foundation::RECT>) {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
@@ -301,6 +306,7 @@ pub fn secondary_taskbars() -> Vec<windows::Win32::Foundation::HWND> {
     let mut taskbars = Vec::new();
     let mut previous = None;
     loop {
+        // SAFETY: Passes a static NUL-terminated C string class name to `FindWindowExA` to enumerate secondary taskbar windows.
         let next = unsafe {
             FindWindowExA(None, previous, windows::core::PCSTR(c"Shell_SecondaryTrayWnd".as_ptr() as *const u8), windows::core::PCSTR::null())
         };
@@ -329,6 +335,7 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
         crate::state::NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     }
 
+    // SAFETY: All Win32 structs (`APPBARDATA`, `RECT`) have `cbSize`/defaults initialized, strings are NUL-terminated, and handles are checked before use.
     unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, ShowWindow, SW_HIDE, SW_SHOW, GetWindowRect, IsWindowVisible};
         use windows::Win32::UI::Shell::{SHAppBarMessage, APPBARDATA, ABM_SETSTATE, ABM_GETSTATE};

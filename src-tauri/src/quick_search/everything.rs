@@ -54,6 +54,7 @@ pub struct EverythingProvider;
 impl EverythingProvider {
     fn find_everything_hwnd() -> Option<HWND> {
         let class_name: Vec<u16> = "EVERYTHING_TASKBAR_NOTIFICATION\0".encode_utf16().collect();
+        // SAFETY: `class_name` is a NUL-terminated UTF-16 string valid for the synchronous `FindWindowW` call.
         unsafe {
             FindWindowW(PCWSTR(class_name.as_ptr()), PCWSTR::null())
                 .ok()
@@ -71,6 +72,7 @@ impl EverythingProvider {
             request_flags: EVERYTHING_IPC_QUERY2_REQUEST_NAME | EVERYTHING_IPC_QUERY2_REQUEST_PATH,
             sort_type: 1, // EVERYTHING_IPC_SORT_NAME_ASCENDING
         };
+        // SAFETY: `EverythingIpcQuery2` is `#[repr(C)]` with only `u32` fields (no padding), valid for `size_of::<EverythingIpcQuery2>()` bytes.
         let header_bytes = unsafe {
             std::slice::from_raw_parts(
                 (&header as *const EverythingIpcQuery2) as *const u8,
@@ -92,6 +94,7 @@ impl EverythingProvider {
         if data.len() < list_size {
             return Vec::new();
         }
+        // SAFETY: `data.len() >= list_size` was checked above, and `read_unaligned` handles arbitrary slice alignment.
         let list = unsafe { std::ptr::read_unaligned(data.as_ptr() as *const EverythingIpcList2) };
         let count = (list.numitems as usize).min(20);
         let items_end = list_size.saturating_add(count.saturating_mul(item_size));
@@ -101,9 +104,11 @@ impl EverythingProvider {
 
         let mut results = Vec::with_capacity(count);
         for i in 0..count {
+            // SAFETY: `list_size + i * item_size + item_size <= items_end <= data.len()` was verified above.
             let item_ptr = unsafe {
                 data.as_ptr().add(list_size + i * item_size) as *const EverythingIpcItem2
             };
+            // SAFETY: `item_ptr` points to `item_size` initialized bytes within `data`; `read_unaligned` allows unaligned access.
             let item = unsafe { std::ptr::read_unaligned(item_ptr) };
             let mut offset = item.data_offset as usize;
             let Some((name, next_off)) = read_len_prefixed_utf16(data, offset) else {
@@ -163,6 +168,7 @@ fn read_len_prefixed_utf16(data: &[u8], offset: usize) -> Option<(String, usize)
     Some((String::from_utf16_lossy(&u16s), next))
 }
 
+// SAFETY: Win32 window procedure; for `WM_COPYDATA` `lparam` points to a valid `COPYDATASTRUCT`, and `GWLP_USERDATA` holds a live `Sender` until cleared before `DestroyWindow`.
 unsafe extern "system" fn reply_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -202,6 +208,7 @@ impl FileSearchProvider for EverythingProvider {
             return Vec::new();
         };
 
+        // SAFETY: Message-only window and `tx_ptr` live on this thread; `GWLP_USERDATA` is zeroed and `reply_hwnd` destroyed before reclaiming `tx_ptr`.
         unsafe {
             let hinstance = GetModuleHandleW(None).unwrap_or_default();
             let class_name: Vec<u16> = "FernEverythingReplyWnd\0".encode_utf16().collect();
@@ -328,6 +335,7 @@ mod tests {
         let mut payload = Vec::new();
         // Leading pad byte so &payload[1..] is 1-byte misaligned for u32 fields
         payload.push(0xAA);
+        // SAFETY: `EverythingIpcList2` and `EverythingIpcItem2` are `#[repr(C)]` all-`u32` structs (no padding) with matching byte lengths.
         unsafe {
             payload.extend_from_slice(std::slice::from_raw_parts(
                 (&list as *const EverythingIpcList2) as *const u8,

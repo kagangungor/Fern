@@ -29,6 +29,7 @@ pub fn send_alt_chord(key: VIRTUAL_KEY) {
         input(key, true),
         input(VK_MENU, true),
     ];
+    // SAFETY: `inputs` is a valid stack-owned `INPUT` slice whose element size matches `size_of::<INPUT>()`.
     unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
 }
 
@@ -36,6 +37,7 @@ fn is_process_running(target_exe: &str) -> bool {
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
+    // SAFETY: `entry` is a stack-owned `PROCESSENTRY32W` with `dwSize` initialized; `snapshot` is closed via `CloseHandle` on all exit paths.
     unsafe {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return false;

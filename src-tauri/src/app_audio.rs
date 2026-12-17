@@ -101,6 +101,7 @@ where
         .trim()
         .to_lowercase();
 
+    // SAFETY: `ComGuard::mta()` initializes COM before creating WASAPI interfaces and drops after them in reverse order.
     unsafe {
         let _com = crate::utils::ComGuard::mta();
         let enumerator: IMMDeviceEnumerator =
@@ -163,6 +164,7 @@ pub fn get_app_volume(
     let mut found = false;
 
     let matched = for_matching_sessions(target, extra_pids, |simple_vol, _pid| {
+        // SAFETY: `simple_vol` is a valid `ISimpleAudioVolume` COM interface queried on an active COM-initialized thread.
         unsafe {
             if let Ok(vol) = simple_vol.GetMasterVolume() {
                 current_vol = vol;
@@ -196,6 +198,7 @@ pub fn set_app_volume(
     let mut was_muted = false;
 
     let matched = for_matching_sessions(target, extra_pids, |simple_vol, _pid| {
+        // SAFETY: `simple_vol` is a valid `ISimpleAudioVolume` COM interface; null event-context GUID pointer is permitted by WASAPI.
         unsafe {
             let _ = simple_vol.SetMasterVolume(clamped_vol, std::ptr::null());
             if clamped_vol > 0.0 {
@@ -243,6 +246,7 @@ pub fn toggle_app_mute(
     let current_vol = current_state.as_ref().map(|s| s.volume).unwrap_or(1.0);
 
     let matched = for_matching_sessions(target, extra_pids, |simple_vol, _pid| {
+        // SAFETY: `simple_vol` is a valid `ISimpleAudioVolume` COM interface; null event-context GUID pointer is permitted by WASAPI.
         unsafe {
             let _ = simple_vol.SetMute(new_mute, std::ptr::null());
         }

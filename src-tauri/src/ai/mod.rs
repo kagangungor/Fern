@@ -418,6 +418,7 @@ pub fn ai_open_console(provider: String) -> Result<(), String> {
     let url = console_url_for_provider(&provider);
     let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     let wide_url: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide_open` and `wide_url` are NUL-terminated UTF-16 strings (with `url` from a hardcoded allowlist) and optional parameters are `None`.
     let res = unsafe {
         windows::Win32::UI::Shell::ShellExecuteW(
             None,
