@@ -1,7 +1,7 @@
 //! OS drop target for the notch (files and text), adapted from Bloom by Sehajveer Singh (GPLv3).
 //! WebView2 recreates its render child after the window is built, so the target is registered again after first paint.
 
-use std::cell::UnsafeCell;
+use std::cell::Cell;
 use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -22,6 +22,7 @@ use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 const MAX_TEXT_UNITS: usize = 1 << 17;
 struct TargetStore(#[allow(dead_code)] Vec<IDropTarget>);
+// SAFETY: `TargetStore` only retains COM refcounts for the process lifetime; all `IDropTarget` callbacks execute on the STA UI thread.
 unsafe impl Send for TargetStore {}
 
 static SHELF_DROP_TARGETS: Mutex<Option<TargetStore>> = Mutex::new(None);
@@ -35,17 +36,19 @@ struct ShelfDropTarget {
     app: AppHandle,
     hwnd: HWND,
     label: String,
-    enter_valid: UnsafeCell<bool>,
-    cursor_effect: UnsafeCell<DROPEFFECT>,
+    enter_valid: Cell<bool>,
+    cursor_effect: Cell<DROPEFFECT>,
 }
 
 impl ShelfDropTarget {
+    // SAFETY: `data` is a live COM `IDataObject` passed by OLE drag-and-drop on the STA thread.
     unsafe fn extract(data: &IDataObject) -> Option<DragPayload> {
         if let Some(paths) = unsafe { Self::extract_files(data) } {
             return Some(DragPayload::Files(paths));
         }
         unsafe { Self::extract_text(data) }.map(DragPayload::Text)
     }
+    // SAFETY: Queries `CF_HDROP` from `data` and always releases the `STGMEDIUM` before returning.
     unsafe fn extract_files(data: &IDataObject) -> Option<Vec<String>> {
         let format = FORMATETC {
             cfFormat: CF_HDROP.0,
@@ -71,6 +74,7 @@ impl ShelfDropTarget {
         ReleaseStgMedium(&mut medium);
         Some(paths)
     }
+    // SAFETY: Locks `CF_UNICODETEXT` HGLOBAL bounded by `GlobalSize` and `MAX_TEXT_UNITS`, then unlocks and releases `STGMEDIUM`.
     unsafe fn extract_text(data: &IDataObject) -> Option<String> {
         let format = FORMATETC {
             cfFormat: CF_UNICODETEXT.0,
@@ -107,9 +111,10 @@ impl ShelfDropTarget {
         }
     }
 
-    unsafe fn client_point(&self, pt: &POINTL) -> POINT {
+    fn client_point(&self, pt: &POINTL) -> POINT {
         let mut point = POINT { x: pt.x, y: pt.y };
-        let _ = ScreenToClient(self.hwnd, &mut point);
+        // SAFETY: `&mut point` is a valid writable `POINT` out-parameter.
+        unsafe { let _ = ScreenToClient(self.hwnd, &mut point); }
         point
     }
 }
@@ -125,23 +130,26 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
     ) -> windows::core::Result<()> {
         let payload = pdata
             .as_ref()
+            // SAFETY: OLE passes a live `IDataObject` for the duration of `DragEnter`.
             .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
         let Some(payload) = payload else {
-            unsafe {
-                *self.enter_valid.get() = false;
-                *self.cursor_effect.get() = DROPEFFECT_NONE;
-                *effect = DROPEFFECT_NONE;
+            self.enter_valid.set(false);
+            self.cursor_effect.set(DROPEFFECT_NONE);
+            if !effect.is_null() {
+                // SAFETY: OLE passes a valid writable `effect` out-pointer when non-null.
+                unsafe { *effect = DROPEFFECT_NONE; }
             }
             return Ok(());
         };
 
-        unsafe {
-            *self.enter_valid.get() = true;
-            *self.cursor_effect.get() = DROPEFFECT_COPY;
-            *effect = DROPEFFECT_COPY;
+        self.enter_valid.set(true);
+        self.cursor_effect.set(DROPEFFECT_COPY);
+        if !effect.is_null() {
+            // SAFETY: OLE passes a valid writable `effect` out-pointer when non-null.
+            unsafe { *effect = DROPEFFECT_COPY; }
         }
 
-        let point = unsafe { self.client_point(pt) };
+        let point = self.client_point(pt);
         match payload {
             DragPayload::Files(paths) => {
                 let _ = self.app.emit(
@@ -165,13 +173,15 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         _pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        unsafe { *effect = *self.cursor_effect.get() };
+        if !effect.is_null() {
+            // SAFETY: OLE passes a valid writable `effect` out-pointer when non-null.
+            unsafe { *effect = self.cursor_effect.get(); }
+        }
         Ok(())
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
-        if unsafe { *self.enter_valid.get() } {
-            unsafe { *self.enter_valid.get() = false };
+        if self.enter_valid.replace(false) {
             let _ = self.app.emit("shelf-drag-leave", serde_json::json!({ "label": self.label }));
         }
         Ok(())
@@ -184,14 +194,15 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
         _pt: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> windows::core::Result<()> {
-        if unsafe { *self.enter_valid.get() } {
-            unsafe { *self.enter_valid.get() = false };
+        if self.enter_valid.replace(false) {
             let payload = pdata
                 .as_ref()
+                // SAFETY: OLE passes a live `IDataObject` for the duration of `Drop`.
                 .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
             if !effect.is_null() {
+                // SAFETY: OLE passes a valid writable `effect` out-pointer when non-null.
                 unsafe {
-                    *effect = if payload.is_some() { *self.cursor_effect.get() } else { DROPEFFECT_NONE };
+                    *effect = if payload.is_some() { self.cursor_effect.get() } else { DROPEFFECT_NONE };
                 }
             }
             match payload {
@@ -208,6 +219,7 @@ impl IDropTarget_Impl for ShelfDropTarget_Impl {
                 None => {}
             }
         } else if !effect.is_null() {
+            // SAFETY: OLE passes a valid writable `effect` out-pointer when non-null.
             unsafe { *effect = DROPEFFECT_NONE };
         }
         Ok(())
@@ -220,6 +232,7 @@ pub fn setup(app: &AppHandle) {
         targets: Vec<IDropTarget>,
     }
 
+    // SAFETY: `EnumChildWindows` callback; `lparam` points to the stack `Ctx` in `setup`.
     unsafe extern "system" fn child_proc(child: HWND, lparam: LPARAM) -> BOOL {
         let ctx = &mut *(lparam.0 as *mut Ctx);
         unsafe { inject(child, &ctx.app, &ctx.label, &mut ctx.targets) };
@@ -232,6 +245,7 @@ pub fn setup(app: &AppHandle) {
             continue;
         }
         let Ok(hwnd) = win.hwnd() else { continue };
+        // SAFETY: Runs on the STA UI thread; registers OLE drop targets on our notch window and its children.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let mut ctx = Ctx { app: app.clone(), label, targets: Vec::new() };
@@ -245,13 +259,14 @@ pub fn setup(app: &AppHandle) {
     }
 }
 
+// SAFETY: Caller has initialized STA COM on this thread; `hwnd` belongs to our notch window hierarchy.
 unsafe fn inject(hwnd: HWND, app: &AppHandle, label: &str, out: &mut Vec<IDropTarget>) {
     let target: IDropTarget = ShelfDropTarget {
         app: app.clone(),
         hwnd,
         label: label.to_string(),
-        enter_valid: UnsafeCell::new(false),
-        cursor_effect: UnsafeCell::new(DROPEFFECT_NONE),
+        enter_valid: Cell::new(false),
+        cursor_effect: Cell::new(DROPEFFECT_NONE),
     }
     .into();
     let _ = unsafe { RevokeDragDrop(hwnd) };

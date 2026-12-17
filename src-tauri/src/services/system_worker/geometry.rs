@@ -3,7 +3,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE};
 use crate::state::*;
 use super::super::hooks::{COVERS_DIRTY, VISIBILITY_THREAD};
 use super::super::mouse_hit::monitor_rect_for_hwnd;
@@ -30,6 +29,7 @@ pub(super) fn cursor_monitor_origin() -> Option<(i32, i32)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoA, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    // SAFETY: `&mut pt` and `mi` (with initialized `cbSize`) are valid out-parameters.
     unsafe {
         let mut pt = POINT::default();
         if GetCursorPos(&mut pt).is_err() {
@@ -117,8 +117,7 @@ pub(super) fn schedule_desktop_surface_recovery(app: AppHandle, gen: u64) {
                     continue;
                 }
                 if let Ok(hwnd) = win.hwnd() {
-                    let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
-                    if visible {
+                    if crate::utils::is_window_visible(hwnd) {
                         crate::utils::re_assert_topmost_and_repaint(hwnd);
                     }
                 }
@@ -151,41 +150,32 @@ pub(super) fn rect_covers_monitor(rect: windows::Win32::Foundation::RECT, screen
         && rect.bottom >= screen.bottom - 2
 }
 
+// SAFETY: `EnumWindows` callback; `lparam` points to the stack `CoverScan` in `scan_monitor_covers`.
 unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoA, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONULL};
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, IsIconic, IsZoomed};
     let scan = &mut *(lparam.0 as *mut CoverScan);
-    if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+    if !crate::utils::is_window_visible(hwnd) || crate::utils::is_window_iconic(hwnd) {
         return true.into();
     }
     if should_stop_cover_scan_at_desktop(hwnd.0 as isize, scan.desktop_stop_hwnd) {
         return false.into();
     }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    let pid = crate::utils::window_pid(hwnd);
+    let ex_style = crate::utils::window_ex_style(hwnd);
     if should_skip_cover_window(scan.own_pid, pid, ex_style) {
         return true.into();
     }
     if crate::utils::is_window_cloaked(hwnd) {
         return true.into();
     }
-    let mut class = [0u16; 64];
-    let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+    if matches!(crate::utils::window_class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
         return true.into();
     }
     let Some(rect) = crate::utils::window_rect_or_frame(hwnd) else {
         return true.into();
     };
-    let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
-    if monitor.is_invalid() {
+    let Some(mi) = crate::utils::monitor_info_from_rect(&rect) else {
         return true.into();
-    }
-    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-    if !GetMonitorInfoA(monitor, &mut mi).as_bool() {
-        return true.into();
-    }
+    };
     let screen = mi.rcMonitor;
     if !rect_intersects_monitor(rect, screen) {
         return true.into();
@@ -206,7 +196,7 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // Small windows (popups, picture-in-picture) above a fullscreen app don't decide whether the
     // monitor is fullscreen; a maximized or monitor-sized window does.
     let covers = rect_covers_monitor(rect, screen);
-    if covers || IsZoomed(hwnd).as_bool() {
+    if covers || crate::utils::is_window_zoomed(hwnd) {
         entry.covered = true;
         entry.fullscreen = crate::utils::is_window_fullscreen(hwnd);
     }
@@ -219,6 +209,7 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
 pub(super) fn scan_monitor_covers(own_pid: u32, desktop_stop_hwnd: Option<isize>) -> Vec<MonitorCover> {
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     let mut scan = CoverScan { own_pid, desktop_stop_hwnd, monitors: Vec::new() };
+    // SAFETY: `scan` lives on the stack for the synchronous duration of `EnumWindows`.
     unsafe {
         let _ = EnumWindows(Some(cover_scan_proc), LPARAM(&mut scan as *mut CoverScan as isize));
     }
@@ -287,15 +278,14 @@ pub(super) fn is_overflow_flyout_class(class: &str) -> bool {
 }
 
 pub(super) fn is_overflow_flyout_active(hwnd: HWND) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowA, GetAncestor, GetClassNameA, GA_ROOT,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, GetAncestor, GA_ROOT};
 
     const OVERFLOW_CLASSES: [&std::ffi::CStr; 2] = [
         c"TopLevelWindowForOverflowXamlIsland",
         c"NotifyIconOverflowWindow",
     ];
 
+    // SAFETY: `GetAncestor` accepts any non-null `HWND`, and `OVERFLOW_CLASSES` are static NUL-terminated CStr literals.
     unsafe {
         if !hwnd.is_invalid() {
             let root = GetAncestor(hwnd, GA_ROOT);
@@ -304,12 +294,8 @@ pub(super) fn is_overflow_flyout_active(hwnd: HWND) -> bool {
             } else {
                 hwnd
             };
-            let mut buf = [0u8; 64];
-            let len = GetClassNameA(target, &mut buf).max(0) as usize;
-            if let Ok(class) = std::str::from_utf8(&buf[..len]) {
-                if is_overflow_flyout_class(class) {
-                    return true;
-                }
+            if is_overflow_flyout_class(&crate::utils::window_class_name(target)) {
+                return true;
             }
         }
 
@@ -321,7 +307,7 @@ pub(super) fn is_overflow_flyout_active(hwnd: HWND) -> bool {
             .ok()
             .is_some_and(|w| {
                 !w.is_invalid()
-                    && IsWindowVisible(w).as_bool()
+                    && crate::utils::is_window_visible(w)
                     && !crate::utils::is_window_cloaked(w)
             })
         })
@@ -346,49 +332,37 @@ pub(super) fn maximized_owner_monitor(
     windows::Win32::Foundation::RECT,
     windows::Win32::Foundation::RECT,
 )> {
-    use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindow, IsIconic, IsZoomed, GW_OWNER,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_OWNER};
 
     if hwnd.is_invalid() {
         return None;
     }
     let hwnd_mon = monitor_rect_for_hwnd(hwnd)?;
     let mut current = hwnd;
-    unsafe {
-        for _ in 0..8 {
-            let Ok(owner) = GetWindow(current, GW_OWNER) else {
-                break;
-            };
-            if owner.is_invalid() || owner == current {
-                break;
-            }
-            if !crate::utils::is_window_cloaked(owner)
-                && IsWindowVisible(owner).as_bool()
-                && !IsIconic(owner).as_bool()
-                && IsZoomed(owner).as_bool()
-                && monitor_rect_for_hwnd(owner) == Some(hwnd_mon)
-            {
-                let h_monitor = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
-                let mut mi = MONITORINFO {
-                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                    ..Default::default()
-                };
-                if !h_monitor.is_invalid()
-                    && GetMonitorInfoA(h_monitor, &mut mi).as_bool()
-                {
-                    if let Some(owner_rect) = crate::utils::window_rect(owner) {
-                        if rect_intersects_monitor(owner_rect, mi.rcMonitor) {
-                            return Some((mi.rcMonitor, owner_rect));
-                        }
-                    }
+    for _ in 0..8 {
+        // SAFETY: `GetWindow(current, GW_OWNER)` safely walks the owner chain for any valid `HWND`.
+        let Ok(owner) = (unsafe { GetWindow(current, GW_OWNER) }) else {
+            break;
+        };
+        if owner.is_invalid() || owner == current {
+            break;
+        }
+        if !crate::utils::is_window_cloaked(owner)
+            && crate::utils::is_window_visible(owner)
+            && !crate::utils::is_window_iconic(owner)
+            && crate::utils::is_window_zoomed(owner)
+            && monitor_rect_for_hwnd(owner) == Some(hwnd_mon)
+        {
+            if let (Some(mi), Some(owner_rect)) = (
+                crate::utils::monitor_info_from_window(owner),
+                crate::utils::window_rect(owner),
+            ) {
+                if rect_intersects_monitor(owner_rect, mi.rcMonitor) {
+                    return Some((mi.rcMonitor, owner_rect));
                 }
             }
-            current = owner;
         }
+        current = owner;
     }
     None
 }

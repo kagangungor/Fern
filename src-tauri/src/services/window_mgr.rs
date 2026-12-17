@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, CloseHandle};
 use windows::core::BOOL;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
+use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
 use std::path::Path;
 use crate::types::*;
 use crate::state::*;
@@ -25,15 +25,13 @@ pub fn sync_overlays(app: &AppHandle) {
         if let Ok(Some(monitor)) = ov_win.primary_monitor() {
             let size = monitor.size();
             let pos = monitor.position();
-            let already_positioned = hwnd_res.as_ref().ok().is_some_and(|&hwnd| unsafe {
-                use windows::Win32::Foundation::RECT;
-                use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
-                let mut current_rect = RECT::default();
-                GetWindowRect(hwnd, &mut current_rect).is_ok()
-                    && current_rect.left == pos.x
-                    && current_rect.top == pos.y
-                    && (current_rect.right - current_rect.left) == size.width as i32
-                    && (current_rect.bottom - current_rect.top) == size.height as i32
+            let already_positioned = hwnd_res.as_ref().ok().is_some_and(|&hwnd| {
+                crate::utils::window_rect(hwnd).is_some_and(|current_rect| {
+                    current_rect.left == pos.x
+                        && current_rect.top == pos.y
+                        && (current_rect.right - current_rect.left) == size.width as i32
+                        && (current_rect.bottom - current_rect.top) == size.height as i32
+                })
             });
             if !already_positioned {
                 let _ = ov_win.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
@@ -47,12 +45,11 @@ pub fn sync_overlays(app: &AppHandle) {
 }
 
 /// True for a property sheet dialog (has a tab control). Works in any locale, unlike matching the title.
-unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
+fn dialog_has_tab_control(hwnd: HWND) -> bool {
+    // SAFETY: `EnumChildWindows` callback; `lparam` points to the stack `bool` below.
     unsafe extern "system" fn child_proc(child: HWND, lparam: LPARAM) -> BOOL {
         let found = &mut *(lparam.0 as *mut bool);
-        let mut class_name = [0u8; 64];
-        let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(child, &mut class_name);
-        if std::str::from_utf8(&class_name[..len as usize]).unwrap_or("") == "SysTabControl32" {
+        if crate::utils::window_class_name(child) == "SysTabControl32" {
             *found = true;
             return BOOL(0);
         }
@@ -60,11 +57,14 @@ unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
     }
 
     let mut found = false;
-    let _ = windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(
-        Some(hwnd),
-        Some(child_proc),
-        LPARAM(&mut found as *mut bool as isize),
-    );
+    // SAFETY: `found` lives on the stack for the synchronous duration of `EnumChildWindows`.
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::EnumChildWindows(
+            Some(hwnd),
+            Some(child_proc),
+            LPARAM(&mut found as *mut bool as isize),
+        );
+    }
     found
 }
 
@@ -89,26 +89,22 @@ fn should_include_window_title(title_len: i32, window_class: &str, console_windo
     title_len > 0 || (window_class == "ConsoleWindowClass" && console_windows_enabled)
 }
 
+// SAFETY: `EnumWindows` callback; `lparam` points to a caller-owned `Vec<AppInfo>`.
 pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let apps = &mut *(lparam.0 as *mut Vec<AppInfo>);
 
-    if IsWindowVisible(hwnd).as_bool() {
+    if is_window_visible(hwnd) {
         // DWM-cloaked windows aren't on screen (suspended UWP apps, other virtual desktops)
         // but IsWindowVisible is still true, so check cloaking.
         if crate::utils::is_window_cloaked(hwnd) {
             return true.into();
         }
 
-        let mut text = [0u16; 512];
-        let len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut text);
-        let mut class_name = [0u8; 256];
-        let class_len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
-        let window_class = std::str::from_utf8(&class_name[..class_len.max(0) as usize]).unwrap_or("");
+        let title = window_title(hwnd);
+        let window_class = window_class_name(hwnd);
         let console_windows_enabled = crate::utils::setting_flag("fern-dock-console-windows");
-        if should_include_window_title(len, window_class, console_windows_enabled) {
-            let title = if len > 0 { String::from_utf16_lossy(&text[..len as usize]) } else { String::new() };
-            
-            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if should_include_window_title(title.len() as i32, &window_class, console_windows_enabled) {
+            let ex_style = window_ex_style(hwnd);
             
             // Basic filter for top-level app windows
             // We include windows without captions if they don't have the ToolWindow style,
@@ -122,8 +118,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                 return true.into();
             }
 
-            let mut process_id = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+            let process_id = window_pid(hwnd);
             
             if let Some(path) = crate::utils::query_process_image_path(process_id) {
                 let lowercase_path = path.to_lowercase();
@@ -136,7 +131,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                     || (window_class == "#32770" && dialog_has_tab_control(hwnd));
 
                 let has_visible_owner = windows::Win32::UI::WindowsAndMessaging::GetWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::GW_OWNER)
-                    .map(|owner| !owner.0.is_null() && IsWindowVisible(owner).as_bool())
+                    .map(|owner| !owner.0.is_null() && is_window_visible(owner))
                     .unwrap_or(false);
                 if has_visible_owner && !is_explorer_window && !is_console_window {
                     return true.into();
@@ -287,6 +282,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
 
 /// Returns the executable file name of a process (including elevated SYSTEM processes
 /// that cannot be opened with `OpenProcess`) via `CreateToolhelp32Snapshot`.
+// SAFETY: Uses `CreateToolhelp32Snapshot` with a stack-initialized `PROCESSENTRY32W` and always closes `snapshot`.
 unsafe fn process_exe_name(process_id: u32) -> Option<String> {
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -508,6 +504,7 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
             });
             if let Some((m_w, m_h, m_x, m_y)) = monitor_info {
                 let final_y = m_y + m_h - ph;
+                // SAFETY: `hwnd_val` is our own dock window handle retrieved from Tauri above.
                 unsafe {
                     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED};
                     use windows::Win32::Foundation::HWND;
@@ -544,6 +541,7 @@ pub fn setup_display_change_monitor(app_handle: AppHandle) {
     let _ = crate::state::DISPLAY_MONITOR_HANDLE.set(app_handle);
 
     std::thread::spawn(|| {
+        // SAFETY: Dedicated Win32 message-only window thread registering a static class name and pumping its own queue.
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::*;
             use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -592,6 +590,7 @@ pub fn setup_display_change_monitor(app_handle: AppHandle) {
     });
 }
 
+// SAFETY: Win32 window procedure for the hidden `FernDisplayMonitor` message window.
 unsafe extern "system" fn display_monitor_proc(
     hwnd: HWND,
     msg: u32,
@@ -668,6 +667,7 @@ unsafe extern "system" fn display_monitor_proc(
                 }
             }
             let area = if lparam.0 != 0 {
+                // SAFETY: For `WM_SETTINGCHANGE`, a non-null `lparam` points to a NUL-terminated UTF-16 area name.
                 unsafe { windows::core::PCWSTR(lparam.0 as *const u16).to_string() }.unwrap_or_default()
             } else {
                 String::new()
@@ -700,6 +700,7 @@ fn emit_system_accent_change() {
         } else {
             let mut color = 0u32;
             let mut opaque = windows::core::BOOL(0);
+            // SAFETY: `&mut color` and `&mut opaque` are valid writable out-parameters.
             if unsafe { windows::Win32::Graphics::Dwm::DwmGetColorizationColor(&mut color, &mut opaque).is_ok() } {
                 let r = ((color >> 16) & 0xff) as u8;
                 let g = ((color >> 8) & 0xff) as u8;
@@ -722,6 +723,7 @@ pub fn start_window_style_guard(app: AppHandle) {
             let is_toast = crate::media_toast::is_media_toast_label(&label);
             if !(is_notch || is_dock || label == "overlay" || is_toast) { continue; }
             let Ok(hwnd) = win.hwnd() else { continue };
+            // SAFETY: `hwnd` is our own Fern overlay/dock/notch/toast window handle from Tauri.
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{
                     GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
@@ -817,6 +819,7 @@ fn process_failure_relaunch_delay(kind: i32) -> Duration {
 /// Also called for each on-demand window, those don't exist yet when the app starts.
 pub fn watch_webview_process(app: &AppHandle, window: &tauri::WebviewWindow) {
     let handle = app.clone();
+    // SAFETY: `with_webview` runs on the WebView2 UI thread where `CoreWebView2` COM methods are valid.
     let _ = window.with_webview(move |webview| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
         use webview2_com::ProcessFailedEventHandler;

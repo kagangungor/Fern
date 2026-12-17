@@ -16,11 +16,11 @@ pub async fn get_active_windows(app: AppHandle) -> Vec<AppInfo> {
     let split_profiles = crate::utils::get_setting_str(&app, "fern-dock-split-profiles").as_deref() == Some("true")
         || crate::utils::setting_flag("fern-dock-split-profiles");
     tauri::async_runtime::spawn_blocking(move || {
-        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
         // COM is needed here, each window's AppUserModelID comes from the shell property store.
-        let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+        let _com = crate::utils::ComGuard::mta();
 
         let mut apps: Vec<AppInfo> = Vec::new();
+        // SAFETY: `apps` lives on the stack for the synchronous duration of `EnumWindows`.
         unsafe {
             let _ = EnumWindows(Some(enum_windows_proc), LPARAM(&mut apps as *mut Vec<AppInfo> as isize));
         }
@@ -95,23 +95,20 @@ pub async fn get_active_windows(app: AppHandle) -> Vec<AppInfo> {
             }
         }
 
-        if com_initialized {
-            unsafe { CoUninitialize(); }
-        }
-
         result_apps
     }).await.unwrap_or_default()
 }
 
+// SAFETY: Activates a caller-supplied top-level `HWND`; thread input attachment is always paired with detach.
 pub(super) unsafe fn force_set_foreground(hwnd: HWND) {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
         SetForegroundWindow, SwitchToThisWindow,
     };
 
     let _ = SetForegroundWindow(hwnd);
-    if GetForegroundWindow() != hwnd || IsIconic(hwnd).as_bool() {
+    if GetForegroundWindow() != hwnd || crate::utils::is_window_iconic(hwnd) {
         SwitchToThisWindow(hwnd, true);
     }
     if GetForegroundWindow() != hwnd {
@@ -140,19 +137,21 @@ fn is_repeat_click(hwnd: isize) -> bool {
     repeat
 }
 
+// SAFETY: Walks z-order from `hwnd` using Win32 window queries and activates the first eligible window behind it.
 unsafe fn send_behind(hwnd: HWND) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-        GWL_EXSTYLE, GW_HWNDNEXT, WS_EX_TOOLWINDOW,
+        GetWindow, GetWindowTextLengthW, IsWindow, GW_HWNDNEXT, WS_EX_TOOLWINDOW,
     };
     let my_pid = std::process::id();
     let usable = |h: HWND| {
-        if h == hwnd || !IsWindow(Some(h)).as_bool() || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+        if h == hwnd
+            || !IsWindow(Some(h)).as_bool()
+            || !crate::utils::is_window_visible(h)
+            || crate::utils::is_window_iconic(h)
+        {
             return false;
         }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        pid != my_pid
+        crate::utils::window_pid(h) != my_pid
     };
 
     let previous = PREVIOUS_FOREGROUND.lock().ok().and_then(|g| *g).filter(|(target, _)| *target == hwnd.0 as isize);
@@ -167,7 +166,7 @@ unsafe fn send_behind(hwnd: HWND) {
 
     let mut next = GetWindow(hwnd, GW_HWNDNEXT);
     while let Ok(candidate) = next {
-        let is_tool = (GetWindowLongW(candidate, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) != 0;
+        let is_tool = (crate::utils::window_ex_style(candidate) & WS_EX_TOOLWINDOW.0) != 0;
         if usable(candidate) && !is_tool && GetWindowTextLengthW(candidate) > 0 {
             force_set_foreground(candidate);
             crate::diagnostics::log(&format!("focus: sent {:?} behind by activating the next window {:?}", hwnd.0, candidate.0));
@@ -238,15 +237,15 @@ fn restore_rect_on_monitor(
     shift_rect(on_screen_restore_rect(on_screen, target.rcWork), (-dx, -dy))
 }
 
+// SAFETY: Reads/updates `WINDOWPLACEMENT` on a valid top-level `HWND` with initialized struct sizes.
 unsafe fn bring_restore_position_on_screen(hwnd: HWND) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-        MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY,
+        MONITOR_DEFAULTTOPRIMARY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetWindowLongW, GetWindowPlacement, SetWindowPlacement, GWL_EXSTYLE,
-        WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
+        GetCursorPos, GetWindowPlacement, SetWindowPlacement, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
     };
 
     let mut placement = WINDOWPLACEMENT {
@@ -266,13 +265,13 @@ unsafe fn bring_restore_position_on_screen(hwnd: HWND) {
             .as_bool()
             .then_some(info)
     };
-    let tool_window = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+    let tool_window = (crate::utils::window_ex_style(hwnd) & WS_EX_TOOLWINDOW.0) != 0;
     let normal = placement.rcNormalPosition;
     let Some(source) = monitor_info(MonitorFromRect(&normal, MONITOR_DEFAULTTONEAREST)) else {
         return;
     };
     let on_screen = shift_rect(normal, workspace_offset(&source, tool_window));
-    if !MonitorFromRect(&on_screen, MONITOR_DEFAULTTONULL).is_invalid() {
+    if crate::utils::monitor_info_from_rect(&on_screen).is_some() {
         return;
     }
 
@@ -289,6 +288,7 @@ fn last_focused_window() -> Option<HWND> {
     let map = crate::state::FOCUS_TIMESTAMPS.get()?.lock().ok()?;
     let (&last, _) = map.iter().max_by_key(|(_, &at)| at)?;
     let last = HWND(last as *mut _);
+    // SAFETY: `IsWindow` safely validates any raw `HWND` value.
     unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(last)) }
         .as_bool()
         .then_some(last)
@@ -305,10 +305,11 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
         .filter(|(label, _)| crate::state::is_dock_label(label))
         .filter_map(|(_, window)| window.hwnd().ok().map(|h| h.0 as isize))
         .collect();
+    // SAFETY: Runs Win32 show/restore/minimize/foreground calls on the blocking pool for a user-selected `HWND`.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GA_ROOTOWNER, GetAncestor, GetForegroundWindow, GetWindowThreadProcessId,
-            IsIconic, IsWindowVisible, ShowWindow, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+            GA_ROOTOWNER, GetAncestor, GetForegroundWindow, ShowWindow,
+            SW_MINIMIZE, SW_RESTORE, SW_SHOW,
         };
         let hwnd = HWND(hwnd as *mut _);
         let my_pid = std::process::id();
@@ -319,22 +320,20 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
             && foreground_before != hwnd
             && !is_start_menu_window(foreground_before)
         {
-            let mut before_pid = 0u32;
-            GetWindowThreadProcessId(foreground_before, Some(&mut before_pid));
-            if before_pid != my_pid {
+            if crate::utils::window_pid(foreground_before) != my_pid {
                 if let Ok(mut guard) = PREVIOUS_FOREGROUND.lock() {
                     *guard = Some((hwnd.0 as isize, foreground_before.0 as isize));
                 }
             }
         }
 
-        if !IsWindowVisible(hwnd).as_bool() {
+        if !crate::utils::is_window_visible(hwnd) {
             crate::diagnostics::log(&format!("focus: showing hidden {:?} with SW_RESTORE", hwnd.0));
             let _ = ShowWindow(hwnd, SW_SHOW);
             bring_restore_position_on_screen(hwnd);
             let _ = ShowWindow(hwnd, SW_RESTORE);
             force_set_foreground(hwnd);
-        } else if IsIconic(hwnd).as_bool() {
+        } else if crate::utils::is_window_iconic(hwnd) {
             crate::diagnostics::log(&format!("focus: restoring iconic {:?} with SW_RESTORE", hwnd.0));
             bring_restore_position_on_screen(hwnd);
             let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -393,7 +392,7 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
                         }
                     });
                 }
-                if !IsIconic(hwnd).as_bool() {
+                if !crate::utils::is_window_iconic(hwnd) {
                     use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SC_MINIMIZE, SMTO_ABORTIFHUNG, WM_SYSCOMMAND};
                     let _ = SendMessageTimeoutW(
                         hwnd,
@@ -405,7 +404,7 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
                         None,
                     );
                 }
-                let minimized = IsIconic(hwnd).as_bool();
+                let minimized = crate::utils::is_window_iconic(hwnd);
                 crate::diagnostics::log(&format!("focus: minimize of {:?} worked: {minimized}", hwnd.0));
                 if !minimized {
                     send_behind(hwnd);
@@ -422,19 +421,20 @@ pub async fn focus_window(app: AppHandle, hwnd: isize) {
 /// Unlike `focus_window`, this NEVER minimizes the window, making it safe for hover-to-activate / drag-and-drop.
 #[tauri::command]
 pub async fn bring_hwnd_to_front(hwnd: isize) {
+    // SAFETY: Restores and raises a target `HWND`; thread input attachment is always paired with detach.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
         use windows::Win32::UI::WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowPos,
-            ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, WS_EX_TOPMOST,
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetWindowPos,
+            ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_RESTORE, SW_SHOW, WS_EX_TOPMOST,
         };
         dismiss_start_menu_if_open();
         let hwnd = windows::Win32::Foundation::HWND(hwnd as *mut _);
-        if !IsWindowVisible(hwnd).as_bool() {
+        if !crate::utils::is_window_visible(hwnd) {
             let _ = ShowWindow(hwnd, SW_SHOW);
             bring_restore_position_on_screen(hwnd);
             let _ = ShowWindow(hwnd, SW_RESTORE);
-        } else if IsIconic(hwnd).as_bool() {
+        } else if crate::utils::is_window_iconic(hwnd) {
             bring_restore_position_on_screen(hwnd);
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
@@ -445,7 +445,7 @@ pub async fn bring_hwnd_to_front(hwnd: isize) {
 
         force_set_foreground(hwnd);
         let _ = BringWindowToTop(hwnd);
-        if (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0) == 0 {
+        if (crate::utils::window_ex_style(hwnd) & WS_EX_TOPMOST.0) == 0 {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         }
@@ -467,10 +467,10 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
             return;
         }
     }
+    // SAFETY: Cycles foreground focus across a user-selected app's top-level `HWND` ring.
     tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetForegroundWindow, IsIconic, IsWindowVisible, ShowWindow,
-            SW_RESTORE, SW_SHOW,
+            GetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
         };
         dismiss_start_menu_if_open();
         let Some(&most_recent) = hwnds.first() else {
@@ -485,16 +485,16 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
         };
 
         let hwnd = HWND(target as *mut _);
-        if !IsWindowVisible(hwnd).as_bool() {
+        if !crate::utils::is_window_visible(hwnd) {
             crate::diagnostics::log(&format!("focus_app_windows: showing hidden {:?} with SW_SHOW", hwnd.0));
             let _ = ShowWindow(hwnd, SW_SHOW);
         }
-        if IsIconic(hwnd).as_bool() {
+        if crate::utils::is_window_iconic(hwnd) {
             crate::diagnostics::log(&format!("focus_app_windows: restoring iconic {:?} with SW_RESTORE", hwnd.0));
             bring_restore_position_on_screen(hwnd);
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
-        if IsIconic(hwnd).as_bool() {
+        if crate::utils::is_window_iconic(hwnd) {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         force_set_foreground(hwnd);

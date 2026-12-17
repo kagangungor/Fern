@@ -24,6 +24,7 @@ fn send_key_tap(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY, ho
             ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 },
         },
     }];
+    // SAFETY: `down` and `up` are valid `INPUT` slices with matching `cbSize`.
     unsafe {
         SendInput(&down, std::mem::size_of::<INPUT>() as i32);
         if hold_ms > 0 {
@@ -42,38 +43,32 @@ pub(super) fn is_start_menu_exe(path: &str) -> bool {
 
 /// True while the native Start menu or Search has focus.
 pub fn is_start_menu_open() -> bool {
+    // SAFETY: `GetForegroundWindow` is a stateless Win32 query.
     is_start_menu_window(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() })
 }
 
 pub(crate) fn is_start_menu_window(window: HWND) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, GA_ROOT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
 
-    unsafe {
-        if window.0.is_null() {
-            return false;
-        }
-        let root = GetAncestor(window, GA_ROOT);
-        let target = if !root.is_invalid() && !root.0.is_null() { root } else { window };
-
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(target, Some(&mut pid));
-        if let Some(path) = crate::utils::query_process_image_path(pid) {
-            if is_start_menu_exe(&path) {
-                return true;
-            }
-        }
-
-        let mut class = [0u16; 128];
-        let class_len = GetClassNameW(target, &mut class).max(0) as usize;
-        let class_str = String::from_utf16_lossy(&class[..class_len]);
-
-        let mut text = [0u16; 128];
-        let text_len = GetWindowTextW(target, &mut text).max(0) as usize;
-        let title = String::from_utf16_lossy(&text[..text_len]);
-
-        (class_str == "Windows.UI.Core.CoreWindow" || class_str == "SimpleWindow" || class_str == "XamlExplorerHostIslandWindow")
-            && (title == "Start" || title == "Search" || title.is_empty())
+    if window.0.is_null() {
+        return false;
     }
+    // SAFETY: `window` is non-null; `GetAncestor` safely returns the root window or null.
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    let target = if !root.is_invalid() && !root.0.is_null() { root } else { window };
+
+    let pid = crate::utils::window_pid(target);
+    if let Some(path) = crate::utils::query_process_image_path(pid) {
+        if is_start_menu_exe(&path) {
+            return true;
+        }
+    }
+
+    let class_str = crate::utils::window_class_name(target);
+    let title = crate::utils::window_title(target);
+
+    (class_str == "Windows.UI.Core.CoreWindow" || class_str == "SimpleWindow" || class_str == "XamlExplorerHostIslandWindow")
+        && (title == "Start" || title == "Search" || title.is_empty())
 }
 
 /// Dismisses the native Windows Start/Search flyout if it currently owns foreground focus.
@@ -105,20 +100,17 @@ pub(crate) fn dismiss_start_menu_if_open() -> bool {
 }
 
 pub(super) fn is_shell_tray_window(hwnd: HWND) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameA, GA_ROOT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
     if hwnd.0.is_null() {
         return false;
     }
-    unsafe {
-        let root = GetAncestor(hwnd, GA_ROOT);
-        let target = if !root.is_invalid() && !root.0.is_null() { root } else { hwnd };
-        let mut buf = [0u8; 64];
-        let len = GetClassNameA(target, &mut buf).max(0) as usize;
-        matches!(
-            std::str::from_utf8(&buf[..len]).unwrap_or(""),
-            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-        )
-    }
+    // SAFETY: `hwnd` is non-null; `GetAncestor` safely returns the root window or null.
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    let target = if !root.is_invalid() && !root.0.is_null() { root } else { hwnd };
+    matches!(
+        crate::utils::window_class_name(target).as_str(),
+        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    )
 }
 
 pub(crate) fn should_minimize_on_focus_click(
@@ -168,6 +160,7 @@ pub(in crate::commands) fn toggle_start_menu() {
 fn ask_explorer_to_open_start() -> bool {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, SC_TASKLIST, WM_SYSCOMMAND};
+    // SAFETY: Static UTF-16 class literal `Shell_TrayWnd`; posts `SC_TASKLIST` to Explorer's tray if present.
     unsafe {
         let Ok(tray) = FindWindowW(windows::core::w!("Shell_TrayWnd"), None) else {
             return false;
@@ -185,5 +178,6 @@ pub fn send_win_chord(key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_
         },
     };
     let inputs = [input(VK_LWIN, false), input(key, false), input(key, true), input(VK_LWIN, true)];
+    // SAFETY: `inputs` is a valid slice of `INPUT` structs with matching `cbSize`.
     unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
 }

@@ -3,17 +3,8 @@ use windows::Win32::Foundation::HWND;
 use super::state::now_ms;
 
 pub(in crate::services) fn monitor_rect_for_hwnd(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
-    use windows::Win32::Graphics::Gdi::{MonitorFromWindow, GetMonitorInfoA, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-    unsafe {
-        let h_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if GetMonitorInfoA(h_monitor, &mut mi).as_bool() {
-            let r = mi.rcMonitor;
-            Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
-        } else {
-            None
-        }
-    }
+    let r = crate::utils::monitor_info_from_window(hwnd)?.rcMonitor;
+    Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
 }
 
 struct CaptionProbe {
@@ -22,38 +13,30 @@ struct CaptionProbe {
     over_buttons: bool,
 }
 
+// SAFETY: `EnumWindows` callback; `lparam` points to the stack `CaptionProbe` in `caption_buttons_under`.
 unsafe extern "system" fn caption_probe_proc(hwnd: HWND, lparam: windows::Win32::Foundation::LPARAM) -> windows::core::BOOL {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CAPTION_BUTTON_BOUNDS};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE,
-        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT};
     let probe = &mut *(lparam.0 as *mut CaptionProbe);
-    if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+    if !crate::utils::is_window_visible(hwnd) || crate::utils::is_window_iconic(hwnd) {
         return true.into();
     }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == probe.own_pid {
+    if crate::utils::window_pid(hwnd) == probe.own_pid {
         return true.into();
     }
-    let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-    if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) != 0 {
+    if crate::utils::window_ex_style(hwnd) & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) != 0 {
         return true.into();
     }
     if crate::utils::is_window_cloaked(hwnd) {
         return true.into();
     }
-    let mut class = [0u16; 64];
-    let len = GetClassNameW(hwnd, &mut class).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+    if matches!(crate::utils::window_class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
         return true.into();
     }
-    let mut wr = RECT::default();
-    if GetWindowRect(hwnd, &mut wr).is_err() {
+    let Some(wr) = crate::utils::window_rect(hwnd) else {
         return true.into();
-    }
+    };
     let p = probe.point;
     if p.x < wr.left || p.x >= wr.right || p.y < wr.top || p.y >= wr.bottom {
         return true.into();
@@ -74,6 +57,7 @@ unsafe extern "system" fn caption_probe_proc(hwnd: HWND, lparam: windows::Win32:
 pub(super) fn caption_buttons_under(point: windows::Win32::Foundation::POINT) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     let mut probe = CaptionProbe { point, own_pid: std::process::id(), over_buttons: false };
+    // SAFETY: `probe` lives on the stack for the synchronous duration of `EnumWindows`.
     unsafe {
         let _ = EnumWindows(Some(caption_probe_proc), windows::Win32::Foundation::LPARAM(&mut probe as *mut _ as isize));
     }
@@ -133,27 +117,22 @@ struct ForeignPopupProbe {
     found: bool,
 }
 
-unsafe fn window_is_blocking_foreign_popup(
+fn window_is_blocking_foreign_popup(
     hwnd: HWND,
     point: windows::Win32::Foundation::POINT,
     own_pid: u32,
 ) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{WS_CAPTION, WS_EX_TOPMOST, WS_EX_TRANSPARENT};
 
-    let is_visible = IsWindowVisible(hwnd).as_bool();
-    let is_iconic = IsIconic(hwnd).as_bool();
+    let is_visible = crate::utils::is_window_visible(hwnd);
+    let is_iconic = crate::utils::is_window_iconic(hwnd);
     if !is_visible || is_iconic {
         return false;
     }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == own_pid {
+    if crate::utils::window_pid(hwnd) == own_pid {
         return false;
     }
-    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    let ex_style = crate::utils::window_ex_style(hwnd);
     if (ex_style & WS_EX_TRANSPARENT.0) != 0 {
         return false;
     }
@@ -165,10 +144,8 @@ unsafe fn window_is_blocking_foreign_popup(
     if !contains_cursor {
         return false;
     }
-    let mut class_buf = [0u16; 96];
-    let len = GetClassNameW(hwnd, &mut class_buf).max(0) as usize;
-    let class = String::from_utf16_lossy(&class_buf[..len]);
-    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+    let class = crate::utils::window_class_name(hwnd);
+    let style = crate::utils::window_style(hwnd);
     let candidate = is_known_transient_menu_class(&class)
         || ((ex_style & WS_EX_TOPMOST.0) != 0 && (style & WS_CAPTION.0) == 0);
     if !candidate {
@@ -193,6 +170,7 @@ unsafe fn window_is_blocking_foreign_popup(
     )
 }
 
+// SAFETY: `EnumWindows` callback; `lparam` points to the stack `ForeignPopupProbe` in `foreign_popup_over_window`.
 unsafe extern "system" fn foreign_popup_probe_proc(
     hwnd: HWND,
     lparam: windows::Win32::Foundation::LPARAM,
@@ -219,6 +197,7 @@ pub(super) fn foreign_popup_over_window(target_hwnd: HWND, point: windows::Win32
         own_pid,
         found: false,
     };
+    // SAFETY: `probe` lives on the stack for the synchronous duration of `EnumWindows`, and `c"#32768"` is a valid NUL-terminated class name.
     unsafe {
         let _ = EnumWindows(
             Some(foreign_popup_probe_proc),
@@ -245,6 +224,7 @@ pub(super) fn foreign_popup_over_window(target_hwnd: HWND, point: windows::Win32
 pub(super) fn left_button_held() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     static DOWN_SINCE_MS: AtomicI64 = AtomicI64::new(0);
+    // SAFETY: `GetAsyncKeyState` is a stateless key-state query.
     let down = unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
     if !down {
         DOWN_SINCE_MS.store(0, Ordering::Relaxed);

@@ -3,7 +3,6 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible};
 use crate::types::SystemCommand;
 use crate::state::*;
 use crate::utils::*;
@@ -13,7 +12,7 @@ use super::geometry::*;
 
 pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Sender<SystemCommand>) {
     std::thread::spawn(move || {
-        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, IsZoomed, IsIconic, GetWindowLongW, GWL_STYLE, WS_MAXIMIZE, GetClientRect};
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, WS_MAXIMIZE, GetClientRect};
         use windows::Win32::Graphics::Gdi::ClientToScreen;
         use windows::Win32::Foundation::{RECT, POINT};
         let _ = VISIBILITY_THREAD.set(std::thread::current());
@@ -48,6 +47,7 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 continue;
             }
+            // SAFETY: Win32 foreground/z-order polling loop; every handle and out-param rect/point is stack-owned.
             unsafe {
                 let now = Instant::now();
                 // Start and Search open above the screen's bottom edge, where the dock would cover
@@ -62,7 +62,7 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                 let root_fg = windows::Win32::UI::WindowsAndMessaging::GetAncestor(foreground, windows::Win32::UI::WindowsAndMessaging::GA_ROOT);
                 let target_fg = if !root_fg.is_invalid() && !root_fg.0.is_null() { root_fg } else { foreground };
                 let start_on_screen =
-                    start_open && IsWindowVisible(target_fg).as_bool() && !is_window_cloaked(target_fg);
+                    start_open && is_window_visible(target_fg) && !is_window_cloaked(target_fg);
                 let start_shown = start_counts_as_shown(start_open, start_on_screen, now.duration_since(start_focused_at));
                 let hide_on_start = crate::utils::get_setting_str(&handle_visibility, "fern-dock-hide-on-start")
                     .map(|v| v != "false")
@@ -94,34 +94,31 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                         last_monitor_update = now;
                     }
                 }
-                use windows::Win32::Graphics::Gdi::{MonitorFromRect, GetMonitorInfoA, MONITORINFO, MONITOR_DEFAULTTONULL};
                 let settings_hwnd = handle_visibility.get_webview_window("settings").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
                 let calendar_hwnd = handle_visibility.get_webview_window("calendar").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize);
-                use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, WS_EX_TOOLWINDOW};
+                use windows::Win32::UI::WindowsAndMessaging::WS_EX_TOOLWINDOW;
                 let mut hwnd = GetForegroundWindow();
                 
                 // Find the first meaningful window for overlap detection.
                 let mut check_count = 0;
                 let mut found_meaningful = false;
                 while !hwnd.is_invalid() && check_count < 15 {
-                    let mut process_id = 0u32;
-                    GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+                    let process_id = window_pid(hwnd);
                     
                     let hwnd_val = hwnd.0 as isize;
                     let is_user_panel = settings_hwnd == Some(hwnd_val) || calendar_hwnd == Some(hwnd_val);
                     let is_fern = process_id == my_process_id && !is_user_panel;
-                    let is_visible = IsWindowVisible(hwnd).as_bool();
-                    let is_iconic = IsIconic(hwnd).as_bool();
-                    
+                    let is_visible = is_window_visible(hwnd);
+                    let is_iconic = is_window_iconic(hwnd);
                     let is_cloaked = is_window_cloaked(hwnd);
 
-                    let mut rect = RECT::default();
-                    let has_valid_rect = GetWindowRect(hwnd, &mut rect).is_ok()
-                        && (rect.right - rect.left) > 0
-                        && (rect.bottom - rect.top) > 0
-                        && !MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_invalid();
+                    let has_valid_rect = window_rect(hwnd).is_some_and(|rect| {
+                        (rect.right - rect.left) > 0
+                            && (rect.bottom - rect.top) > 0
+                            && monitor_info_from_rect(&rect).is_some()
+                    });
                     let is_bg_toolwindow = check_count > 0
-                        && (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) != 0;
+                        && (window_ex_style(hwnd) & WS_EX_TOOLWINDOW.0) != 0;
                     
                     if is_fern || !is_visible || is_iconic || is_cloaked || !has_valid_rect || is_bg_toolwindow {
                         hwnd = windows::Win32::UI::WindowsAndMessaging::GetWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::GW_HWNDNEXT).unwrap_or_default();
@@ -145,17 +142,13 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
 
                 // Checked every tick, the foreground hwnd doesn't change on maximize so the adaptive dock
                 // would wait for the 3s refresh.
-                let fg_is_maximized = !hwnd.is_invalid() && IsZoomed(hwnd).as_bool();
+                let fg_is_maximized = !hwnd.is_invalid() && is_window_zoomed(hwnd);
 
                 if !hwnd.is_invalid() && (hwnd != last_hwnd || fg_is_maximized != last_fg_maximized || last_emit.elapsed() >= Duration::from_secs(3)) {
                     last_hwnd = hwnd;
                     last_fg_maximized = fg_is_maximized;
-                    let mut class_name = [0u8; 256];
-                    let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
-                    let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
-                    let mut text = [0u16; 512];
-                    let text_len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(hwnd, &mut text);
-                    let title = String::from_utf16_lossy(&text[..text_len as usize]);
+                    let class_str = window_class_name(hwnd);
+                    let title = window_title(hwnd);
 
                     let is_desktop = class_str == "Progman" || class_str == "WorkerW";
                     let is_start = (hwnd == foreground && start_open)
@@ -173,8 +166,8 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                         current_is_fs = false;
                     } else {
                         // Current hwnd is now guaranteed to be visible, non-iconic and non-cloaked
-                        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-                        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                        let ex_style = window_ex_style(hwnd);
+                        let style = window_style(hwnd);
                         
                         let is_transient = (ex_style & WS_EX_TOOLWINDOW.0) != 0;
                         
@@ -183,12 +176,11 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                                 // Use MONITOR_DEFAULTTONULL against the measured rect so windows mid-restore
                                 // from Windows' off-screen minimized park (-32000, -32000) never get blamed on
                                 // the nearest monitor (primary) while IsZoomed() is already true.
-                                let h_monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
-                                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-                                
-                                if !h_monitor.is_invalid() && GetMonitorInfoA(h_monitor, &mut mi).as_bool() && rect_intersects_monitor(rect, mi.rcMonitor) {
+                                if let Some(mi) = monitor_info_from_rect(&rect)
+                                    .filter(|mi| rect_intersects_monitor(rect, mi.rcMonitor))
+                                {
                                     let screen_rect = mi.rcMonitor;
-                                    let is_maximized = IsZoomed(hwnd).as_bool() || (style & WS_MAXIMIZE.0) != 0;
+                                    let is_maximized = is_window_zoomed(hwnd) || (style & WS_MAXIMIZE.0) != 0;
 
                                     
                                     let mut is_client_fullscreen = false;
@@ -603,7 +595,7 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                         .into_iter()
                         .any(|(label, win)| {
                             (is_dock_label(&label) || is_notch_label(&label))
-                                && win.hwnd().ok().is_some_and(|h| IsWindowVisible(h).as_bool())
+                                && win.hwnd().ok().is_some_and(is_window_visible)
                         });
                     let pause_hooks_enabled = crate::direct_flip::is_pause_hooks_enabled(&handle_visibility);
                     let shutting_down = crate::state::SHUTTING_DOWN.load(Ordering::Relaxed);

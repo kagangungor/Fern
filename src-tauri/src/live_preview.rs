@@ -16,8 +16,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, GetWindowRect, IsIconic, IsWindow,
-    RegisterClassW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow, GA_ROOT, HTTRANSPARENT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, RegisterClassW,
+    SetLayeredWindowAttributes, SetWindowPos, ShowWindow, GA_ROOT, HTTRANSPARENT,
     HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
     WINDOW_EX_STYLE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -86,6 +86,7 @@ thread_local! {
     static HOST_STATE: RefCell<HostState> = RefCell::new(HostState::default());
 }
 
+// SAFETY: Win32 window procedure for the click-through `FernLivePreviewHost` popup window.
 unsafe extern "system" fn host_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -104,6 +105,7 @@ unsafe extern "system" fn host_wnd_proc(
 }
 
 fn ensure_host_class_registered() {
+    // SAFETY: Registers static `HOST_CLASS_NAME` once for the process lifetime.
     REGISTER_HOST_CLASS.call_once(|| unsafe {
         let hinstance = GetModuleHandleW(None).unwrap_or_default();
         let wc = WNDCLASSW {
@@ -120,6 +122,7 @@ fn ensure_host_class_registered() {
 fn create_host_window(owner: Option<HWND>) -> Result<HWND, String> {
     ensure_host_class_registered();
 
+    // SAFETY: Creates an owned layered popup window for our registered `HOST_CLASS_NAME` and cleans up on error.
     unsafe {
         let hinstance = GetModuleHandleW(None).unwrap_or_default();
         let host_hwnd = CreateWindowExW(
@@ -157,7 +160,7 @@ fn create_host_window(owner: Option<HWND>) -> Result<HWND, String> {
 fn ensure_host_window(state: &mut HostState, dest_hwnd_val: isize) -> Result<HWND, String> {
     if let Some(&existing_val) = state.host_windows.get(&dest_hwnd_val) {
         let existing = HWND(existing_val as *mut _);
-        if unsafe { IsWindow(Some(existing)).as_bool() } {
+        if crate::utils::is_valid_window(existing) {
             return Ok(existing);
         }
         state.host_windows.remove(&dest_hwnd_val);
@@ -174,6 +177,7 @@ fn apply_host_region(host_hwnd: HWND, rects: &[RECT]) {
     if rects.is_empty() {
         return;
     }
+    // SAFETY: Intermediate GDI `HRGN`s are deleted immediately; final region ownership transfers to `SetWindowRgn` on success or is deleted on failure.
     unsafe {
         let mut combined: Option<HRGN> = None;
         for r in rects {
@@ -207,6 +211,7 @@ fn apply_host_region(host_hwnd: HWND, rects: &[RECT]) {
 }
 
 pub fn is_composition_enabled() -> bool {
+    // SAFETY: `DwmIsCompositionEnabled` is a stateless DWM query.
     unsafe {
         DwmIsCompositionEnabled()
             .map(|b| b.as_bool())
@@ -215,6 +220,7 @@ pub fn is_composition_enabled() -> bool {
 }
 
 fn fit_rect(handle: isize, dest: RECT) -> RECT {
+    // SAFETY: `handle` is an active DWM thumbnail handle registered in `HOST_STATE`.
     let size = unsafe { DwmQueryThumbnailSourceSize(handle) }.unwrap_or_default();
     let (dw, dh) = (dest.right - dest.left, dest.bottom - dest.top);
     if size.cx <= 0 || size.cy <= 0 || dw <= 0 || dh <= 0 {
@@ -260,6 +266,7 @@ fn set_host_visible(state: &mut HostState, dest_hwnd_val: isize, host_hwnd: HWND
         return;
     }
     state.host_visible.insert(dest_hwnd_val, visible);
+    // SAFETY: `host_hwnd` is a validated `FernLivePreviewHost` window owned by this thread.
     unsafe {
         let _ = ShowWindow(
             host_hwnd,
@@ -284,10 +291,8 @@ fn handle_set_thumbnails(
     }
 
     let dest_hwnd = HWND(dest_hwnd_val as *mut _);
-    unsafe {
-        if !IsWindow(Some(dest_hwnd)).as_bool() {
-            return Err("Destination window is invalid".to_string());
-        }
+    if !crate::utils::is_valid_window(dest_hwnd) {
+        return Err("Destination window is invalid".to_string());
     }
 
     // Prune host windows whose owner dock window no longer exists.
@@ -295,7 +300,7 @@ fn handle_set_thumbnails(
         .host_windows
         .keys()
         .copied()
-        .filter(|&d| !unsafe { IsWindow(Some(HWND(d as *mut _))).as_bool() })
+        .filter(|&d| !crate::utils::is_valid_window(HWND(d as *mut _)))
         .collect();
     for d in dead_dests {
         state.host_rects.remove(&d);
@@ -303,17 +308,16 @@ fn handle_set_thumbnails(
         state.host_visible.remove(&d);
         if let Some(h) = state.host_windows.remove(&d) {
             let hwnd = HWND(h as *mut _);
-            unsafe {
-                if IsWindow(Some(hwnd)).as_bool() {
-                    let _ = DestroyWindow(hwnd);
-                }
+            if crate::utils::is_valid_window(hwnd) {
+                // SAFETY: `hwnd` is our own main-thread host window whose owner dock is gone.
+                unsafe { let _ = DestroyWindow(hwnd); }
             }
         }
     }
 
     let targets: Vec<LiveThumbnailTarget> = targets
         .into_iter()
-        .filter(|t| unsafe { IsWindow(Some(HWND(t.hwnd as *mut _))).as_bool() })
+        .filter(|t| crate::utils::is_valid_window(HWND(t.hwnd as *mut _)))
         .collect();
 
     state.opacity = 255;
@@ -325,13 +329,14 @@ fn handle_set_thumbnails(
         .copied()
         .filter(|&(d_hwnd, src_hwnd_val)| {
             (d_hwnd == dest_hwnd_val && !target_hwnds.contains(&src_hwnd_val))
-                || !unsafe { IsWindow(Some(HWND(d_hwnd as *mut _))).as_bool() }
-                || !unsafe { IsWindow(Some(HWND(src_hwnd_val as *mut _))).as_bool() }
+                || !crate::utils::is_valid_window(HWND(d_hwnd as *mut _))
+                || !crate::utils::is_valid_window(HWND(src_hwnd_val as *mut _))
         })
         .collect();
 
     for key in to_remove {
         if let Some(record) = state.thumbnails.remove(&key) {
+            // SAFETY: `record.handle` is removed from `state.thumbnails` and unregistered once.
             unsafe {
                 let _ = DwmUnregisterThumbnail(record.handle);
             }
@@ -341,7 +346,7 @@ fn handle_set_thumbnails(
     if targets.is_empty() {
         if let Some(&host_val) = state.host_windows.get(&dest_hwnd_val) {
             let host_hwnd = HWND(host_val as *mut _);
-            if unsafe { IsWindow(Some(host_hwnd)).as_bool() } {
+            if crate::utils::is_valid_window(host_hwnd) {
                 set_host_visible(state, dest_hwnd_val, host_hwnd, false);
             }
         }
@@ -350,14 +355,14 @@ fn handle_set_thumbnails(
 
     let host_hwnd = ensure_host_window(state, dest_hwnd_val)?;
 
-    let mut dest_rect = RECT::default();
     let is_currently_visible = state.host_visible.get(&dest_hwnd_val).copied().unwrap_or(false);
-    unsafe {
-        if GetWindowRect(dest_hwnd, &mut dest_rect).is_ok() {
-            let rect_changed = state.host_rects.get(&dest_hwnd_val) != Some(&dest_rect);
-            if rect_changed || !is_currently_visible {
-                let dest_w = (dest_rect.right - dest_rect.left).max(1);
-                let dest_h = (dest_rect.bottom - dest_rect.top).max(1);
+    if let Some(dest_rect) = crate::utils::window_rect(dest_hwnd) {
+        let rect_changed = state.host_rects.get(&dest_hwnd_val) != Some(&dest_rect);
+        if rect_changed || !is_currently_visible {
+            let dest_w = (dest_rect.right - dest_rect.left).max(1);
+            let dest_h = (dest_rect.bottom - dest_rect.top).max(1);
+            // SAFETY: `host_hwnd` is our valid host popup window aligned over `dest_hwnd`.
+            unsafe {
                 let _ = SetWindowPos(
                     host_hwnd,
                     Some(HWND_TOPMOST),
@@ -367,8 +372,8 @@ fn handle_set_thumbnails(
                     dest_h,
                     SWP_NOACTIVATE,
                 );
-                state.host_rects.insert(dest_hwnd_val, dest_rect);
             }
+            state.host_rects.insert(dest_hwnd_val, dest_rect);
         }
     }
 
@@ -377,17 +382,12 @@ fn handle_set_thumbnails(
 
     for target in targets {
         let raw_hwnd = HWND(target.hwnd as *mut _);
-        let src_hwnd = unsafe {
-            if !IsWindow(Some(raw_hwnd)).as_bool() {
-                continue;
-            }
-            let root = GetAncestor(raw_hwnd, GA_ROOT);
-            if !root.0.is_null() && IsWindow(Some(root)).as_bool() {
-                root
-            } else {
-                raw_hwnd
-            }
-        };
+        if !crate::utils::is_valid_window(raw_hwnd) {
+            continue;
+        }
+        // SAFETY: `raw_hwnd` was just validated via `is_valid_window`.
+        let root = unsafe { GetAncestor(raw_hwnd, GA_ROOT) };
+        let src_hwnd = if crate::utils::is_valid_window(root) { root } else { raw_hwnd };
 
         let rc_dest = RECT {
             left: target.x,
@@ -397,14 +397,16 @@ fn handle_set_thumbnails(
         };
 
         let key = (dest_hwnd_val, target.hwnd);
-        let existing_stale = state.thumbnails.get(&key).map(|existing| unsafe {
-            let size = DwmQueryThumbnailSourceSize(existing.handle).unwrap_or_default();
-            let is_iconic = IsIconic(src_hwnd).as_bool() || IsIconic(raw_hwnd).as_bool();
+        let existing_stale = state.thumbnails.get(&key).map(|existing| {
+            // SAFETY: `existing.handle` is a live DWM thumbnail handle owned by `state.thumbnails`.
+            let size = unsafe { DwmQueryThumbnailSourceSize(existing.handle) }.unwrap_or_default();
+            let is_iconic = crate::utils::is_window_iconic(src_hwnd) || crate::utils::is_window_iconic(raw_hwnd);
             (is_iconic && (size.cx < 64 || size.cy < 64)) || size.cx < 64 || size.cy < 64
         });
 
         if existing_stale == Some(true) {
             if let Some(record) = state.thumbnails.remove(&key) {
+                // SAFETY: `record.handle` is removed from `state.thumbnails` and unregistered once.
                 unsafe {
                     let _ = DwmUnregisterThumbnail(record.handle);
                 }
@@ -428,6 +430,7 @@ fn handle_set_thumbnails(
                     fVisible: BOOL(1),
                     fSourceClientAreaOnly: if client_area_only { BOOL(1) } else { BOOL(0) },
                 };
+                // SAFETY: `existing.handle` is a live DWM thumbnail handle and `&props` is stack-owned.
                 unsafe {
                     let _ = DwmUpdateThumbnailProperties(existing.handle, &props);
                 }
@@ -435,9 +438,10 @@ fn handle_set_thumbnails(
             successfully_active.push(target.hwnd);
             fitted_rects.push(fitted);
         } else {
+            // SAFETY: `host_hwnd` and `src_hwnd` are validated top-level windows; any rejected handle is immediately unregistered.
             unsafe {
                 if let Ok(handle) = DwmRegisterThumbnail(host_hwnd, src_hwnd) {
-                    if IsIconic(raw_hwnd).as_bool() || IsIconic(src_hwnd).as_bool() {
+                    if crate::utils::is_window_iconic(raw_hwnd) || crate::utils::is_window_iconic(src_hwnd) {
                         let size = DwmQueryThumbnailSourceSize(handle).unwrap_or_default();
                         if size.cx < 64 || size.cy < 64 {
                             let _ = DwmUnregisterThumbnail(handle);
@@ -505,6 +509,7 @@ fn handle_set_opacity(
             opacity,
             ..Default::default()
         };
+        // SAFETY: `record.handle` is a live DWM thumbnail handle and `&props` is stack-owned.
         unsafe {
             let _ = DwmUpdateThumbnailProperties(record.handle, &props);
         }
@@ -513,7 +518,7 @@ fn handle_set_opacity(
     let hosts: Vec<(isize, isize)> = state.host_windows.iter().map(|(&d, &h)| (d, h)).collect();
     for (dest_val, host_val) in hosts {
         let host_hwnd = HWND(host_val as *mut _);
-        if !unsafe { IsWindow(Some(host_hwnd)).as_bool() } {
+        if !crate::utils::is_valid_window(host_hwnd) {
             continue;
         }
         let should_show = opacity != 0 && state.thumbnails.keys().any(|&(d, _)| d == dest_val);
@@ -532,6 +537,7 @@ fn handle_clear_all(state: &mut HostState, session_id: Option<u64>) -> Result<()
     }
     state.opacity = 255;
     for (_, record) in state.thumbnails.drain() {
+        // SAFETY: Each drained thumbnail handle is unregistered exactly once.
         unsafe {
             let _ = DwmUnregisterThumbnail(record.handle);
         }
@@ -539,7 +545,7 @@ fn handle_clear_all(state: &mut HostState, session_id: Option<u64>) -> Result<()
     let hosts: Vec<(isize, isize)> = state.host_windows.iter().map(|(&d, &h)| (d, h)).collect();
     for (dest_val, host_val) in hosts {
         let host_hwnd = HWND(host_val as *mut _);
-        if unsafe { IsWindow(Some(host_hwnd)).as_bool() } {
+        if crate::utils::is_valid_window(host_hwnd) {
             set_host_visible(state, dest_val, host_hwnd, false);
         }
     }

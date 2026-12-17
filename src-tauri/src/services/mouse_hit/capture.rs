@@ -2,7 +2,6 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use tauri::{AppHandle, Manager};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible};
 use crate::state::SHUTTING_DOWN;
 use crate::utils::re_assert_topmost;
 use super::super::appbar::position_notch_window;
@@ -33,13 +32,12 @@ pub(super) fn is_capture_overlay_window(exe_name: &str, style: u32, ex_style: u3
 
 /// True while a screen-capture UI (Windows Snipping Tool) has a visible window.
 /// the way even if the capture window isn't recognised as fullscreen.
+// SAFETY: `EnumWindows` callback; `lparam` points to the stack `bool` in `is_capture_ui_present`.
 unsafe extern "system" fn capture_ui_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongW, IsIconic, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOPMOST,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{WS_CAPTION, WS_EX_TOPMOST};
     let found = &mut *(lparam.0 as *mut bool);
     if *found { return BOOL(0); }
-    if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() { return BOOL(1); }
+    if !crate::utils::is_window_visible(hwnd) || crate::utils::is_window_iconic(hwnd) { return BOOL(1); }
 
     if crate::utils::is_window_cloaked(hwnd) {
         return BOOL(1);
@@ -52,11 +50,10 @@ unsafe extern "system" fn capture_ui_enum_proc(hwnd: HWND, lparam: LPARAM) -> BO
     });
     if !covers_monitor { return BOOL(1); }
 
-    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    let style = crate::utils::window_style(hwnd);
+    let ex_style = crate::utils::window_ex_style(hwnd);
 
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    let pid = crate::utils::window_pid(hwnd);
     if pid != 0 && pid != std::process::id() {
         if let Some(path) = crate::utils::query_process_image_path(pid) {
             let lower = path.to_lowercase();
@@ -68,10 +65,7 @@ unsafe extern "system" fn capture_ui_enum_proc(hwnd: HWND, lparam: LPARAM) -> BO
     }
 
     if !*found && ((style & WS_CAPTION.0) == 0 || (ex_style & WS_EX_TOPMOST.0) != 0) {
-        use windows::Win32::UI::WindowsAndMessaging::GetClassNameA;
-        let mut class_buf = [0u8; 256];
-        let len = GetClassNameA(hwnd, &mut class_buf);
-        let class = std::str::from_utf8(&class_buf[..len as usize]).unwrap_or("").to_lowercase();
+        let class = crate::utils::window_class_name(hwnd).to_lowercase();
         if class.contains("snipping") { *found = true; }
     }
 
@@ -81,6 +75,7 @@ unsafe extern "system" fn capture_ui_enum_proc(hwnd: HWND, lparam: LPARAM) -> BO
 pub(in crate::services) fn is_capture_ui_present() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
     let mut found = false;
+    // SAFETY: `found` lives on the stack for the synchronous duration of `EnumWindows`.
     unsafe {
         let _ = EnumWindows(Some(capture_ui_enum_proc), LPARAM(&mut found as *mut bool as isize));
     }

@@ -3,11 +3,18 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
 };
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTONULL,
+};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsIconic, IsWindow, IsWindowVisible, IsZoomed, GWL_EXSTYLE, GWL_STYLE,
+};
 
 /// RAII wrapper around a Win32 `HANDLE` that always closes it on drop.
 pub struct OwnedHandle(HANDLE);
@@ -139,6 +146,130 @@ pub fn window_rect_or_frame(hwnd: HWND) -> Option<RECT> {
     window_extended_frame_bounds(hwnd).or_else(|| window_rect(hwnd))
 }
 
+/// Returns the Win32 class name of `hwnd`, or an empty string if invalid/unavailable.
+pub fn window_class_name(hwnd: HWND) -> String {
+    if hwnd.0.is_null() {
+        return String::new();
+    }
+    let mut buf = [0u16; 256];
+    // SAFETY: `buf` is a valid writable UTF-16 buffer; `GetClassNameW` returns at most `buf.len()`.
+    let len = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..len.min(buf.len())])
+}
+
+/// Returns the Win32 window title of `hwnd`, or an empty string if invalid/unavailable.
+pub fn window_title(hwnd: HWND) -> String {
+    if hwnd.0.is_null() {
+        return String::new();
+    }
+    let mut buf = [0u16; 512];
+    // SAFETY: `buf` is a valid writable UTF-16 buffer; `GetWindowTextW` returns at most `buf.len()`.
+    let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..len.min(buf.len())])
+}
+
+/// Returns the owning process ID of `hwnd`, or `0` if invalid/unavailable.
+pub fn window_pid(hwnd: HWND) -> u32 {
+    if hwnd.0.is_null() {
+        return 0;
+    }
+    let mut pid = 0u32;
+    // SAFETY: `&mut pid` is a valid writable out-parameter.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    pid
+}
+
+/// Returns `true` if `hwnd` refers to an existing Win32 window (`IsWindow`).
+pub fn is_valid_window(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    // SAFETY: `IsWindow` safely validates any non-null `HWND`.
+    unsafe { IsWindow(Some(hwnd)).as_bool() }
+}
+
+/// Returns `true` if `hwnd` has the `WS_VISIBLE` flag set.
+pub fn is_window_visible(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    // SAFETY: `IsWindowVisible` accepts any non-null `HWND` and returns `FALSE` for stale handles.
+    unsafe { IsWindowVisible(hwnd).as_bool() }
+}
+
+/// Returns `true` if `hwnd` is currently minimized (`IsIconic`).
+pub fn is_window_iconic(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    // SAFETY: `IsIconic` accepts any non-null `HWND` and returns `FALSE` for stale handles.
+    unsafe { IsIconic(hwnd).as_bool() }
+}
+
+/// Returns `true` if `hwnd` is currently maximized (`IsZoomed`).
+pub fn is_window_zoomed(hwnd: HWND) -> bool {
+    if hwnd.0.is_null() {
+        return false;
+    }
+    // SAFETY: `IsZoomed` accepts any non-null `HWND` and returns `FALSE` for stale handles.
+    unsafe { IsZoomed(hwnd).as_bool() }
+}
+
+/// Returns `GWL_STYLE` bits of `hwnd` (or `0` for null/invalid handles).
+pub fn window_style(hwnd: HWND) -> u32 {
+    if hwnd.0.is_null() {
+        return 0;
+    }
+    // SAFETY: `GetWindowLongW(hwnd, GWL_STYLE)` is a read-only window property query.
+    unsafe { GetWindowLongW(hwnd, GWL_STYLE) as u32 }
+}
+
+/// Returns `GWL_EXSTYLE` bits of `hwnd` (or `0` for null/invalid handles).
+pub fn window_ex_style(hwnd: HWND) -> u32 {
+    if hwnd.0.is_null() {
+        return 0;
+    }
+    // SAFETY: `GetWindowLongW(hwnd, GWL_EXSTYLE)` is a read-only window property query.
+    unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 }
+}
+
+/// Returns `MONITORINFO` for the monitor nearest to `hwnd`.
+pub fn monitor_info_from_window(hwnd: HWND) -> Option<MONITORINFO> {
+    if hwnd.0.is_null() {
+        return None;
+    }
+    // SAFETY: `MonitorFromWindow` accepts any `HWND`; `mi.cbSize` is initialized before `GetMonitorInfoW`.
+    unsafe {
+        let h_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if h_monitor.is_invalid() {
+            return None;
+        }
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(h_monitor, &mut mi).as_bool().then_some(mi)
+    }
+}
+
+/// Returns `MONITORINFO` for the monitor intersecting `rect`, or `None` if `rect` is off-screen.
+pub fn monitor_info_from_rect(rect: &RECT) -> Option<MONITORINFO> {
+    // SAFETY: `rect` is a valid shared reference; `mi.cbSize` is initialized before `GetMonitorInfoW`.
+    unsafe {
+        let h_monitor = MonitorFromRect(rect, MONITOR_DEFAULTTONULL);
+        if h_monitor.is_invalid() {
+            return None;
+        }
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(h_monitor, &mut mi).as_bool().then_some(mi)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +292,16 @@ mod tests {
         assert_eq!(window_extended_frame_bounds(null), None);
         assert_eq!(window_rect(null), None);
         assert_eq!(window_rect_or_frame(null), None);
+        assert!(window_class_name(null).is_empty());
+        assert!(window_title(null).is_empty());
+        assert_eq!(window_pid(null), 0);
+        assert!(!is_valid_window(null));
+        assert!(!is_window_visible(null));
+        assert!(!is_window_iconic(null));
+        assert!(!is_window_zoomed(null));
+        assert_eq!(window_style(null), 0);
+        assert_eq!(window_ex_style(null), 0);
+        assert!(monitor_info_from_window(null).is_none());
     }
 
     #[test]

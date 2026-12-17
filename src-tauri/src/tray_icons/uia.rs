@@ -8,15 +8,17 @@ use windows::Win32::UI::Accessibility::{
     UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
     UIA_TogglePatternId,
 };
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowExA, IsWindowVisible};
+use windows::Win32::UI::WindowsAndMessaging::FindWindowExA;
 use super::placement::AUTOMATION_LOCK;
 use super::win32::{find_overflow_window, find_window};
 
 pub(super) fn automation() -> windows::core::Result<IUIAutomation> {
+    // SAFETY: Caller has initialized COM on this thread (`ComGuard::mta()`).
     unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
 }
 
 pub(super) fn invoke_element(el: &IUIAutomationElement) -> bool {
+    // SAFETY: `el` is a valid COM `IUIAutomationElement` reference on an initialized COM thread.
     unsafe {
         if let Ok(pattern) = el.GetCurrentPattern(UIA_InvokePatternId) {
             if let Ok(invoke_pattern) = pattern.cast::<IUIAutomationInvokePattern>() {
@@ -51,6 +53,7 @@ pub(super) fn invoke_element(el: &IUIAutomationElement) -> bool {
 }
 
 pub(super) fn is_show_hidden_icons_button(el: &IUIAutomationElement) -> bool {
+    // SAFETY: `el` is a valid COM `IUIAutomationElement` reference on an initialized COM thread.
     unsafe {
         let automation_id = el.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default();
         // 1502 is the chevron on Windows 10, whose name depends on the display language.
@@ -68,6 +71,7 @@ pub(super) fn is_show_hidden_icons_button(el: &IUIAutomationElement) -> bool {
 }
 
 pub(super) fn find_show_hidden_icons_button(automation: &IUIAutomation, tray_hwnd: HWND) -> Option<IUIAutomationElement> {
+    // SAFETY: `automation` is a valid COM `IUIAutomation` instance and class literals are NUL-terminated.
     unsafe {
         let mut candidates = Vec::new();
 
@@ -132,6 +136,7 @@ pub(super) fn is_bridge_tray_icon(automation_id: &str) -> bool {
 
 fn collect_tray_elements(automation: &IUIAutomation) -> Vec<(String, IUIAutomationElement)> {
     let mut out = Vec::new();
+    // SAFETY: `automation` is a valid COM `IUIAutomation` instance and class literals are NUL-terminated.
     unsafe {
         let Ok(cond) = automation.CreateTrueCondition() else {
             return out;
@@ -163,7 +168,7 @@ fn collect_tray_elements(automation: &IUIAutomation) -> Vec<(String, IUIAutomati
             }
         }
         if let Some(overflow) = find_overflow_window() {
-            if IsWindowVisible(overflow).as_bool() {
+            if crate::utils::is_window_visible(overflow) {
                 roots.push((overflow, false));
             }
         }
@@ -270,6 +275,7 @@ pub fn trigger_tray_app(app_name: &str, context_menu: bool) -> bool {
         return false;
     };
     if context_menu {
+        // SAFETY: `el` is a live COM `IUIAutomationElement` on this COM-initialized thread.
         unsafe {
             if let Ok(el3) = el.cast::<IUIAutomationElement3>() {
                 if el3.ShowContextMenu().is_ok() {

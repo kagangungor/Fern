@@ -2,23 +2,24 @@ use std::sync::atomic::Ordering;
 use windows::core::BOOL;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowA, GetAncestor, GetClassNameA, GetForegroundWindow, GetShellWindow,
-    GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow, GA_ROOT,
+    EnumWindows, FindWindowA, GetAncestor, GetForegroundWindow, GetShellWindow,
+    GetWindowThreadProcessId, IsWindow, SetForegroundWindow, ShowWindow, GA_ROOT,
     SW_HIDE,
 };
 use super::placement::{OPEN_COUNT, PREVIOUS_FOREGROUND};
 
 pub(super) fn find_window(class: &std::ffi::CStr) -> windows::core::Result<HWND> {
+    // SAFETY: `class` is a valid NUL-terminated C string.
     unsafe { FindWindowA(windows::core::PCSTR(class.as_ptr() as *const u8), windows::core::PCSTR::null()) }
 }
 
 pub(super) fn foreground_description() -> String {
+    // SAFETY: `GetForegroundWindow` is a stateless Win32 query.
     let fg = unsafe { GetForegroundWindow() };
     if fg.0.is_null() {
         return "none".into();
     }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(fg, Some(&mut pid)) };
+    let pid = crate::utils::window_pid(fg);
     format!("{} (pid {pid})", class_name(fg))
 }
 
@@ -33,6 +34,7 @@ pub(super) fn is_flyout_focus_class(class: &str) -> bool {
 }
 
 pub(super) fn flyout_owns_focus() -> bool {
+    // SAFETY: `GetForegroundWindow` and `GetAncestor` are read-only window queries.
     let fg = unsafe { GetForegroundWindow() };
     if fg.0.is_null() {
         return false;
@@ -45,10 +47,11 @@ pub(super) fn flyout_owns_focus() -> bool {
 pub(super) fn visible_win32_menu_exists() -> bool {
     find_window(c"#32768")
         .ok()
-        .is_some_and(|h| !h.0.is_null() && unsafe { IsWindowVisible(h) }.as_bool())
+        .is_some_and(|h| !h.0.is_null() && crate::utils::is_window_visible(h))
 }
 
 pub(super) fn foreground_is_overflow_flyout(flyout: HWND) -> bool {
+    // SAFETY: `GetForegroundWindow` and `GetAncestor` are read-only window queries.
     let fg = unsafe { GetForegroundWindow() };
     if fg.0.is_null() {
         return false;
@@ -80,34 +83,33 @@ pub(super) fn send_keys(keys: &[(windows::Win32::UI::Input::KeyboardAndMouse::VI
             },
         })
         .collect();
+    // SAFETY: `inputs` is a valid slice of `INPUT` structs with matching `cbSize`.
     unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
 }
 
 pub(super) fn class_name(hwnd: HWND) -> String {
-    let mut buf = [0u8; 64];
-    let len = unsafe { GetClassNameA(hwnd, &mut buf) }.max(0) as usize;
-    String::from_utf8_lossy(&buf[..len]).into_owned()
+    crate::utils::window_class_name(hwnd)
 }
 
 pub(super) fn taskbar_has_focus() -> bool {
+    // SAFETY: `GetForegroundWindow` is a stateless Win32 query.
     let fg = unsafe { GetForegroundWindow() };
     !fg.0.is_null() && matches!(class_name(fg).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
 pub(super) fn dismiss_taskbar_tooltips() {
+    // SAFETY: `EnumWindows` callback; hides visible tooltip/popup windows owned by Explorer's tray PID.
     unsafe extern "system" fn enum_tooltips(hwnd: HWND, _: windows::Win32::Foundation::LPARAM) -> BOOL {
-        let mut pid = 0u32;
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        let pid = crate::utils::window_pid(hwnd);
         if let Ok(tray) = find_window(c"Shell_TrayWnd") {
-            let mut tray_pid = 0u32;
-            unsafe { GetWindowThreadProcessId(tray, Some(&mut tray_pid)) };
+            let tray_pid = crate::utils::window_pid(tray);
             if pid != 0 && pid == tray_pid {
                 let name = class_name(hwnd);
                 if name == "tooltips_class32"
                     || name.contains("PopupWindowSiteBridge")
                     || name.contains("Xaml_WindowedPopupClass")
                 {
-                    if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                    if crate::utils::is_window_visible(hwnd) {
                         unsafe { let _ = ShowWindow(hwnd, SW_HIDE); }
                     }
                 }
@@ -115,6 +117,7 @@ pub(super) fn dismiss_taskbar_tooltips() {
         }
         BOOL(1)
     }
+    // SAFETY: Synchronous `EnumWindows` traversal with no user-data pointer.
     unsafe {
         let _ = EnumWindows(Some(enum_tooltips), windows::Win32::Foundation::LPARAM(0));
     }
@@ -122,6 +125,7 @@ pub(super) fn dismiss_taskbar_tooltips() {
 
 pub(crate) fn restore_foreground(target: HWND) -> bool {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    // SAFETY: Validates `target` via `IsWindow`; thread input attachment is always paired with detach.
     unsafe {
         if !IsWindow(Some(target)).as_bool() {
             return false;
@@ -143,7 +147,7 @@ pub(crate) fn restore_foreground(target: HWND) -> bool {
 pub(super) fn leave_taskbar_focus(flyout: HWND, open_count: u64) {
     for _ in 0..30 {
         std::thread::sleep(std::time::Duration::from_millis(10));
-        if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+        if !crate::utils::is_window_visible(flyout) {
             break;
         }
     }
@@ -154,6 +158,7 @@ pub(super) fn leave_taskbar_focus(flyout: HWND, open_count: u64) {
         dismiss_taskbar_tooltips();
         if taskbar_has_focus() {
             let mut previous = HWND(PREVIOUS_FOREGROUND.load(Ordering::SeqCst) as *mut _);
+            // SAFETY: `IsWindow` and `GetShellWindow` are read-only Win32 queries.
             if previous.0.is_null() || !unsafe { IsWindow(Some(previous)) }.as_bool() {
                 previous = unsafe { GetShellWindow() };
             }
@@ -171,6 +176,7 @@ pub(super) fn give_focus_back() {
         return;
     }
     let mut previous = HWND(PREVIOUS_FOREGROUND.load(Ordering::SeqCst) as *mut _);
+    // SAFETY: `IsWindow` and `GetShellWindow` are read-only Win32 queries.
     if previous.0.is_null() || !unsafe { IsWindow(Some(previous)) }.as_bool() {
         previous = unsafe { GetShellWindow() };
     }

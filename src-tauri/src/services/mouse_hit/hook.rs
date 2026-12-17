@@ -32,7 +32,7 @@ fn start_mouse_worker(app_handle: AppHandle) {
                 x: MOUSE_X.load(Ordering::Relaxed),
                 y: MOUSE_Y.load(Ordering::Relaxed),
             };
-            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 process_mouse_move(&app_handle, cursor)
             }))
             .is_err()
@@ -58,6 +58,7 @@ const MOUSE_HOOK_PAUSE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 
 pub fn set_mouse_hook_paused(paused: bool) {
     let thread = MOUSE_HOOK_THREAD.load(Ordering::SeqCst);
     if thread != 0 {
+        // SAFETY: `thread` is the Win32 thread ID of the message-pumping `mouse-hook` thread.
         unsafe {
             let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
                 thread,
@@ -70,6 +71,7 @@ pub fn set_mouse_hook_paused(paused: bool) {
 }
 
 fn start_mouse_hook_thread() {
+    // SAFETY: Dedicated Win32 message-loop thread installing/uninstalling `WH_MOUSE_LL` on itself.
     let _ = std::thread::Builder::new().name("mouse-hook".into()).spawn(|| unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, GetMessageW, PeekMessageW, TranslateMessage, UnhookWindowsHookEx,
@@ -133,6 +135,7 @@ fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
             continue;
         }
         let mut pt = windows::Win32::Foundation::POINT::default();
+        // SAFETY: `&mut pt` is a valid writable `POINT` out-parameter.
         if unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt) }.is_err() {
             continue;
         }
@@ -189,6 +192,7 @@ pub fn setup_mouse_hook(app_handle: AppHandle) {
     start_mouse_hook_thread();
 }
 
+// SAFETY: OS `WH_MOUSE_LL` callback; when `code >= 0`, `lparam` points to a valid `MSLLHOOKSTRUCT`.
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> windows::Win32::Foundation::LRESULT {
     if code >= 0 && wparam.0 == WM_MOUSEMOVE as usize && !SHUTTING_DOWN.load(Ordering::Relaxed) {
         crate::memory_saver::note_input();

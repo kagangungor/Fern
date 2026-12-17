@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowLongA, IsWindowVisible, SetLayeredWindowAttributes,
+    GetCursorPos, GetForegroundWindow, GetWindowLongA, SetLayeredWindowAttributes,
     SetWindowLongA, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNA, WS_EX_LAYERED,
 };
@@ -50,6 +50,7 @@ fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
     let mut focused_desc = String::from("nothing");
     let mut on_button = false;
     for _ in 0..30 {
+        // SAFETY: `auto` is a valid COM `IUIAutomation` instance on this MTA thread.
         if let Ok(el) = unsafe { auto.GetFocusedElement() } {
             if is_show_hidden_icons_button(&el) {
                 on_button = true;
@@ -70,7 +71,7 @@ fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
                     break;
                 }
                 if let Some(flyout) = find_overflow_window() {
-                    if unsafe { IsWindowVisible(flyout) }.as_bool() {
+                    if crate::utils::is_window_visible(flyout) {
                         place_flyout(flyout, anchor);
                         break;
                     }
@@ -83,7 +84,7 @@ fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
     let wait_flyout = || {
         for _ in 0..100 {
             if let Some(flyout) = find_overflow_window() {
-                if unsafe { IsWindowVisible(flyout) }.as_bool() {
+                if crate::utils::is_window_visible(flyout) {
                     place_flyout(flyout, anchor);
                     return true;
                 }
@@ -126,12 +127,12 @@ fn open_with_shortcut(anchor: Option<(i32, i32)>) -> bool {
 
 fn wait_flyout_hidden(flyout: HWND, max_steps: usize) -> bool {
     for _ in 0..max_steps {
-        if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+        if !crate::utils::is_window_visible(flyout) {
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    !unsafe { IsWindowVisible(flyout) }.as_bool()
+    !crate::utils::is_window_visible(flyout)
 }
 
 /// Reliably dismisses a visible system tray overflow flyout regardless of whether it currently
@@ -140,6 +141,7 @@ fn close_overflow_flyout(flyout: HWND) {
     use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 
     // 1. Fast path: flyout or taskbar already owns focus (never send Escape to a NULL foreground).
+    // SAFETY: `GetForegroundWindow` is a stateless Win32 query.
     if !unsafe { GetForegroundWindow() }.0.is_null() && flyout_owns_focus() {
         send_keys(&[(VK_ESCAPE, false), (VK_ESCAPE, true)]);
         if wait_flyout_hidden(flyout, 12) {
@@ -147,7 +149,7 @@ fn close_overflow_flyout(flyout: HWND) {
         }
     }
 
-    if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+    if !crate::utils::is_window_visible(flyout) {
         return;
     }
 
@@ -168,7 +170,7 @@ fn close_overflow_flyout(flyout: HWND) {
         }
     }
 
-    if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+    if !crate::utils::is_window_visible(flyout) {
         return;
     }
 
@@ -186,7 +188,7 @@ fn close_overflow_flyout(flyout: HWND) {
     if let Some(_guard) = guard {
         if let (Ok(tray), Ok(auto)) = (find_window(c"Shell_TrayWnd"), automation()) {
             if let Some(button) = find_show_hidden_icons_button(&auto, tray) {
-                if !unsafe { IsWindowVisible(flyout) }.as_bool() {
+                if !crate::utils::is_window_visible(flyout) {
                     return;
                 }
                 if invoke_element(&button) && wait_flyout_hidden(flyout, 15) {
@@ -197,7 +199,8 @@ fn close_overflow_flyout(flyout: HWND) {
     }
 
     // 4. Hard guarantee: never leave the overflow window stuck visible on screen.
-    if unsafe { IsWindowVisible(flyout) }.as_bool() {
+    if crate::utils::is_window_visible(flyout) {
+        // SAFETY: `flyout` is a currently visible overflow window handle.
         unsafe {
             let _ = ShowWindow(flyout, SW_HIDE);
         }
@@ -213,7 +216,7 @@ pub fn open_native_tray(
     let _com = crate::utils::ComGuard::mta();
 
     crate::diagnostics::log(&format!("tray: open requested, anchor={anchor:?}, flyout_open={}", FLYOUT_OPEN.load(Ordering::SeqCst)));
-    if let Some(flyout) = find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
+    if let Some(flyout) = find_overflow_window().filter(|&w| crate::utils::is_window_visible(w)) {
         let close_open_count = OPEN_COUNT.load(Ordering::SeqCst);
         close_overflow_flyout(flyout);
         dismiss_taskbar_tooltips();
@@ -261,12 +264,14 @@ pub fn open_native_tray(
     }
     let resolved_anchor = anchor.unwrap_or_else(|| {
         let mut c = POINT::default();
+        // SAFETY: `&mut c` is a valid writable `POINT` out-parameter.
         unsafe {
             let _ = GetCursorPos(&mut c);
         }
         (c.x, c.y - 4)
     });
     let _ = crate::commands::dismiss_start_menu_if_open();
+    // SAFETY: `GetForegroundWindow` is a stateless Win32 query.
     let previous = unsafe { GetForegroundWindow() };
     let usable = !previous.0.is_null()
         && !taskbar_has_focus()
@@ -296,7 +301,8 @@ pub fn open_native_tray(
 
     let revealed_now = {
         let mut reveal = TEMP_TRAY_REVEAL.lock().unwrap_or_else(|e| e.into_inner());
-        let tray_is_visible = unsafe { IsWindowVisible(tray) }.as_bool();
+        let tray_is_visible = crate::utils::is_window_visible(tray);
+        // SAFETY: `tray` is the `Shell_TrayWnd` handle found above; `TempTrayRevealCleanup` restores `original_ex` on drop.
         let original_ex = unsafe { GetWindowLongA(tray, GWL_EXSTYLE) };
         if record_temp_tray_reveal(&mut reveal, tray.0 as isize, tray_is_visible, original_ex) {
             unsafe {
@@ -328,7 +334,7 @@ pub fn open_native_tray(
                         break;
                     }
                     if let Some(flyout) = find_overflow_window() {
-                        if unsafe { IsWindowVisible(flyout) }.as_bool() {
+                        if crate::utils::is_window_visible(flyout) {
                             place_flyout(flyout, Some(resolved_anchor));
                             break;
                         }
@@ -340,7 +346,7 @@ pub fn open_native_tray(
             if invoke_element(&button) {
                 for _ in 0..60 {
                     if let Some(flyout) = find_overflow_window() {
-                        if unsafe { IsWindowVisible(flyout) }.as_bool() {
+                        if crate::utils::is_window_visible(flyout) {
                             place_flyout(flyout, Some(resolved_anchor));
                             opened = true;
                             break;
@@ -383,24 +389,27 @@ pub fn open_native_tray(
                 crate::diagnostics::log(&format!("tray: flyout open, foreground is now {fg}"));
                 last_fg = fg;
             }
-            match find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
-                Some(flyout) => unsafe {
+            match find_overflow_window().filter(|&w| crate::utils::is_window_visible(w)) {
+                Some(flyout) => {
                     if ACTIVE_FLYOUT_HWND.load(Ordering::Relaxed) != flyout.0 as isize {
                         set_active_flyout_anchor(flyout, my_open_count, resolved_anchor);
                     }
                     reanchor_flyout_if_drifted(flyout);
                     if foreground_is_overflow_flyout(flyout) && !visible_win32_menu_exists() {
-                        let _ = SetWindowPos(
-                            flyout,
-                            Some(HWND_TOPMOST),
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                        );
+                        // SAFETY: `flyout` is the visible Explorer overflow window; keeps it above Fern's topmost dock.
+                        unsafe {
+                            let _ = SetWindowPos(
+                                flyout,
+                                Some(HWND_TOPMOST),
+                                0,
+                                0,
+                                0,
+                                0,
+                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                            );
+                        }
                     }
-                },
+                }
                 None => {
                     // Confirm closure across a brief 2x30ms window so a 1-frame Explorer XAML
                     // rebuild on NIM_DELETE does not prematurely tear down the session.
@@ -410,7 +419,7 @@ pub fn open_native_tray(
                         if !is_current_open_session(my_open_count, OPEN_COUNT.load(Ordering::SeqCst)) {
                             break;
                         }
-                        if let Some(flyout) = find_overflow_window().filter(|&w| unsafe { IsWindowVisible(w) }.as_bool()) {
+                        if let Some(flyout) = find_overflow_window().filter(|&w| crate::utils::is_window_visible(w)) {
                             if ACTIVE_FLYOUT_HWND.load(Ordering::Relaxed) != flyout.0 as isize {
                                 set_active_flyout_anchor(flyout, my_open_count, resolved_anchor);
                             }
@@ -464,6 +473,7 @@ pub fn schedule_taskbar_layout_refresh() {
         }
 
         let taskbars = all_taskbars();
+        // SAFETY: Briefly reveals each Explorer taskbar invisibly (alpha 0) to trigger layout refresh, then restores `ex`.
         let originals: Vec<(HWND, i32)> = taskbars
             .iter()
             .map(|&hwnd| (hwnd, unsafe { GetWindowLongA(hwnd, GWL_EXSTYLE) }))

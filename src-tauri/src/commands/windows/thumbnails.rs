@@ -18,6 +18,7 @@ pub(crate) fn thumbar_command_wparam(button_index: u16) -> Option<usize> {
 pub fn trigger_thumbar_button(hwnd: isize, button_index: u16) -> Result<(), String> {
     let wparam = thumbar_command_wparam(button_index)
         .ok_or_else(|| format!("Invalid thumbar button index: {button_index}"))?;
+    // SAFETY: Validates `target` with `IsWindow` before posting a thumbnail toolbar `WM_COMMAND`.
     unsafe {
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_COMMAND};
@@ -33,15 +34,16 @@ pub fn trigger_thumbar_button(hwnd: isize, button_index: u16) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u32) -> Result<Option<(String, i64)>, String> {
-    tauri::async_runtime::spawn_blocking(move || unsafe {
+    tauri::async_runtime::spawn_blocking(move || {
         use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{IsWindow, IsIconic};
+        use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
         let hwnd = HWND(hwnd as *mut _);
-        if !IsWindow(Some(hwnd)).as_bool() { return None; }
+        // SAFETY: `IsWindow` safely validates any raw `HWND` value.
+        if !unsafe { IsWindow(Some(hwnd)).as_bool() } { return None; }
 
         let hwnd_key = hwnd.0 as isize;
-        let is_minimized = IsIconic(hwnd).as_bool();
+        let is_minimized = crate::utils::is_window_iconic(hwnd);
 
         let mut focus_time = 0i64;
         if let Some(map) = crate::state::FOCUS_TIMESTAMPS.get() {
@@ -93,7 +95,8 @@ pub async fn capture_window_thumbnail(hwnd: isize, max_width: u32, max_height: u
                     // Minimized windows (IsWindow == true) are kept intact
                     if guard.len() > 15 {
                         guard.retain(|&k, _| {
-                            IsWindow(Some(HWND(k as *mut _))).as_bool()
+                            // SAFETY: `IsWindow` safely checks whether cached `HWND` entries are still valid.
+                            unsafe { IsWindow(Some(HWND(k as *mut _))).as_bool() }
                         });
                     }
                 }

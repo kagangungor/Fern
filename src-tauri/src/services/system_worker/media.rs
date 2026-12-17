@@ -175,6 +175,7 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
         use base64::{Engine as _, engine::general_purpose};
         use windows::Storage::Streams::DataReader;
 
+        // SAFETY: Dedicated MTA worker thread managing CoreAudio COM endpoints and WinRT SMTC sessions.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(&windows::Win32::Media::Audio::MMDeviceEnumerator, None, CLSCTX_ALL).ok();

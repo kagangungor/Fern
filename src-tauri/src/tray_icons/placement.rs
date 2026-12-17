@@ -4,7 +4,7 @@ use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, IsWindow, IsWindowVisible, SendMessageA, SetForegroundWindow,
+    GetCursorPos, IsWindow, SendMessageA, SetForegroundWindow,
     SetWindowLongA, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
     SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, WM_CHANGEUISTATE,
 };
@@ -138,8 +138,9 @@ pub(super) fn reanchor_flyout_if_drifted(flyout: HWND) {
         return;
     }
     let _guard = ReanchorGuard;
+    // SAFETY: Validates `flyout` via `IsWindow` before reading monitor work area and repositioning it.
     unsafe {
-        if !IsWindow(Some(flyout)).as_bool() || !IsWindowVisible(flyout).as_bool() {
+        if !IsWindow(Some(flyout)).as_bool() || !crate::utils::is_window_visible(flyout) {
             return;
         }
         let anchor = {
@@ -149,10 +150,9 @@ pub(super) fn reanchor_flyout_if_drifted(flyout: HWND) {
                 None => return,
             }
         };
-        let mut rect = RECT::default();
-        if GetWindowRect(flyout, &mut rect).is_err() {
+        let Some(rect) = crate::utils::window_rect(flyout) else {
             return;
-        }
+        };
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         if w <= 50 || h <= 20 {
             return;
@@ -192,6 +192,7 @@ pub fn handle_flyout_location_change(hwnd: HWND) {
 }
 
 pub(super) fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
+    // SAFETY: Queries cursor/monitor/flyout bounds with stack-owned structs, then positions and focuses `flyout`.
     unsafe {
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);
@@ -201,12 +202,11 @@ pub(super) fn place_flyout(flyout: HWND, anchor: Option<(i32, i32)>) {
         let _ = GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &mut mi);
         let work = mi.rcWork;
 
-        let mut rect = RECT::default();
-        let _ = GetWindowRect(flyout, &mut rect);
+        let mut rect = crate::utils::window_rect(flyout).unwrap_or_default();
         if rect.right - rect.left <= 50 {
             for _ in 0..10 {
                 std::thread::sleep(std::time::Duration::from_millis(1));
-                let _ = GetWindowRect(flyout, &mut rect);
+                rect = crate::utils::window_rect(flyout).unwrap_or(rect);
                 if rect.right - rect.left > 50 { break; }
             }
         }
@@ -275,6 +275,7 @@ impl Drop for TempTrayRevealCleanup {
             take_temp_tray_reveal_for_session(&mut reveal, self.0, OPEN_COUNT.load(Ordering::SeqCst))
         {
             let tray = HWND(raw_hwnd as *mut _);
+            // SAFETY: Restores the original ex-style saved before temporarily revealing `Shell_TrayWnd`.
             unsafe {
                 let _ = ShowWindow(tray, SW_HIDE);
                 SetWindowLongA(tray, GWL_EXSTYLE, original_ex);

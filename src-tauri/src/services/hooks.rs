@@ -42,6 +42,7 @@ const MASK_VK: u16 = 0xE8;
 
 pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::WindowsAndMessaging::HHOOK> {
     let _ = KEYBOARD_HOOK_APP_HANDLE.set(app);
+    // SAFETY: Installs a global `WH_KEYBOARD_LL` hook backed by the main thread's message loop.
     unsafe {
         match windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExA(windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0) {
             Ok(h) => {
@@ -69,6 +70,7 @@ pub fn set_keyboard_hook_paused(paused: bool) {
     if paused {
         let hook = KEYBOARD_HOOK.swap(0, Ordering::SeqCst);
         if hook != 0 {
+            // SAFETY: `hook` was atomically swapped out of `KEYBOARD_HOOK`, so it is unhooked at most once.
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(
                     windows::Win32::UI::WindowsAndMessaging::HHOOK(hook as *mut _),
@@ -103,6 +105,7 @@ fn dock_win_number_enabled() -> bool {
 /// Win state straight from the OS. The tracked flag goes stale if a keyup never arrives.
 fn win_key_physically_down() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LWIN, VK_RWIN};
+    // SAFETY: `GetAsyncKeyState` is a stateless key-state query.
     unsafe {
         (GetAsyncKeyState(VK_LWIN.0 as i32) as u16 & 0x8000) != 0
             || (GetAsyncKeyState(VK_RWIN.0 as i32) as u16 & 0x8000) != 0
@@ -124,6 +127,7 @@ fn send_start_menu_mask() {
             Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: mask, wScan: 0, dwFlags: KEYEVENTF_KEYUP, time: 0, dwExtraInfo: 0 } },
         },
     ];
+    // SAFETY: `inputs` is a valid slice of `INPUT` structs with matching `cbSize`.
     unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32); }
 }
 
@@ -136,6 +140,7 @@ fn emit_dock_win_number(index: u8) {
     });
 }
 
+// SAFETY: OS `WH_KEYBOARD_LL` callback; when `code >= 0`, `lparam` points to a valid `KBDLLHOOKSTRUCT`.
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, LLKHF_INJECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_MUTE, VK_VOLUME_UP, VK_VOLUME_DOWN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_LWIN, VK_RWIN, VIRTUAL_KEY};
@@ -285,6 +290,7 @@ fn handle_volume_key_event(vk_code: windows::Win32::UI::Input::KeyboardAndMouse:
     }
 }
 pub fn setup_taskbar_hook() {
+    // SAFETY: Installs process-lifetime out-of-context WinEvent hooks on the calling message-loop thread.
     unsafe {
         use windows::Win32::UI::Accessibility::SetWinEventHook;
         use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_SHOW, EVENT_OBJECT_LOCATIONCHANGE, WINEVENT_OUTOFCONTEXT};
@@ -298,6 +304,7 @@ pub fn setup_taskbar_hook() {
 static WINDOW_CHANGE_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static LAST_WINDOW_CHANGE_MS: AtomicI64 = AtomicI64::new(0);
 pub fn setup_window_change_hook(app_handle: AppHandle) {
+    // SAFETY: Installs process-lifetime out-of-context WinEvent hooks on the calling message-loop thread.
     unsafe {
         let _ = WINDOW_CHANGE_APP_HANDLE.set(app_handle);
 
@@ -342,6 +349,7 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
     }
 }
 
+// SAFETY: OS WinEvent callback invoked on the message-loop thread for top-level window lifecycle events.
 unsafe extern "system" fn window_change_event_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
@@ -376,8 +384,7 @@ unsafe extern "system" fn window_change_event_proc(
     }
 
     use windows::Win32::UI::WindowsAndMessaging::{
-        IsWindow, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
-        GetWindowThreadProcessId, EVENT_OBJECT_DESTROY,
+        IsWindow, WS_EX_TOOLWINDOW, EVENT_OBJECT_DESTROY,
     };
 
     // For non-destroy events, verify the window is valid and not a tool window or our own process.
@@ -387,14 +394,10 @@ unsafe extern "system" fn window_change_event_proc(
         if !IsWindow(Some(hwnd)).as_bool() { return; }
 
         // Skip tool windows (docks, trays, etc.)
-        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 { return; }
+        if (window_ex_style(hwnd) & WS_EX_TOOLWINDOW.0) != 0 { return; }
 
         // Skip our own process
-        let my_pid = std::process::id();
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == my_pid { return; }
+        if window_pid(hwnd) == std::process::id() { return; }
     }
 
     // Debounce: 50ms groups rapid bursts (e.g. window creations/closing) while
@@ -412,6 +415,7 @@ unsafe extern "system" fn window_change_event_proc(
     }
 }
 
+// SAFETY: OS WinEvent callback invoked on the message-loop thread for taskbar/flyout show & move events.
 unsafe extern "system" fn taskbar_event_proc(
     _h_win_event_hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
@@ -430,10 +434,7 @@ unsafe extern "system" fn taskbar_event_proc(
     }
 
     if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
-        let mut class_name = [0u8; 256];
-        let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
-        let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
-        
+        let class_str = window_class_name(hwnd);
         if class_str == "Shell_TrayWnd" || class_str == "Shell_SecondaryTrayWnd" {
             // Taskbar is trying to show or move: slap it back down.
             set_taskbar_visibility(false, false);

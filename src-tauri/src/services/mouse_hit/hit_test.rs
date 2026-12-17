@@ -12,7 +12,7 @@ use super::probes::{
 };
 use super::state::*;
 
-pub(super) unsafe fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
+pub(super) fn process_mouse_move(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT) {
     let now = now_ms();
     CURSOR_RECHECK_PENDING.store(false, Ordering::Relaxed);
     {
