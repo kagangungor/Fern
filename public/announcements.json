@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.4.0",
+    "id": "fern-2.4.1",
     "level": "info",
     "title": {
-      "en": "Fern 2.4.0 — Redesigned Settings & Dock Menu, Media Toast, Multi-Agent & Performance",
-      "tr": "Fern 2.4.0 — Yenilenen Ayarlar ve Dock Menüsü, Medya Bildirimi, Çoklu Ajan ve Performans"
+      "en": "Fern 2.4.1 — Smart Notch, Dock, Settings & Win32 Stability Fixes",
+      "tr": "Fern 2.4.1 — Akıllı Çentik, Dock, Ayarlar ve Win32 Kararlılık Düzeltmeleri"
     },
     "body": {
-      "en": "Redesigned Settings with a grouped sidebar, sub-tabs, and instant search; rebuilt the Dock right-click menu with Open File Location, Run as Administrator, quick Dock Mode switching, and optional native Windows menu (Shift+Right-Click). Added a click-through Media Track Toast with custom skip hotkeys, live AI model discovery with an in-chat model switcher, multi-session Fernie agent tracking, Quick Launcher aliases and system tools, Tauri 2.12 upgrade, and broad rendering and backend performance improvements.",
-      "tr": "Ayarlar gruplu kenar çubuğu, alt sekmeler ve anlık arama ile yenilendi; Dock sağ tık menüsü Dosya Konumunu Aç, Yönetici Olarak Çalıştır, hızlı Dock Modu geçişi ve isteğe bağlı yerel Windows menüsü (Shift+Sağ Tık) ile baştan tasarlandı. Tıklamayı geçiren Parça Değişim Bildirimi (Media Track Toast) ve özel atlama kısayolları, AI Sohbet için canlı model keşfi ve sohbet içi model değiştirici, çoklu eşzamanlı Fernie ajan takibi, Hızlı Başlatıcı takma adları ve sistem araçları, Tauri 2.12 yükseltmesi ve kapsamlı performans iyileştirmeleri eklendi."
+      "en": "Fixed Smart Notch flickering over split-screen windows, locked the Settings window theme to prevent light backdrop flashes when toggling the Dock, preserved native focus state and hardened search input in Settings, and fixed Fernie AI textarea sizing with unified Notch scrollbars. Also resolved pinned web app (PWA) icons when closed, scoped multi-monitor Dock menu hit-testing to the owning monitor, scaled live window preview corner clipping for high-DPI displays, refreshed diagnostics reports on folder open, and hardened Win32 FFI/COM lifecycles across a modularized backend.",
+      "tr": "Bölünmüş ekran pencereleri üzerinde Akıllı Çentik titremesi giderildi; Dock açılıp kapatılırken Ayarlar penceresinin açık temaya dönmesi engellendi, Ayarlar odak durumu ve arama kutusu kararlılığı iyileştirildi ve Fernie AI metin kutusu yüksekliği ile çentik kaydırma çubukları düzeltildi. Ayrıca sabitlenmiş web uygulamalarının (PWA) kapalıyken kendi ikonunu göstermesi, çoklu monitörde Dock menüsü tıklama alanının ilgili monitöre bağlanması, yüksek DPI ekranlarda canlı pencere önizleme köşe kırpması, teşhis klasörü açılırken raporun yenilenmesi ve Win32 bellek/COM güvenliği iyileştirildi."
     }
   }
 ]
