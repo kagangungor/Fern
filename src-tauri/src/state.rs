@@ -258,4 +258,27 @@ mod overlay_mode_tests {
         assert_eq!(parse_overlay_mode("unknown"), OVERLAY_MODE_IDLE);
         assert_eq!(parse_overlay_mode(""), OVERLAY_MODE_IDLE);
     }
+
+    #[test]
+    fn window_label_helpers_classify_primary_and_multi_monitor_windows() {
+        assert!(is_dock_label("dock"));
+        assert!(is_dock_label(&dock_label_for_monitor("mon2")));
+        assert!(!is_dock_label("main"));
+        assert!(!is_dock_label("overlay"));
+
+        assert!(is_notch_label("main"));
+        assert!(is_notch_label(&notch_label_for_monitor("mon2")));
+        assert!(!is_notch_label("dock"));
+        assert!(!is_notch_label("settings"));
+
+        assert_eq!(monitor_suffix("dock"), None);
+        assert_eq!(monitor_suffix("dock-mon2"), Some("mon2"));
+        assert_eq!(monitor_suffix("main-mon-2"), Some("mon-2"));
+    }
+
+    #[test]
+    fn close_single_instance_handles_is_idempotent() {
+        close_single_instance_handles();
+        close_single_instance_handles();
+    }
 }

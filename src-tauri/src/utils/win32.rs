@@ -311,4 +311,26 @@ mod tests {
         let s = unsafe { pwstr_to_string_and_free(PWSTR::null()) };
         assert!(s.is_empty());
     }
+
+    #[test]
+    fn monitor_info_from_rect_rejects_offscreen_minimized_park_coords() {
+        let parked = RECT {
+            left: -32_000,
+            top: -32_000,
+            right: -31_800,
+            bottom: -31_900,
+        };
+        assert!(monitor_info_from_rect(&parked).is_none());
+    }
+
+    #[test]
+    fn owned_handle_rejects_pid_zero_and_resolves_current_process() {
+        assert!(OwnedHandle::open_process_limited(0).is_none());
+        let handle = OwnedHandle::open_process_limited(std::process::id())
+            .expect("current process handle should open");
+        assert!(!handle.raw().is_invalid());
+        assert!(handle
+            .query_image_path()
+            .is_some_and(|p| p.to_ascii_lowercase().ends_with(".exe")));
+    }
 }
