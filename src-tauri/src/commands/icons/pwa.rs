@@ -151,8 +151,8 @@ pub(in crate::commands) fn find_aumid_by_family(family: &str) -> Option<String> 
 
                 let mut found = None;
                 if let Ok(p_ptr) = SHGetNameFromIDList(absolute_pidl, SIGDN_DESKTOPABSOLUTEPARSING) {
-                    let s = String::from_utf16_lossy(windows::core::PCWSTR(p_ptr.0).as_wide());
-                    CoTaskMemFree(Some(p_ptr.0 as *const _));
+                    // SAFETY: `SHGetNameFromIDList` returns a COM-allocated NUL-terminated UTF-16 string.
+                    let s = crate::utils::pwstr_to_string_and_free(p_ptr);
                     if s.starts_with(&prefix) { found = Some(s); }
                 }
                 ILFree(Some(absolute_pidl as *const _));

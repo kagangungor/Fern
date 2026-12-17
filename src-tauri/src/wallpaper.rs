@@ -74,8 +74,8 @@ fn monitor_wallpaper(left: i32, top: i32) -> Option<Wallpaper> {
                 let here = desktop.GetMonitorRECT(PCWSTR(id.0)).is_ok_and(|r| r.left == left && r.top == top);
                 if here {
                     if let Ok(p) = desktop.GetWallpaper(PCWSTR(id.0)) {
-                        path = Some(p.to_string().ok().and_then(non_empty));
-                        CoTaskMemFree(Some(p.0 as *const _));
+                        // SAFETY: `IDesktopWallpaper::GetWallpaper` returns a COM-allocated UTF-16 string.
+                        path = Some(non_empty(crate::utils::pwstr_to_string_and_free(p)));
                     }
                 }
                 CoTaskMemFree(Some(id.0 as *const _));
@@ -326,10 +326,9 @@ pub async fn is_backdrop_covered(window: Window, rect: SurfaceRect) -> bool {
 
 // Walks down the z-order from `hwnd` until it reaches the desktop.
 fn window_behind(hwnd: isize, area: windows::Win32::Foundation::RECT) -> bool {
-    use windows::Win32::Foundation::{HWND, RECT};
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+        GetClassNameW, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowThreadProcessId,
         IsIconic, IsWindowVisible, GWL_EXSTYLE, GW_HWNDNEXT, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_LAYERED,
         WS_EX_TRANSPARENT,
     };
@@ -372,21 +371,13 @@ fn window_behind(hwnd: isize, area: windows::Win32::Foundation::RECT) -> bool {
                     continue;
                 }
             }
-            let mut cloaked = 0u32;
-            if DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
+            if crate::utils::is_window_cloaked(h) {
                 continue;
             }
-            let mut r = RECT::default();
-            let has_rect = DwmGetWindowAttribute(
-                h,
-                DWMWA_EXTENDED_FRAME_BOUNDS,
-                &mut r as *mut _ as *mut _,
-                std::mem::size_of::<RECT>() as u32,
-            )
-            .is_ok()
-                || GetWindowRect(h, &mut r).is_ok();
-            if has_rect && r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top {
-                return true;
+            if let Some(r) = crate::utils::window_rect_or_frame(h) {
+                if r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top {
+                    return true;
+                }
             }
         }
     }

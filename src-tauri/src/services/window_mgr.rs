@@ -5,7 +5,6 @@ use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{HWND, LPARAM, CloseHandle};
 use windows::core::BOOL;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
-use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32};
 use std::path::Path;
 use crate::types::*;
 use crate::state::*;
@@ -96,17 +95,8 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
     if IsWindowVisible(hwnd).as_bool() {
         // DWM-cloaked windows aren't on screen (suspended UWP apps, other virtual desktops)
         // but IsWindowVisible is still true, so check cloaking.
-        {
-            let mut cloaked = 0u32;
-            let size = std::mem::size_of::<u32>() as u32;
-            if windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
-                hwnd,
-                windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
-                &mut cloaked as *mut _ as *mut _,
-                size,
-            ).is_ok() && cloaked != 0 {
-                return true.into();
-            }
+        if crate::utils::is_window_cloaked(hwnd) {
+            return true.into();
         }
 
         let mut text = [0u16; 512];
@@ -135,40 +125,34 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
             let mut process_id = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut process_id));
             
-            if let Ok(process_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) {
-                let mut path_buf = [0u16; 1024];
-                let mut path_len = path_buf.len() as u32;
-                if QueryFullProcessImageNameW(process_handle, PROCESS_NAME_WIN32, windows::core::PWSTR(path_buf.as_mut_ptr()), &mut path_len).is_ok() {
-                    let path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
-                    let lowercase_path = path.to_lowercase();
-                    let is_console_window = window_class == "ConsoleWindowClass";
+            if let Some(path) = crate::utils::query_process_image_path(process_id) {
+                let lowercase_path = path.to_lowercase();
+                let is_console_window = window_class == "ConsoleWindowClass";
 
-                    // Explorer folder windows and property sheets (#32770 with a tab control) both count,
-                    // so Properties shows under File Explorer.
-                    let is_explorer_window = window_class == "CabinetWClass"
-                        || window_class == "ExploreWClass"
-                        || (window_class == "#32770" && dialog_has_tab_control(hwnd));
+                // Explorer folder windows and property sheets (#32770 with a tab control) both count,
+                // so Properties shows under File Explorer.
+                let is_explorer_window = window_class == "CabinetWClass"
+                    || window_class == "ExploreWClass"
+                    || (window_class == "#32770" && dialog_has_tab_control(hwnd));
 
-                    let has_visible_owner = windows::Win32::UI::WindowsAndMessaging::GetWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::GW_OWNER)
-                        .map(|owner| !owner.0.is_null() && IsWindowVisible(owner).as_bool())
-                        .unwrap_or(false);
-                    if has_visible_owner && !is_explorer_window && !is_console_window {
-                        let _ = CloseHandle(process_handle);
-                        return true.into();
-                    }
+                let has_visible_owner = windows::Win32::UI::WindowsAndMessaging::GetWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::GW_OWNER)
+                    .map(|owner| !owner.0.is_null() && IsWindowVisible(owner).as_bool())
+                    .unwrap_or(false);
+                if has_visible_owner && !is_explorer_window && !is_console_window {
+                    return true.into();
+                }
 
-                    if hides_own_window(process_id, std::process::id(), &title) ||
-                       (lowercase_path.contains("conhost.exe")
-                           && !(is_console_window && console_windows_enabled)) ||
-                       (lowercase_path.contains("explorer.exe") && !is_explorer_window) ||
-                       lowercase_path.contains("shellexperiencehost.exe") ||
-                       lowercase_path.contains("searchhost.exe") ||
-                       lowercase_path.contains("textinputhost.exe") ||
-                       lowercase_path.ends_with("gamingservicesui.exe") ||
-                       (lowercase_path.contains("applicationframehost.exe") && window_class != "ApplicationFrameWindow") {
-                        let _ = CloseHandle(process_handle);
-                        return true.into();
-                    }
+                if hides_own_window(process_id, std::process::id(), &title) ||
+                   (lowercase_path.contains("conhost.exe")
+                       && !(is_console_window && console_windows_enabled)) ||
+                   (lowercase_path.contains("explorer.exe") && !is_explorer_window) ||
+                   lowercase_path.contains("shellexperiencehost.exe") ||
+                   lowercase_path.contains("searchhost.exe") ||
+                   lowercase_path.contains("textinputhost.exe") ||
+                   lowercase_path.ends_with("gamingservicesui.exe") ||
+                   (lowercase_path.contains("applicationframehost.exe") && window_class != "ApplicationFrameWindow") {
+                    return true.into();
+                }
 
                     let name = Path::new(&path).file_name()
                         .and_then(|n| n.to_str())
@@ -278,8 +262,6 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                             aliases: None,
                         });
                     }
-                }
-                let _ = CloseHandle(process_handle);
             } else if process_exe_name(process_id).is_some_and(|exe| exe.eq_ignore_ascii_case("consent.exe")) {
                 // Parked UAC prompt (consent.exe runs as SYSTEM so OpenProcess fails).
                 if !apps.iter().any(|a| a.hwnd == Some(hwnd.0 as isize)) {

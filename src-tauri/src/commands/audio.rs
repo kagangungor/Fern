@@ -8,28 +8,6 @@ use crate::types::{AudioSessionInfo, VolumeChangeEvent};
 #[tauri::command]
 pub fn set_volume(volume: f32) { if let Some(sender) = COMMAND_SENDER.get() { let _ = sender.send(crate::types::SystemCommand::SetVolume(volume)); } }
 
-/// Full path of a process, None if we can't open it.
-unsafe fn process_image_path(pid: u32) -> Option<String> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-
-    let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-    let mut buf = [0u16; 1024];
-    let mut size = buf.len() as u32;
-    let res = QueryFullProcessImageNameW(
-        handle,
-        PROCESS_NAME_WIN32,
-        windows::core::PWSTR(buf.as_mut_ptr()),
-        &mut size,
-    );
-    let _ = CloseHandle(handle);
-    res.ok()?;
-    Some(String::from_utf16_lossy(&buf[..size as usize]))
-}
-
 /// Friendly exe name from version info (FileDescription), else the file stem.
 /// Cached because the mixer polls.
 unsafe fn friendly_process_name(path: &str) -> String {
@@ -210,7 +188,7 @@ pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
             let Ok(volume_ctl) = control.cast::<ISimpleAudioVolume>() else {
                 return;
             };
-            let process_path = process_image_path(pid);
+            let process_path = crate::utils::query_process_image_path(pid);
             let name = match process_path.as_deref() {
                 Some(path) => friendly_process_name(path),
                 None => format!("Process {pid}"),

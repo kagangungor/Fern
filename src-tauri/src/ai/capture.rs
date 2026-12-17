@@ -4,15 +4,14 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{resize, FilterType};
 use image::{ExtendedColorType, RgbImage};
 use tauri::Manager;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetTopWindow, GetWindow, GetWindowRect,
+    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetTopWindow, GetWindow,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetWindowDisplayAffinity, GW_HWNDNEXT,
     SM_CXSCREEN, SM_CYSCREEN, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
@@ -309,23 +308,13 @@ fn is_capturable_window(hwnd: HWND, own_pid: u32) -> bool {
             return false;
         }
 
-        let mut cloaked: u32 = 0;
-        if DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_CLOAKED,
-            &mut cloaked as *mut u32 as *mut _,
-            std::mem::size_of::<u32>() as u32,
-        )
-        .is_ok()
-            && cloaked != 0
-        {
+        if crate::utils::is_window_cloaked(hwnd) {
             return false;
         }
 
-        let mut rect = RECT::default();
-        if GetWindowRect(hwnd, &mut rect).is_err() {
+        let Some(rect) = crate::utils::window_rect(hwnd) else {
             return false;
-        }
+        };
 
         (rect.right - rect.left) >= MIN_WINDOW_DIM && (rect.bottom - rect.top) >= MIN_WINDOW_DIM
     }

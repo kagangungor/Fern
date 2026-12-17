@@ -289,10 +289,8 @@ pub(crate) fn is_chrome_window(hwnd: HWND) -> bool {
 /// z-order and overlaps `target_rect`. Used to prevent `BitBlt(hdc_screen)` from capturing
 /// another program on top of the target window.
 unsafe fn is_window_occluded(hwnd: HWND, target_rect: windows::Win32::Foundation::RECT) -> bool {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
         IsWindowVisible, GW_HWNDPREV, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
     };
 
@@ -306,27 +304,9 @@ unsafe fn is_window_occluded(hwnd: HWND, target_rect: windows::Win32::Foundation
             GetWindowThreadProcessId(cur, Some(&mut pid));
             let ex = GetWindowLongW(cur, GWL_EXSTYLE) as u32;
             let is_tool = (ex & WS_EX_TOOLWINDOW.0) != 0;
-            if pid != own_pid && !is_tool {
-                let mut cloaked = 0u32;
-                let is_cloaked = DwmGetWindowAttribute(
-                    cur,
-                    DWMWA_CLOAKED,
-                    &mut cloaked as *mut _ as *mut _,
-                    std::mem::size_of::<u32>() as u32,
-                )
-                .is_ok()
-                    && cloaked != 0;
-                if !is_cloaked {
-                    let mut r = RECT::default();
-                    let has_rect = DwmGetWindowAttribute(
-                        cur,
-                        DWMWA_EXTENDED_FRAME_BOUNDS,
-                        &mut r as *mut _ as *mut _,
-                        std::mem::size_of::<RECT>() as u32,
-                    )
-                    .is_ok()
-                        || GetWindowRect(cur, &mut r).is_ok();
-                    if has_rect && r.right > r.left && r.bottom > r.top {
+            if pid != own_pid && !is_tool && !crate::utils::is_window_cloaked(cur) {
+                if let Some(r) = crate::utils::window_rect_or_frame(cur) {
+                    if r.right > r.left && r.bottom > r.top {
                         let ox = r.right.min(target_rect.right) - r.left.max(target_rect.left);
                         let oy = r.bottom.min(target_rect.bottom) - r.top.max(target_rect.top);
                         if ox > 8 && oy > 8 {
@@ -354,13 +334,11 @@ pub fn capture_hwnd_raw_bgra_in_front(hwnd: HWND) -> Option<(Vec<u8>, u32, u32)>
 
 fn capture_hwnd_raw_bgra_inner(hwnd: HWND, assume_in_front: bool) -> Option<(Vec<u8>, u32, u32)> {
     unsafe {
-        use windows::Win32::Foundation::RECT;
         use windows::Win32::Graphics::Gdi::{
             CreateCompatibleDC, CreateCompatibleBitmap, SelectObject, DeleteObject, DeleteDC,
             GetDC, ReleaseDC, GetDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC,
         };
         use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT, IsWindow};
-        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
         #[link(name = "user32")]
         extern "system" { pub fn PrintWindow(hwnd: HWND, hdcBlt: HDC, nFlags: u32) -> i32; }
 
@@ -368,9 +346,9 @@ fn capture_hwnd_raw_bgra_inner(hwnd: HWND, assume_in_front: bool) -> Option<(Vec
             return None;
         }
 
-        let mut rect = RECT::default();
-        let _ = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut rect as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32);
-        if rect.right == 0 && rect.bottom == 0 && windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect).is_err() { return None; }
+        let rect = crate::utils::window_extended_frame_bounds(hwnd)
+            .filter(|r| !(r.right == 0 && r.bottom == 0))
+            .or_else(|| crate::utils::window_rect(hwnd))?;
         let mut width = rect.right - rect.left;
         let mut height = rect.bottom - rect.top;
         if width <= 10 || height <= 10 {

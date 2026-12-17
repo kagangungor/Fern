@@ -3,7 +3,6 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible};
 use crate::types::SystemCommand;
 use crate::state::*;
@@ -62,10 +61,8 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                 }
                 let root_fg = windows::Win32::UI::WindowsAndMessaging::GetAncestor(foreground, windows::Win32::UI::WindowsAndMessaging::GA_ROOT);
                 let target_fg = if !root_fg.is_invalid() && !root_fg.0.is_null() { root_fg } else { foreground };
-                let start_on_screen = start_open && IsWindowVisible(target_fg).as_bool() && {
-                    let mut cloaked = 0u32;
-                    DwmGetWindowAttribute(target_fg, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_err() || cloaked == 0
-                };
+                let start_on_screen =
+                    start_open && IsWindowVisible(target_fg).as_bool() && !is_window_cloaked(target_fg);
                 let start_shown = start_counts_as_shown(start_open, start_on_screen, now.duration_since(start_focused_at));
                 let hide_on_start = crate::utils::get_setting_str(&handle_visibility, "fern-dock-hide-on-start")
                     .map(|v| v != "false")
@@ -116,8 +113,7 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                     let is_visible = IsWindowVisible(hwnd).as_bool();
                     let is_iconic = IsIconic(hwnd).as_bool();
                     
-                    let mut cloaked = 0u32;
-                    let is_cloaked = DwmGetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0;
+                    let is_cloaked = is_window_cloaked(hwnd);
 
                     let mut rect = RECT::default();
                     let has_valid_rect = GetWindowRect(hwnd, &mut rect).is_ok()
@@ -183,11 +179,7 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                         let is_transient = (ex_style & WS_EX_TOOLWINDOW.0) != 0;
                         
                         if !is_transient {
-                            let mut rect = RECT::default();
-                            let dwm_res = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut rect as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32);
-                            let has_rect = dwm_res.is_ok() || GetWindowRect(hwnd, &mut rect).is_ok();
-
-                            if has_rect {
+                            if let Some(rect) = window_rect_or_frame(hwnd) {
                                 // Use MONITOR_DEFAULTTONULL against the measured rect so windows mid-restore
                                 // from Windows' off-screen minimized park (-32000, -32000) never get blamed on
                                 // the nearest monitor (primary) while IsZoomed() is already true.

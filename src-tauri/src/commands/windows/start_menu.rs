@@ -46,8 +46,6 @@ pub fn is_start_menu_open() -> bool {
 }
 
 pub(crate) fn is_start_menu_window(window: HWND) -> bool {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, GA_ROOT};
 
     unsafe {
@@ -59,15 +57,9 @@ pub(crate) fn is_start_menu_window(window: HWND) -> bool {
 
         let mut pid = 0u32;
         GetWindowThreadProcessId(target, Some(&mut pid));
-        if pid != 0 {
-            if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                let mut buf = [0u16; 260];
-                let mut len = buf.len() as u32;
-                let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
-                let _ = CloseHandle(process);
-                if ok.is_ok() && is_start_menu_exe(&String::from_utf16_lossy(&buf[..len as usize])) {
-                    return true;
-                }
+        if let Some(path) = crate::utils::query_process_image_path(pid) {
+            if is_start_menu_exe(&path) {
+                return true;
             }
         }
 

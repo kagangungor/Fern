@@ -143,8 +143,8 @@ unsafe fn store_item_path(lnk: &Path) -> Option<String> {
     let name = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING).ok();
     CoTaskMemFree(Some(pidl as *const _));
     let name = name?;
-    let s = String::from_utf16_lossy(PCWSTR(name.0).as_wide());
-    CoTaskMemFree(Some(name.0 as *const _));
+    // SAFETY: `SHGetNameFromIDList` returns a COM-allocated NUL-terminated UTF-16 string.
+    let s = crate::utils::pwstr_to_string_and_free(name);
 
     let lower = s.to_lowercase();
     lower.strip_prefix("shell:appsfolder\\").map(|_| format!("shell:AppsFolder\\{}", &s["shell:AppsFolder\\".len()..]))
@@ -227,8 +227,8 @@ unsafe fn store_display_name(aumid: &str) -> Option<String> {
     let wide: Vec<u16> = format!("shell:AppsFolder\\{aumid}").encode_utf16().chain(std::iter::once(0)).collect();
     let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
     let name = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
-    let text = String::from_utf16_lossy(PCWSTR(name.0).as_wide());
-    CoTaskMemFree(Some(name.0 as *const _));
+    // SAFETY: `IShellItem::GetDisplayName` returns a COM-allocated NUL-terminated UTF-16 string.
+    let text = crate::utils::pwstr_to_string_and_free(name);
     (!text.trim().is_empty()).then_some(text)
 }
 

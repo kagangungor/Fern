@@ -3,7 +3,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE};
 use crate::state::*;
 use super::super::hooks::{COVERS_DIRTY, VISIBILITY_THREAD};
@@ -153,10 +152,8 @@ pub(super) fn rect_covers_monitor(rect: windows::Win32::Foundation::RECT, screen
 }
 
 unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoA, MonitorFromRect, MONITORINFO, MONITOR_DEFAULTTONULL};
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowRect, IsIconic, IsZoomed};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, IsIconic, IsZoomed};
     let scan = &mut *(lparam.0 as *mut CoverScan);
     if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
         return true.into();
@@ -170,8 +167,7 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if should_skip_cover_window(scan.own_pid, pid, ex_style) {
         return true.into();
     }
-    let mut cloaked = 0u32;
-    if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
+    if crate::utils::is_window_cloaked(hwnd) {
         return true.into();
     }
     let mut class = [0u16; 64];
@@ -179,12 +175,9 @@ unsafe extern "system" fn cover_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
         return true.into();
     }
-    let mut rect = RECT::default();
-    let has_rect = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut rect as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).is_ok()
-        || GetWindowRect(hwnd, &mut rect).is_ok();
-    if !has_rect {
+    let Some(rect) = crate::utils::window_rect_or_frame(hwnd) else {
         return true.into();
-    }
+    };
     let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
     if monitor.is_invalid() {
         return true.into();
@@ -294,7 +287,6 @@ pub(super) fn is_overflow_flyout_class(class: &str) -> bool {
 }
 
 pub(super) fn is_overflow_flyout_active(hwnd: HWND) -> bool {
-    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowA, GetAncestor, GetClassNameA, GA_ROOT,
     };
@@ -328,18 +320,9 @@ pub(super) fn is_overflow_flyout_active(hwnd: HWND) -> bool {
             )
             .ok()
             .is_some_and(|w| {
-                if w.is_invalid() || !IsWindowVisible(w).as_bool() {
-                    return false;
-                }
-                let mut cloaked = 0u32;
-                !(DwmGetWindowAttribute(
-                    w,
-                    DWMWA_CLOAKED,
-                    &mut cloaked as *mut _ as *mut _,
-                    std::mem::size_of::<u32>() as u32,
-                )
-                .is_ok()
-                    && cloaked != 0)
+                !w.is_invalid()
+                    && IsWindowVisible(w).as_bool()
+                    && !crate::utils::is_window_cloaked(w)
             })
         })
     }
@@ -363,13 +346,11 @@ pub(super) fn maximized_owner_monitor(
     windows::Win32::Foundation::RECT,
     windows::Win32::Foundation::RECT,
 )> {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoA, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindow, GetWindowRect, IsIconic, IsZoomed, GW_OWNER,
+        GetWindow, IsIconic, IsZoomed, GW_OWNER,
     };
 
     if hwnd.is_invalid() {
@@ -385,16 +366,7 @@ pub(super) fn maximized_owner_monitor(
             if owner.is_invalid() || owner == current {
                 break;
             }
-            let mut cloaked = 0u32;
-            let is_cloaked = DwmGetWindowAttribute(
-                owner,
-                DWMWA_CLOAKED,
-                &mut cloaked as *mut _ as *mut _,
-                std::mem::size_of::<u32>() as u32,
-            )
-            .is_ok()
-                && cloaked != 0;
-            if !is_cloaked
+            if !crate::utils::is_window_cloaked(owner)
                 && IsWindowVisible(owner).as_bool()
                 && !IsIconic(owner).as_bool()
                 && IsZoomed(owner).as_bool()
@@ -405,13 +377,14 @@ pub(super) fn maximized_owner_monitor(
                     cbSize: std::mem::size_of::<MONITORINFO>() as u32,
                     ..Default::default()
                 };
-                let mut owner_rect = RECT::default();
                 if !h_monitor.is_invalid()
                     && GetMonitorInfoA(h_monitor, &mut mi).as_bool()
-                    && GetWindowRect(owner, &mut owner_rect).is_ok()
-                    && rect_intersects_monitor(owner_rect, mi.rcMonitor)
                 {
-                    return Some((mi.rcMonitor, owner_rect));
+                    if let Some(owner_rect) = crate::utils::window_rect(owner) {
+                        if rect_intersects_monitor(owner_rect, mi.rcMonitor) {
+                            return Some((mi.rcMonitor, owner_rect));
+                        }
+                    }
                 }
             }
             current = owner;

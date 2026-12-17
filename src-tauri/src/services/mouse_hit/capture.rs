@@ -1,11 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use tauri::{AppHandle, Manager};
 use windows::core::BOOL;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-use windows::Win32::Graphics::Dwm::DwmGetWindowAttribute;
-use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-};
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindowVisible};
 use crate::state::SHUTTING_DOWN;
 use crate::utils::re_assert_topmost;
@@ -38,32 +34,22 @@ pub(super) fn is_capture_overlay_window(exe_name: &str, style: u32, ex_style: u3
 /// True while a screen-capture UI (Windows Snipping Tool) has a visible window.
 /// the way even if the capture window isn't recognised as fullscreen.
 unsafe extern "system" fn capture_ui_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    use windows::Win32::Graphics::Dwm::DWMWA_CLOAKED;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongW, GetWindowRect, IsIconic, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOPMOST,
+        GetWindowLongW, IsIconic, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOPMOST,
     };
     let found = &mut *(lparam.0 as *mut bool);
     if *found { return BOOL(0); }
     if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() { return BOOL(1); }
 
-    let mut cloaked: u32 = 0;
-    if DwmGetWindowAttribute(
-        hwnd,
-        DWMWA_CLOAKED,
-        &mut cloaked as *mut _ as *mut _,
-        std::mem::size_of::<u32>() as u32,
-    )
-    .is_ok()
-        && cloaked != 0
-    {
+    if crate::utils::is_window_cloaked(hwnd) {
         return BOOL(1);
     }
 
-    let mut rect = windows::Win32::Foundation::RECT::default();
-    let covers_monitor = GetWindowRect(hwnd, &mut rect).is_ok()
-        && monitor_rect_for_hwnd(hwnd).is_some_and(|(_, _, mw, mh)| {
+    let covers_monitor = crate::utils::window_rect(hwnd).is_some_and(|rect| {
+        monitor_rect_for_hwnd(hwnd).is_some_and(|(_, _, mw, mh)| {
             (rect.right - rect.left) * 10 >= mw * 9 && (rect.bottom - rect.top) * 10 >= mh * 9
-        });
+        })
+    });
     if !covers_monitor { return BOOL(1); }
 
     let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
@@ -72,17 +58,12 @@ unsafe extern "system" fn capture_ui_enum_proc(hwnd: HWND, lparam: LPARAM) -> BO
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     if pid != 0 && pid != std::process::id() {
-        if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-            let mut buf = [0u16; 512];
-            let mut len = buf.len() as u32;
-            if QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok() {
-                let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
-                let name = path.rsplit('\\').next().unwrap_or("");
-                if is_capture_overlay_window(name, style, ex_style, covers_monitor) {
-                    *found = true;
-                }
+        if let Some(path) = crate::utils::query_process_image_path(pid) {
+            let lower = path.to_lowercase();
+            let name = lower.rsplit('\\').next().unwrap_or("");
+            if is_capture_overlay_window(name, style, ex_style, covers_monitor) {
+                *found = true;
             }
-            let _ = CloseHandle(handle);
         }
     }
 

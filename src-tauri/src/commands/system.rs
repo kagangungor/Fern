@@ -325,9 +325,6 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
             CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
         };
         use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-        use windows::Win32::System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        };
 
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map_err(|e| e.to_string())?;
         let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
@@ -343,17 +340,12 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
                 if pid != 0 && !name.is_empty() && !PROTECTED_PROCESS_NAMES.contains(&name.to_lowercase().as_str()) {
                     let mut exe_path = None;
                     let mut memory_kb = 0u64;
-                    if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                        let mut buf = [0u16; 512];
-                        let mut size = buf.len() as u32;
-                        if QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut size).is_ok() {
-                            exe_path = Some(String::from_utf16_lossy(&buf[..size as usize]));
-                        }
+                    if let Some(handle) = crate::utils::OwnedHandle::open_process_limited(pid) {
+                        exe_path = handle.query_image_path();
                         let mut counters = PROCESS_MEMORY_COUNTERS { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
-                        if GetProcessMemoryInfo(handle, &mut counters, counters.cb).is_ok() {
+                        if GetProcessMemoryInfo(handle.raw(), &mut counters, counters.cb).is_ok() {
                             memory_kb = (counters.WorkingSetSize as u64) / 1024;
                         }
-                        let _ = CloseHandle(handle);
                     }
                     results.push(ProcessInfo { pid, name, exe_path, memory_kb });
                 }
@@ -374,24 +366,12 @@ pub fn get_running_processes() -> Result<Vec<ProcessInfo>, String> {
 pub fn kill_process(pid: u32, _name: Option<String>) -> Result<(), String> {
     unsafe {
         use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, TerminateProcess,
-            PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-        };
+        use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
 
-        // Resolve the real image name from the PID instead of trusting the client-supplied name
-        let query_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-            .map_err(|e| format!("Cannot inspect process {}: {}", pid, e))?;
-
-        let mut buf = [0u16; 520];
-        let mut len = buf.len() as u32;
-        let res = QueryFullProcessImageNameW(query_handle, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
-        let _ = CloseHandle(query_handle);
-
-        // Fail closed: a process whose identity can't be verified is never terminated
-        res.map_err(|e| format!("Cannot verify process {}: {}", pid, e))?;
-
-        let full_path = String::from_utf16_lossy(&buf[..len as usize]);
+        // Resolve the real image name from the PID instead of trusting the client-supplied name.
+        // Fail closed: a process whose identity can't be verified is never terminated.
+        let full_path = crate::utils::query_process_image_path(pid)
+            .ok_or_else(|| format!("Cannot verify process {}", pid))?;
         let exe_name = std::path::Path::new(&full_path)
             .file_name()
             .map(|n| n.to_string_lossy().to_lowercase())

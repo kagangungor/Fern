@@ -231,9 +231,9 @@ fn count_scripts(app: &AppHandle) {
                         args.and_then(|a| {
                             let mut json = windows::core::PWSTR::null();
                             a.ParameterObjectAsJson(&mut json).ok()?;
-                            let text = json.to_string().ok();
-                            windows::Win32::System::Com::CoTaskMemFree(Some(json.0 as *const _));
-                            let value: serde_json::Value = serde_json::from_str(&text?).ok()?;
+                            // SAFETY: `ParameterObjectAsJson` returns a COM-allocated NUL-terminated UTF-16 JSON string.
+                            let text = crate::utils::pwstr_to_string_and_free(json);
+                            let value: serde_json::Value = serde_json::from_str(&text).ok()?;
                             let url = value.get("request")?.get("url")?.as_str()?.to_string();
                             Some(format!("req {}", url.split('?').next().unwrap_or(&url)))
                         })
@@ -327,8 +327,8 @@ fn memory_dump(app: &AppHandle) {
                 if args.ParameterObjectAsJson(&mut json).is_err() {
                     return Ok(());
                 }
-                let text = json.to_string().unwrap_or_default();
-                windows::Win32::System::Com::CoTaskMemFree(Some(json.0 as *const _));
+                // SAFETY: `ParameterObjectAsJson` returns a COM-allocated NUL-terminated UTF-16 JSON string.
+                let text = crate::utils::pwstr_to_string_and_free(json);
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()) };
                 if let Some(list) = value.get("value").and_then(|v| v.as_array()) {
                     if let Ok(mut events) = DUMP_EVENTS.lock() {

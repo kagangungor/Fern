@@ -12,7 +12,7 @@ use windows::Win32::Media::KernelStreaming::{
     KSPROPERTY_ONESHOT_DISCONNECT, KSPROPERTY_ONESHOT_RECONNECT, KSPROPERTY_TYPE_GET,
 };
 use windows::Win32::System::Com::StructuredStorage::PropVariantToGUID;
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
 use super::types::{
     battery_level, com_init, device_type, find_all, prop, selectors, BtDevice, PROP_CONNECTED,
@@ -53,8 +53,8 @@ fn audio_filters() -> HashMap<GUID, Vec<String>> {
             let Ok(filter_id) = filter_id else {
                 continue;
             };
-            let id = filter_id.to_string().unwrap_or_default();
-            CoTaskMemFree(Some(filter_id.0 as *const _));
+            // SAFETY: `GetDeviceIdConnectedTo` returns a COM-allocated NUL-terminated UTF-16 string.
+            let id = crate::utils::pwstr_to_string_and_free(filter_id);
             let entry = filters.entry(container).or_default();
             if !id.is_empty() && !entry.contains(&id) {
                 entry.push(id);

@@ -52,32 +52,7 @@ pub(super) fn log_failed_icon_lookup(
 }
 
 fn process_exe_path_for_pid(pid: u32) -> Option<String> {
-    if pid == 0 {
-        return None;
-    }
-    unsafe {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-            PROCESS_QUERY_LIMITED_INFORMATION,
-        };
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = CloseHandle(handle);
-        if ok && len > 0 {
-            Some(String::from_utf16_lossy(&buf[..len as usize]))
-        } else {
-            None
-        }
-    }
+    crate::utils::query_process_image_path(pid)
 }
 
 /// For UWP windows hosted by `ApplicationFrameHost.exe`, locate the real packaged child window

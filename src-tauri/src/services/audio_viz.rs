@@ -110,11 +110,12 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                     let device: IMMDevice = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)
                         .map_err(|e| format!("GetDefaultAudioEndpoint failed: {:?}", e))?;
 
-                    let current_id_str = if let Ok(id) = device.GetId() {
-                        let id_str = windows::core::PCWSTR::from_raw(id.0).to_string().unwrap_or_default();
-                        CoTaskMemFree(Some(id.0 as *const _));
-                        id_str
-                    } else { String::new() };
+                    // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
+                    let current_id_str = device
+                        .GetId()
+                        .ok()
+                        .map(|id| crate::utils::pwstr_to_string_and_free(id))
+                        .unwrap_or_default();
 
                     let audio_client: IAudioClient = device.Activate(CLSCTX_ALL, None)
                         .map_err(|e| format!("Activate failed: {:?}", e))?;
@@ -185,8 +186,8 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                             last_device_check = std::time::Instant::now();
                             if let Ok(new_device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
                                 if let Ok(new_id) = new_device.GetId() {
-                                    let new_str = windows::core::PCWSTR::from_raw(new_id.0).to_string().unwrap_or_default();
-                                    CoTaskMemFree(Some(new_id.0 as *const _));
+                                    // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
+                                    let new_str = crate::utils::pwstr_to_string_and_free(new_id);
                                     if current_id_str != new_str {
                                         return Err("Default device changed".into());
                                     }

@@ -85,7 +85,6 @@ pub fn open_media_source_app() {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
         use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE, IsIconic, IsWindowVisible, FindWindowW, EnumWindows, GetWindowThreadProcessId};
         use windows::Win32::Foundation::{HWND, LPARAM};
-        use windows::Win32::System::Threading::OpenProcess;
 
         let mgr = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()) {
             Ok(m) => m,
@@ -127,27 +126,11 @@ pub fn open_media_source_app() {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid == 0 { return windows::core::BOOL(1); }
 
-            if let Ok(proc) = OpenProcess(
-                windows::Win32::System::Threading::PROCESS_QUERY_LIMITED_INFORMATION,
-                false,
-                pid,
-            ) {
-                let mut buf = [0u16; 260];
-                let mut size = buf.len() as u32;
-                let ok = windows::Win32::System::Threading::QueryFullProcessImageNameW(
-                    proc,
-                    windows::Win32::System::Threading::PROCESS_NAME_FORMAT(0),
-                    windows::core::PWSTR(buf.as_mut_ptr()),
-                    &mut size,
-                );
-                let _ = windows::Win32::Foundation::CloseHandle(proc);
-                if ok.is_ok() {
-                    let path = String::from_utf16_lossy(&buf[..size as usize]);
-                    let file_name = path.rsplit('\\').next().unwrap_or("").to_lowercase().replace(".exe", "");
-                    if file_name == data.process_name {
-                        data.found_hwnd = Some(hwnd);
-                        return windows::core::BOOL(0);
-                    }
+            if let Some(path) = crate::utils::query_process_image_path(pid) {
+                let file_name = path.rsplit('\\').next().unwrap_or("").to_lowercase().replace(".exe", "");
+                if file_name == data.process_name {
+                    data.found_hwnd = Some(hwnd);
+                    return windows::core::BOOL(0);
                 }
             }
             windows::core::BOOL(1)

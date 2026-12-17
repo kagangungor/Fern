@@ -33,7 +33,7 @@ use windows::Win32::System::Com::StructuredStorage::{
     PropVariantToGUID, PropVariantToStringAlloc, PropVariantToUInt32,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows_collections::IIterable;
 
@@ -123,9 +123,8 @@ fn string_prop(device: &IMMDevice, key: &PROPERTYKEY) -> Option<String> {
             .GetValue(key)
             .ok()?;
         let text = PropVariantToStringAlloc(&value).ok()?;
-        let result = text.to_string().ok();
-        CoTaskMemFree(Some(text.0 as *const _));
-        result
+        // SAFETY: `PropVariantToStringAlloc` returns a COM-allocated NUL-terminated UTF-16 string.
+        Some(crate::utils::pwstr_to_string_and_free(text))
     }
 }
 

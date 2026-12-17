@@ -6,7 +6,7 @@ use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
-use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
 const CPOLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
@@ -24,9 +24,8 @@ pub struct AudioDevice {
 
 unsafe fn device_id(device: &IMMDevice) -> Option<String> {
     let raw = device.GetId().ok()?;
-    let id = String::from_utf16_lossy(raw.as_wide());
-    CoTaskMemFree(Some(raw.0 as *const _));
-    Some(id)
+    // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
+    Some(crate::utils::pwstr_to_string_and_free(raw))
 }
 
 unsafe fn device_name(device: &IMMDevice) -> String {
@@ -34,7 +33,8 @@ unsafe fn device_name(device: &IMMDevice) -> String {
     let Ok(mut value) = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) else { return "Audio device".into() };
     let name = PropVariantToStringAlloc(&value)
         .ok()
-        .map(|s| String::from_utf16_lossy(s.as_wide()))
+        // SAFETY: `PropVariantToStringAlloc` returns a COM-allocated NUL-terminated UTF-16 string.
+        .map(|s| crate::utils::pwstr_to_string_and_free(s))
         .unwrap_or_else(|| "Audio device".into());
     let _ = PropVariantClear(&mut value);
     name

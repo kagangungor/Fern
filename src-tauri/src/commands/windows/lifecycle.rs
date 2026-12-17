@@ -34,9 +34,6 @@ pub async fn end_task(hwnd: isize, all_hwnds: Option<Vec<isize>>) {
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
     };
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
 
     struct HostScan { host_pid: u32, found: u32 }
     unsafe extern "system" fn child_proc(child: HWND, lparam: LPARAM) -> windows::core::BOOL {
@@ -50,21 +47,11 @@ pub async fn end_task(hwnd: isize, all_hwnds: Option<Vec<isize>>) {
         windows::core::BOOL(1)
     }
 
-    unsafe fn image_name(pid: u32) -> Option<String> {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 520];
-        let mut len = buf.len() as u32;
-        let res = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
-        let _ = windows::Win32::Foundation::CloseHandle(handle);
-        res.ok()?;
-        Some(String::from_utf16_lossy(&buf[..len as usize]))
-    }
-
     unsafe fn app_pid(hwnd: HWND) -> Option<u32> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == 0 { return None; }
-        let name = image_name(pid)?.to_lowercase();
+        let name = crate::utils::query_process_image_path(pid)?.to_lowercase();
         if name.ends_with("\\explorer.exe") { return None; }
         if name.ends_with("\\applicationframehost.exe") {
             let mut scan = HostScan { host_pid: pid, found: 0 };

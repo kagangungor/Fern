@@ -165,11 +165,6 @@ pub async fn launch_as_admin(window: tauri::Window, app_path: String, app_name: 
 }
 
 fn process_exe_from_hwnd(hwnd_raw: isize) -> Option<String> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
-    };
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
     let hwnd = HWND(hwnd_raw as *mut _);
@@ -177,30 +172,11 @@ fn process_exe_from_hwnd(hwnd_raw: isize) -> Option<String> {
         return None;
     }
     let mut pid = 0u32;
+    // SAFETY: `hwnd` is non-null and `&mut pid` is a valid out-parameter.
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
-    if pid == 0 {
-        return None;
-    }
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = CloseHandle(handle);
-        if ok && len > 0 {
-            Some(String::from_utf16_lossy(&buf[..len as usize]))
-        } else {
-            None
-        }
-    }
+    crate::utils::query_process_image_path(pid)
 }
 
 pub(crate) fn resolve_file_location_path(app_path: &str, hwnd: Option<isize>) -> Option<String> {

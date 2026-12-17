@@ -38,25 +38,18 @@ pub fn trigger_app_scan() {
                                         let pidl_item = items[0];
                                         let abs_item = windows::Win32::UI::Shell::ILCombine(Some(pidl_apps as *const _), Some(pidl_item as *const _));
 
+                                        // SAFETY: `SHGetNameFromIDList` returns a COM-allocated NUL-terminated UTF-16 string.
                                         let name = if let Ok(n_ptr) = SHGetNameFromIDList(abs_item, SIGDN_NORMALDISPLAY) {
-                                            let s = String::from_utf16_lossy(windows::core::PCWSTR(n_ptr.0).as_wide());
-                                            CoTaskMemFree(Some(n_ptr.0 as *const _));
-                                            s
+                                            crate::utils::pwstr_to_string_and_free(n_ptr)
                                         } else { "Unknown".to_string() };
 
                                         // Parsing name: exe path for Win32 apps, AUMID for packaged ones.
                                         let path = if let Ok(p_ptr) = SHGetNameFromIDList(abs_item, SIGDN_DESKTOPABSOLUTEPARSING) {
-                                            let s = String::from_utf16_lossy(windows::core::PCWSTR(p_ptr.0).as_wide());
-                                            CoTaskMemFree(Some(p_ptr.0 as *const _));
-                                            s
+                                            crate::utils::pwstr_to_string_and_free(p_ptr)
                                         } else if let Ok(p_ptr) = SHGetNameFromIDList(abs_item, SIGDN_FILESYSPATH) {
-                                            let s = String::from_utf16_lossy(windows::core::PCWSTR(p_ptr.0).as_wide());
-                                            CoTaskMemFree(Some(p_ptr.0 as *const _));
-                                            s
+                                            crate::utils::pwstr_to_string_and_free(p_ptr)
                                         } else if let Ok(p_ptr) = SHGetNameFromIDList(abs_item, SIGDN_URL) {
-                                            let s = String::from_utf16_lossy(windows::core::PCWSTR(p_ptr.0).as_wide());
-                                            CoTaskMemFree(Some(p_ptr.0 as *const _));
-                                            s
+                                            crate::utils::pwstr_to_string_and_free(p_ptr)
                                         } else { name.clone() };
 
                                         if is_launchable_entry(&name, &path) {

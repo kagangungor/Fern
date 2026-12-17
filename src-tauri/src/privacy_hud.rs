@@ -246,8 +246,8 @@ fn is_capture_audio_active(active_apps: &mut Vec<String>) -> bool {
                 found = true;
                 if let Ok(ctrl2) = session.cast::<IAudioSessionControl2>() {
                     if let Ok(name_pw) = ctrl2.GetDisplayName() {
-                        let name = name_pw.to_string().unwrap_or_default();
-                        windows::Win32::System::Com::CoTaskMemFree(Some(name_pw.as_ptr() as *const _));
+                        // SAFETY: `GetDisplayName` returns a COM-allocated NUL-terminated UTF-16 string.
+                        let name = crate::utils::pwstr_to_string_and_free(name_pw);
                         let clean = name.trim().to_string();
                         if !clean.is_empty() && !clean.starts_with('@') && !active_apps.contains(&clean) {
                             active_apps.push(clean);

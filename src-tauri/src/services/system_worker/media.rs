@@ -168,7 +168,7 @@ pub(super) fn should_retry_artwork(attempts: u32) -> bool {
 
 pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<SystemCommand>) {
     std::thread::spawn(move || {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoCreateInstance, CLSCTX_ALL, CoTaskMemFree};
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED, CoCreateInstance, CLSCTX_ALL};
         use windows::Win32::Media::Audio::{IMMDeviceEnumerator, eRender, eConsole};
         use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
         use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus};
@@ -184,8 +184,8 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
             let mut current_device_id = String::new();
             if let Some(ref d) = device {
                 if let Ok(id) = d.GetId() {
-                    current_device_id = windows::core::PCWSTR::from_raw(id.0).to_string().unwrap_or_default();
-                    CoTaskMemFree(Some(id.0 as *const _));
+                    // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
+                    current_device_id = crate::utils::pwstr_to_string_and_free(id);
                 }
             }
 
@@ -218,8 +218,8 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
                     if let Some(ref enum_ref) = enumerator {
                         if let Ok(new_device) = enum_ref.GetDefaultAudioEndpoint(eRender, eConsole) {
                             if let Ok(id) = new_device.GetId() {
-                                let new_id = windows::core::PCWSTR::from_raw(id.0).to_string().unwrap_or_default();
-                                CoTaskMemFree(Some(id.0 as *const _));
+                                // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
+                                let new_id = crate::utils::pwstr_to_string_and_free(id);
                                 if new_id != current_device_id || audio_endpoint_volume.is_none() {
                                     current_device_id = new_id;
                                     device = Some(new_device);

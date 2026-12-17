@@ -321,7 +321,6 @@ fn known_install_location(file: &str) -> Option<String> {
 fn window_app_user_model_property(hwnd: HWND, pid: u32) -> Option<String> {
     unsafe {
         use windows::Win32::Foundation::PROPERTYKEY;
-        use windows::Win32::System::Com::CoTaskMemFree;
         use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
         use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 
@@ -338,9 +337,8 @@ fn window_app_user_model_property(hwnd: HWND, pid: u32) -> Option<String> {
         let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
         let mut prop = store.GetValue(&key).ok()?;
         let result = PropVariantToStringAlloc(&prop).ok().map(|pwstr| {
-            let text = String::from_utf16_lossy(pwstr.as_wide()).trim().to_string();
-            CoTaskMemFree(Some(pwstr.0 as *const _));
-            text
+            // SAFETY: `PropVariantToStringAlloc` returns a COM-allocated NUL-terminated UTF-16 string.
+            crate::utils::pwstr_to_string_and_free(pwstr).trim().to_string()
         });
         let _ = PropVariantClear(&mut prop);
         result.filter(|s| !s.is_empty())

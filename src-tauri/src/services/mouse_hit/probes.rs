@@ -24,7 +24,7 @@ struct CaptionProbe {
 
 unsafe extern "system" fn caption_probe_proc(hwnd: HWND, lparam: windows::Win32::Foundation::LPARAM) -> windows::core::BOOL {
     use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CLOAKED};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CAPTION_BUTTON_BOUNDS};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE,
         WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
@@ -42,8 +42,7 @@ unsafe extern "system" fn caption_probe_proc(hwnd: HWND, lparam: windows::Win32:
     if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) != 0 {
         return true.into();
     }
-    let mut cloaked = 0u32;
-    if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
+    if crate::utils::is_window_cloaked(hwnd) {
         return true.into();
     }
     let mut class = [0u16; 64];
@@ -139,10 +138,8 @@ unsafe fn window_is_blocking_foreign_popup(
     point: windows::Win32::Foundation::POINT,
     own_pid: u32,
 ) -> bool {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        GetClassNameW, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
         IsWindowVisible, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
 
@@ -160,10 +157,9 @@ unsafe fn window_is_blocking_foreign_popup(
     if (ex_style & WS_EX_TRANSPARENT.0) != 0 {
         return false;
     }
-    let mut wr = RECT::default();
-    if GetWindowRect(hwnd, &mut wr).is_err() {
+    let Some(wr) = crate::utils::window_rect(hwnd) else {
         return false;
-    }
+    };
     let contains_cursor =
         point.x >= wr.left && point.x < wr.right && point.y >= wr.top && point.y < wr.bottom;
     if !contains_cursor {
@@ -178,15 +174,7 @@ unsafe fn window_is_blocking_foreign_popup(
     if !candidate {
         return false;
     }
-    let mut cloaked = 0u32;
-    let is_cloaked = DwmGetWindowAttribute(
-        hwnd,
-        DWMWA_CLOAKED,
-        &mut cloaked as *mut _ as *mut _,
-        std::mem::size_of::<u32>() as u32,
-    )
-    .is_ok()
-        && cloaked != 0;
+    let is_cloaked = crate::utils::is_window_cloaked(hwnd);
     if is_cloaked {
         return false;
     }

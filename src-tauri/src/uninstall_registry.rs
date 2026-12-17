@@ -3,7 +3,7 @@ use windows::Win32::System::Registry::{
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
     IPersistFile,
 };
 use windows::Win32::UI::Shell::{
@@ -52,9 +52,8 @@ fn dir_size_kb(path: &std::path::Path) -> u32 {
 fn known_folder(rfid: *const GUID) -> Option<PathBuf> {
     unsafe {
         let pwstr = SHGetKnownFolderPath(rfid, KF_FLAG_CREATE, None).ok()?;
-        let path = pwstr.to_string().ok();
-        CoTaskMemFree(Some(pwstr.0 as *const _));
-        path.map(PathBuf::from)
+        // SAFETY: `SHGetKnownFolderPath` returns a COM-allocated NUL-terminated UTF-16 string.
+        Some(PathBuf::from(crate::utils::pwstr_to_string_and_free(pwstr)))
     }
 }
 
