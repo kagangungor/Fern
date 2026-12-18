@@ -128,9 +128,12 @@ export function WindowDots({ count, mode }: { count: number; mode: string }) {
 export function AttentionBadge({ count, isFlashing }: { count: number | null; isFlashing: boolean }) {
   if (count === null && !isFlashing) return null;
   const countStr = count !== null ? (count > 99 ? "99+" : String(count)) : null;
+  const isMultiDigit = countStr !== null && countStr.length > 1;
   return (
-    <div className={`attention-badge ${countStr ? "has-count" : ""} ${isFlashing ? "flashing" : ""}`}>
-      {countStr}
+    <div
+      className={`attention-badge${countStr ? " has-count" : ""}${isMultiDigit ? " multi-digit" : ""}${isFlashing ? " flashing" : ""}`}
+    >
+      {countStr && <span className="attention-badge-count">{countStr}</span>}
     </div>
   );
 }

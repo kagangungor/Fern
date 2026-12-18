@@ -121,31 +121,52 @@
   position: absolute;
   top: -2px;
   right: -2px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
   background: #ff3b30;
-  border: 1.5px solid var(--fern-bg, #1e1e1e);
+  border: 1px solid var(--fern-bg, #1e1e1e);
   box-shadow: 0 1px 4px rgba(255, 59, 48, 0.4);
   pointer-events: none;
   z-index: 10;
 }
 
 .attention-badge.has-count {
-  width: auto;
+  width: 17px;
   min-width: 17px;
   height: 17px;
-  padding: 0 4px;
-  border-radius: 9px;
+  padding: 0;
   font-size: 10px;
   font-weight: 700;
-  line-height: 14px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  top: -4px;
-  right: -4px;
+  top: -3px;
+  right: -3px;
+}
+
+.attention-badge.has-count.multi-digit {
+  width: auto;
+  padding: 0 5px;
+}
+
+.attention-badge-count {
+  display: block;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+@supports (text-box-trim: trim-both) {
+  .attention-badge-count {
+    transform: none;
+    text-box-trim: trim-both;
+    text-box-edge: cap alphabetic;
+  }
 }
 
 .dock.dock-hidden,
