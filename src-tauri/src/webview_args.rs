@@ -15,7 +15,6 @@ const BASE_ARGS: &str = concat!(
     "--disable-background-networking --disable-component-update ",
     "--disable-domain-reliability --disable-breakpad ",
     "--disk-cache-size=16777216 --media-cache-size=8388608 ",
-    "--enable-low-end-device-mode ",
     "--js-flags=--max-semi-space-size=1 ",
     "--renderer-process-limit=1 ",
     "--num-raster-threads=2"
@@ -120,6 +119,13 @@ mod tests {
     #[test]
     fn feature_list_is_a_single_flag() {
         assert_eq!(BASE_ARGS.matches("--disable-features=").count(), 1);
+    }
+
+    #[test]
+    fn base_args_do_not_force_low_end_device_mode() {
+        // `--enable-low-end-device-mode` drops tile textures to 16-bit RGBA_4444 on some GPUs,
+        // causing visible dithering/color-banding artifacts on translucent glass surfaces.
+        assert!(!BASE_ARGS.contains("--enable-low-end-device-mode"));
     }
 
     #[test]
