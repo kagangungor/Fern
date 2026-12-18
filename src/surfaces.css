@@ -6,8 +6,9 @@
 
    Each surface is painted by SurfaceShape.tsx: one silhouette path, flares included, that clips a
    single fill layer (.surface-fill) and is stroked as the outline (.edge-outline). The flares are
-   part of that shape, so they always get the same glass, texture and outline as the body. Solid
-   and Material keep a plain fill and the older flare pieces; they only use the outline. */
+   part of that shape, so they always get the same glass, texture and outline as the body. Side
+   overlays always use this single-piece fill (avoiding subpixel seams between body and flares at
+   fractional DPI); Solid and Material notch/dock keep a plain fill and the older flare pieces. */
 
 :root {
     --surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.035 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -65,6 +66,17 @@
     box-shadow: none !important;
 }
 
+/* Side overlays always paint body + flares as one clipped shape so fractional DPI never opens
+   a 1px seam where separate flare boxes meet the panel body. */
+:is(.volume-notch-wrapper, .brightness-notch-wrapper) {
+    isolation: isolate;
+}
+
+:is(.volume-notch-wrapper, .brightness-notch-wrapper) > .surface-fill {
+    display: block;
+    background-color: var(--fern-bg, rgba(0, 0, 0, 0.8));
+}
+
 /* ── Glass: the fill layer carries everything, the surface itself is clear ── */
 
 :root:is(.style-frosted, .style-liquid) :is(.fern, .dock, .volume-notch, .brightness-notch) {
@@ -76,10 +88,7 @@
 }
 
 :root:is(.style-frosted, .style-liquid) :is(.fern, .dock)::before,
-:root:is(.style-frosted, .style-liquid) :is(.fern, .dock)::after,
-:root:is(.style-frosted, .style-liquid) .brightness-notch::before,
-:root:is(.style-frosted, .style-liquid) .brightness-notch::after,
-:root:is(.style-frosted, .style-liquid) .volume-notch-flares {
+:root:is(.style-frosted, .style-liquid) :is(.fern, .dock)::after {
     display: none !important;
 }
 

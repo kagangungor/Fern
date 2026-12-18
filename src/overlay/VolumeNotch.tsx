@@ -310,7 +310,6 @@ export function VolumeNotch({
       }
       transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
     >
-      <div className="volume-notch-flares" />
       <SurfaceShape edge={side} flare={13} radius={18} />
       <motion.div
         ref={shellRef}
