@@ -600,6 +600,8 @@ unsafe extern "system" fn display_monitor_proc(
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::Win32::Foundation::LRESULT;
 
+    const WM_QUERYENDSESSION: u32 = 0x0011;
+    const WM_ENDSESSION: u32 = 0x0016;
     const WM_DISPLAYCHANGE: u32 = 0x007E;
     const WM_POWERBROADCAST: u32 = 0x0218;
     const PBT_APMPOWERSTATUSCHANGE: u32 = 0x000A;
@@ -608,6 +610,21 @@ unsafe extern "system" fn display_monitor_proc(
     const WM_SETTINGCHANGE: u32 = 0x001A;
 
     match msg {
+        WM_QUERYENDSESSION => LRESULT(1),
+        WM_ENDSESSION => {
+            if should_restore_on_end_session(wparam.0) {
+                SHUTTING_DOWN.store(true, Ordering::SeqCst);
+                if crate::utils::needs_taskbar_restore() {
+                    crate::diagnostics::log("taskbar: WM_ENDSESSION restoring taskbar before session end");
+                    if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
+                        crate::commands::unregister_all_appbars(app_handle);
+                    }
+                    set_taskbar_visibility(true, true);
+                }
+                NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
+            }
+            LRESULT(0)
+        }
         WM_DISPLAYCHANGE => {
             let now = get_now_ms();
             let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
@@ -679,6 +696,10 @@ unsafe extern "system" fn display_monitor_proc(
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+fn should_restore_on_end_session(wparam: usize) -> bool {
+    wparam != 0
 }
 
 fn should_emit_setting_change(wparam: usize, area: &str, recent_self_broadcast: bool) -> bool {
@@ -966,5 +987,11 @@ mod tests {
         assert_eq!(process_failure_relaunch_delay(6), Duration::from_millis(2500));
         assert_eq!(process_failure_relaunch_delay(0), Duration::from_millis(1500));
         assert_eq!(process_failure_relaunch_delay(1), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn end_session_restores_only_when_session_is_actually_ending() {
+        assert!(!should_restore_on_end_session(0));
+        assert!(should_restore_on_end_session(1));
     }
 }

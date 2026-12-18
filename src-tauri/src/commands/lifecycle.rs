@@ -20,7 +20,7 @@ pub fn unregister_all_appbars(handle: &AppHandle) {
 /// handlers so that any shutdown path (including Task Manager's WM_CLOSE) behaves
 /// identically.
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
-    SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     for (_, w) in handle.webview_windows() {
         let _ = w.hide();
@@ -147,7 +147,7 @@ pub async fn restart_fern(handle: AppHandle) {
 
 /// Relaunches the process. Also used for webview crashes, reloading pages can't fix those.
 pub fn relaunch_fern(handle: &AppHandle) {
-    SHUTTING_DOWN.store(true, Ordering::Relaxed);
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
     unregister_all_appbars(handle);
     set_taskbar_visibility(true, true);
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);

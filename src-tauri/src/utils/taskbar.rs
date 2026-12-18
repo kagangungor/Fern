@@ -112,6 +112,14 @@ fn resolve_restore_taskbar_state(orig: i32, always_on_top: bool) -> isize {
     }
 }
 
+fn autohide_state_matches(actual: usize, desired: isize) -> bool {
+    ((actual as isize) & 1) == (desired & 1)
+}
+
+fn should_clear_taskbar_marker(has_tray_hwnd: bool, state_verified: bool) -> bool {
+    has_tray_hwnd && state_verified
+}
+
 fn write_taskbar_marker() {
     if let Some(p) = TASKBAR_MARKER.get() {
         let original = ORIGINAL_TASKBAR_STATE.load(std::sync::atomic::Ordering::SeqCst);
@@ -279,7 +287,11 @@ pub fn restore_taskbar_after_crash() {
         .get()
         .and_then(|p| std::fs::read_to_string(p).ok());
     if let Some(contents) = saved {
-        if let Some(state) = parse_marker_state(&contents) {
+        let parsed_state = parse_marker_state(&contents);
+        crate::diagnostics::log(&format!(
+            "taskbar: crash recovery marker found (abstate={parsed_state:?})"
+        ));
+        if let Some(state) = parsed_state {
             ORIGINAL_TASKBAR_STATE.store(state, std::sync::atomic::Ordering::Relaxed);
         }
         if let Some(rect) = parse_marker_rect(&contents, "primary=") {
@@ -360,6 +372,10 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
                 };
                 let original_state = SHAppBarMessage(ABM_GETSTATE, &mut get_abd);
                 ORIGINAL_TASKBAR_STATE.store(original_state as i32, Ordering::SeqCst);
+                crate::diagnostics::log(&format!(
+                    "taskbar: captured original state={original_state} (tray_found={})",
+                    tray_hwnd_opt.is_some()
+                ));
             }
 
             // Capture primary and secondary tray rects before writing the crash-recovery marker.
@@ -421,19 +437,48 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
             return;
         }
 
-        let state_val = resolve_restore_taskbar_state(
-            ORIGINAL_TASKBAR_STATE.load(Ordering::SeqCst),
-            always_on_top,
-        );
+        let orig_state = ORIGINAL_TASKBAR_STATE.load(Ordering::SeqCst);
+        let state_val = resolve_restore_taskbar_state(orig_state, always_on_top);
 
-        // 1. Restore the taskbar state (original or fallback)
-        let mut abd = APPBARDATA {
-            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
-            hWnd: tray_hwnd_opt.unwrap_or_default(),
-            lParam: windows::Win32::Foundation::LPARAM(state_val),
-            ..Default::default()
-        };
-        SHAppBarMessage(ABM_SETSTATE, &mut abd);
+        // 1. Restore the taskbar state (original or fallback) and verify Explorer applied it.
+        let mut state_verified = false;
+        if let Some(tray_hwnd) = tray_hwnd_opt {
+            for attempt in 0..5 {
+                let mut abd = APPBARDATA {
+                    cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                    hWnd: tray_hwnd,
+                    lParam: windows::Win32::Foundation::LPARAM(state_val),
+                    ..Default::default()
+                };
+                SHAppBarMessage(ABM_SETSTATE, &mut abd);
+
+                let mut check_abd = APPBARDATA {
+                    cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                    hWnd: tray_hwnd,
+                    ..Default::default()
+                };
+                let actual = SHAppBarMessage(ABM_GETSTATE, &mut check_abd);
+                if autohide_state_matches(actual, state_val) {
+                    state_verified = true;
+                    break;
+                }
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        } else {
+            let mut abd = APPBARDATA {
+                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                hWnd: Default::default(),
+                lParam: windows::Win32::Foundation::LPARAM(state_val),
+                ..Default::default()
+            };
+            SHAppBarMessage(ABM_SETSTATE, &mut abd);
+        }
+        crate::diagnostics::log(&format!(
+            "taskbar: restore orig={orig_state} target={state_val} tray_found={} verified={state_verified}",
+            tray_hwnd_opt.is_some()
+        ));
 
         // 2. Restore visibility of the primary taskbar
         if let Some(tray_hwnd) = tray_hwnd_opt {
@@ -474,8 +519,10 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
             }
         }
 
-        // Only remove the marker and reset captured state after Shell_TrayWnd was actually restored.
-        if tray_hwnd_opt.is_some() {
+        // Only remove the marker and reset captured state after Shell_TrayWnd was found
+        // and Explorer confirmed the restored auto-hide state. Keeping the marker and
+        // ORIGINAL_TASKBAR_STATE on a failed early-boot restore prevents poisoning with 1.
+        if should_clear_taskbar_marker(tray_hwnd_opt.is_some(), state_verified) {
             if let Some(p) = TASKBAR_MARKER.get() {
                 let _ = std::fs::remove_file(p);
             }
@@ -488,6 +535,11 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
             }
         }
 
+        let broadcast_timeout_ms = if crate::state::SHUTTING_DOWN.load(Ordering::SeqCst) {
+            150
+        } else {
+            1000
+        };
         {
             use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG};
             let setting: Vec<u16> = "TraySettings".encode_utf16().chain(std::iter::once(0)).collect();
@@ -497,7 +549,7 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) {
                 windows::Win32::Foundation::WPARAM(0),
                 windows::Win32::Foundation::LPARAM(setting.as_ptr() as isize),
                 SMTO_ABORTIFHUNG,
-                1000,
+                broadcast_timeout_ms,
                 None,
             );
         }
@@ -553,5 +605,36 @@ mod tests {
         assert_eq!(resolve_restore_taskbar_state(2, false), 2);
         assert_eq!(resolve_restore_taskbar_state(-1, true), 2);
         assert_eq!(resolve_restore_taskbar_state(-1, false), 1);
+    }
+
+    #[test]
+    fn autohide_state_matches_compares_only_autohide_bit() {
+        use super::autohide_state_matches;
+
+        // Windows 10/11 strips ABS_ALWAYSONTOP (bit 1) from ABM_GETSTATE, so
+        // actual=0 satisfies both desired=0 and desired=2 (ABS_ALWAYSONTOP).
+        assert!(autohide_state_matches(0, 0));
+        assert!(autohide_state_matches(0, 2));
+        assert!(autohide_state_matches(2, 0));
+        assert!(autohide_state_matches(2, 2));
+        assert!(autohide_state_matches(1, 1));
+        assert!(autohide_state_matches(3, 1));
+
+        // Mismatched auto-hide bit must not report verified.
+        assert!(!autohide_state_matches(1, 0));
+        assert!(!autohide_state_matches(1, 2));
+        assert!(!autohide_state_matches(3, 0));
+        assert!(!autohide_state_matches(0, 1));
+        assert!(!autohide_state_matches(2, 1));
+    }
+
+    #[test]
+    fn marker_is_only_cleared_when_tray_and_state_are_verified() {
+        use super::should_clear_taskbar_marker;
+
+        assert!(should_clear_taskbar_marker(true, true));
+        assert!(!should_clear_taskbar_marker(true, false));
+        assert!(!should_clear_taskbar_marker(false, true));
+        assert!(!should_clear_taskbar_marker(false, false));
     }
 }

@@ -466,7 +466,7 @@ pub fn schedule_taskbar_layout_refresh() {
     std::thread::spawn(|| {
         let _reset = ScheduledReset;
         std::thread::sleep(std::time::Duration::from_millis(2500));
-        if FLYOUT_OPEN.load(Ordering::SeqCst) {
+        if FLYOUT_OPEN.load(Ordering::SeqCst) || crate::state::SHUTTING_DOWN.load(Ordering::SeqCst) {
             return;
         }
         let Ok(_guard) = AUTOMATION_LOCK.try_lock() else { return };
@@ -489,12 +489,21 @@ pub fn schedule_taskbar_layout_refresh() {
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
+        let shutting_down = crate::state::SHUTTING_DOWN.load(Ordering::SeqCst);
         for &(hwnd, ex) in &originals {
             // SAFETY: `hwnd` is an Explorer taskbar handle whose original extended style `ex` is restored after hiding.
             unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
+                if !shutting_down {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
                 SetWindowLongA(hwnd, GWL_EXSTYLE, ex);
+                if shutting_down {
+                    let _ = SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 255, LWA_ALPHA);
+                }
             }
+        }
+        if shutting_down {
+            return;
         }
         crate::utils::set_taskbar_visibility(false, false);
         crate::state::NATIVE_TASKBAR_HIDDEN.store(true, Ordering::SeqCst);

@@ -383,7 +383,8 @@ fn main() {
             if std::env::var_os("FERN_RESTARTING").is_some() {
                 std::env::remove_var("FERN_RESTARTING");
                 RELAUNCHED.store(true, Ordering::Relaxed);
-            } else if taskbar_marker_exists() {
+            }
+            if taskbar_marker_exists() {
                 RELAUNCHED.store(true, Ordering::Relaxed);
                 restore_taskbar_after_crash();
                 NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
