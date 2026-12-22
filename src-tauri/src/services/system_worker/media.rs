@@ -12,6 +12,63 @@ static ACTIVE_MEDIA_SOURCE: Mutex<String> = Mutex::new(String::new());
 static ACTIVE_MEDIA_TITLE: Mutex<String> = Mutex::new(String::new());
 pub static MEDIA_REFRESH: AtomicBool = AtomicBool::new(false);
 
+const WINDOWS_EPOCH_OFFSET_TICKS: i64 = 116_444_736_000_000_000;
+
+/// Compensates Windows SMTC `timeline.Position()` using `timeline.LastUpdatedTime()`.
+/// Players update SMTC position sporadically; without compensation, progress bars and
+/// synced lyrics lag by the elapsed time since the last SMTC update.
+pub(super) fn compensate_smtc_position(
+    raw_pos_ms: i64,
+    duration_ms: i64,
+    is_playing: bool,
+    last_updated_ticks: i64,
+    now_unix_ms: u64,
+    playback_rate: f64,
+) -> i64 {
+    if !is_playing || duration_ms <= 0 || last_updated_ticks <= WINDOWS_EPOCH_OFFSET_TICKS {
+        return raw_pos_ms;
+    }
+    let last_updated_ms = ((last_updated_ticks - WINDOWS_EPOCH_OFFSET_TICKS) / 10_000) as u64;
+    if now_unix_ms <= last_updated_ms {
+        return raw_pos_ms;
+    }
+    let elapsed_ms = (now_unix_ms - last_updated_ms) as f64;
+    let rate = if playback_rate.is_finite() && (0.25..=4.0).contains(&playback_rate) {
+        playback_rate
+    } else {
+        1.0
+    };
+    let delta_ms = (elapsed_ms * rate).round() as i64;
+    raw_pos_ms
+        .saturating_add(delta_ms)
+        .clamp(raw_pos_ms, duration_ms.max(raw_pos_ms))
+}
+
+/// Decides whether the compensated playback position has drifted far enough from what
+/// the frontend is already counting to warrant emitting a new `media-update` event.
+pub(super) fn should_emit_position_drift(
+    last_pos_ms: i64,
+    last_emitted_at_ms: u64,
+    current_pos_ms: i64,
+    now_unix_ms: u64,
+    is_playing: bool,
+    duration_ms: i64,
+) -> bool {
+    let expected_ms = if is_playing && now_unix_ms > last_emitted_at_ms {
+        let elapsed = (now_unix_ms - last_emitted_at_ms) as i64;
+        let advanced = last_pos_ms.saturating_add(elapsed);
+        if duration_ms > 0 {
+            advanced.min(duration_ms.max(last_pos_ms))
+        } else {
+            advanced
+        }
+    } else {
+        last_pos_ms
+    };
+    (current_pos_ms - expected_ms).abs() > 1000
+}
+
+
 #[derive(Clone, Debug)]
 pub(super) struct MediaSessionCandidate {
     pub(super) index: u32,
@@ -197,6 +254,7 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
             let mut last_device_check = std::time::Instant::now();
             #[allow(clippy::type_complexity)]
             let mut last_emitted_info: Option<(String, String, bool, bool, Option<String>, i64, i64)> = None;
+            let mut last_emitted_at_ms: u64 = 0;
             let mut art_attempts: (String, u32) = (String::new(), 0);
             let mut last_volume: f32 = -1.0;
             let mut last_sessions_json = String::new();
@@ -436,20 +494,41 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
                                                 }
                                             }
 
-                                            // Extract timeline properties for progress bar
+                                            let now_ms = std::time::SystemTime::now()
+                                                .duration_since(std::time::UNIX_EPOCH)
+                                                .map(|d| d.as_millis() as u64)
+                                                .unwrap_or(0);
+
+                                            // Extract timeline properties for progress bar and synced lyrics
                                             let (position_ms, duration_ms, seek_enabled) = {
                                                 let defaults = (0i64, 0i64, false);
                                                 match session.GetTimelineProperties() {
                                                     Ok(timeline) => {
                                                         let start = timeline.StartTime().map(|t| t.Duration / 10_000).unwrap_or(0);
                                                         let end = timeline.EndTime().map(|t| t.Duration / 10_000).unwrap_or(0);
-                                                        let pos = timeline.Position().map(|t| t.Duration / 10_000).unwrap_or(0);
+                                                        let raw_pos = timeline.Position().map(|t| t.Duration / 10_000).unwrap_or(0);
                                                         let dur = (end - start).max(0);
-                                                        // If duration is 0 but position > 0, some players don't report start/end
-                                                        // but still track position — use position as fallback duration indicator
                                                         let effective_dur = if dur > 0 { dur } else { 0 };
+                                                        let last_updated_ticks = timeline
+                                                            .LastUpdatedTime()
+                                                            .map(|dt| dt.UniversalTime)
+                                                            .unwrap_or(0);
+                                                        let playback_info = session.GetPlaybackInfo().ok();
+                                                        let playback_rate = playback_info
+                                                            .as_ref()
+                                                            .and_then(|pi| pi.PlaybackRate().ok())
+                                                            .and_then(|r| r.Value().ok())
+                                                            .unwrap_or(1.0);
+                                                        let pos = compensate_smtc_position(
+                                                            raw_pos,
+                                                            effective_dur,
+                                                            is_playing,
+                                                            last_updated_ticks,
+                                                            now_ms,
+                                                            playback_rate,
+                                                        );
                                                         // Check if seeking is supported
-                                                        let seek = session.GetPlaybackInfo().ok()
+                                                        let seek = playback_info
                                                             .and_then(|pi| pi.Controls().ok())
                                                             .map(|c| c.IsPlaybackPositionEnabled().unwrap_or(false))
                                                             .unwrap_or(false);
@@ -459,10 +538,6 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
                                                 }
                                             };
 
-                                            let now_ms = std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .map(|d| d.as_millis() as u64)
-                                                .unwrap_or(0);
                                             let info = MediaInfo { title, artist, is_playing, has_media: true, artwork, position_ms, duration_ms, seek_enabled, position_updated_at: now_ms, source_id: active_id.clone() };
                                             if is_playing { best_info = Some(info); break; } else if best_info.is_none() { best_info = Some(info); }
                                         }
@@ -475,8 +550,14 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
                     let art_str = current.artwork.as_ref().and_then(|a| a.first()).cloned();
                     if last_emitted_info.as_ref().is_none_or(|(t, a, p, h, art, pos, dur)| {
                         t != &current.title || a != &current.artist || p != &current.is_playing || h != &current.has_media || art != &art_str || dur != &current.duration_ms ||
-                        // For position: emit if >1s difference (avoid spamming on every poll)
-                        (*pos - current.position_ms).abs() > 1000
+                        should_emit_position_drift(
+                            *pos,
+                            last_emitted_at_ms,
+                            current.position_ms,
+                            current.position_updated_at,
+                            current.is_playing,
+                            current.duration_ms,
+                        )
                     }) {
                         if let Ok(mut guard) = crate::state::LAST_MEDIA.lock() {
                             *guard = Some(current.clone());
@@ -485,6 +566,7 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
                             && last_emitted_info.as_ref().is_some_and(|(_, _, _, _, art, _, _)| art == &art_str);
                         let _ = handle_system.emit("media-update", MediaUpdateEvent::new(&current, artwork_unchanged));
                         ANY_MEDIA_PLAYING.store(current.is_playing, Ordering::Relaxed);
+                        last_emitted_at_ms = current.position_updated_at;
                         last_emitted_info = Some((current.title.clone(), current.artist.clone(), current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
                     }
                     crate::media_toast::on_media_polled(&handle_system, &current);

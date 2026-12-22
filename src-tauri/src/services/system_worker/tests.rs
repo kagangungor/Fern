@@ -301,3 +301,83 @@ fn secondary_monitor_mixed_dpi_overlap_uses_its_own_css_scale() {
     // Window's actual CSS scale (1.25) puts n_left=2730, n_right=3030 -> accurate overlap.
     assert!(rect_overlaps_notch(1920, 0, right_half_secondary, resting, 1.25, 1.25));
 }
+
+#[test]
+fn smtc_position_compensation_handles_lag_pause_bounds_and_rate() {
+    const EPOCH_OFFSET_TICKS: i64 = 116_444_736_000_000_000;
+    let unix_ms_to_ticks = |ms: u64| EPOCH_OFFSET_TICKS + (ms as i64) * 10_000;
+
+    let now_ms = 1_750_000_010_000u64;
+    let four_sec_ago = unix_ms_to_ticks(now_ms - 4_000);
+
+    // Playing track with 4s stale SMTC update advances by 4s.
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, four_sec_ago, now_ms, 1.0),
+        14_000
+    );
+
+    // Paused track never advances.
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, false, four_sec_ago, now_ms, 1.0),
+        10_000
+    );
+
+    // Missing/pre-1970 LastUpdatedTime falls back to raw position.
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, 0, now_ms, 1.0),
+        10_000
+    );
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, EPOCH_OFFSET_TICKS, now_ms, 1.0),
+        10_000
+    );
+
+    // Future LastUpdatedTime (clock skew) never moves backwards.
+    let future_ticks = unix_ms_to_ticks(now_ms + 5_000);
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, future_ticks, now_ms, 1.0),
+        10_000
+    );
+
+    // Compensated position clamps to track duration.
+    assert_eq!(
+        compensate_smtc_position(178_000, 180_000, true, four_sec_ago, now_ms, 1.0),
+        180_000
+    );
+
+    // Live stream / unknown duration (0) is not compensated.
+    assert_eq!(
+        compensate_smtc_position(10_000, 0, true, four_sec_ago, now_ms, 1.0),
+        10_000
+    );
+
+    // Playback rate (e.g. 1.5x) scales elapsed time; invalid rates fall back to 1.0x.
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, four_sec_ago, now_ms, 1.5),
+        16_000
+    );
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, four_sec_ago, now_ms, f64::NAN),
+        14_000
+    );
+    assert_eq!(
+        compensate_smtc_position(10_000, 180_000, true, four_sec_ago, now_ms, 0.0),
+        14_000
+    );
+}
+
+#[test]
+fn position_drift_check_avoids_poll_spam_but_catches_seeks() {
+    // Normal playback: 3s elapsed and compensated position moved by 3s -> no emit.
+    assert!(!should_emit_position_drift(10_000, 1_000, 13_000, 4_000, true, 180_000));
+    // Minor jitter within 1s -> no emit.
+    assert!(!should_emit_position_drift(10_000, 1_000, 13_800, 4_000, true, 180_000));
+    // User seeked forward by 5s -> emit immediately.
+    assert!(should_emit_position_drift(10_000, 1_000, 18_000, 4_000, true, 180_000));
+    // User seeked backward while playing -> emit immediately.
+    assert!(should_emit_position_drift(10_000, 1_000, 5_000, 4_000, true, 180_000));
+    // While paused, elapsed wall-clock time does not shift expectation, but seek emits.
+    assert!(!should_emit_position_drift(10_000, 1_000, 10_000, 9_000, false, 180_000));
+    assert!(should_emit_position_drift(10_000, 1_000, 15_000, 9_000, false, 180_000));
+}
+
