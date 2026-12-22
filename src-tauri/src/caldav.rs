@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use chrono::{Duration as Days, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{Duration as Days, Local, TimeZone, Utc};
 use reqwest::Url;
 use tauri::AppHandle;
 
@@ -230,117 +230,32 @@ pub fn unescape(s: &str) -> String {
     out
 }
 
-pub fn parse_when(params: &str, value: &str) -> Option<(i64, bool)> {
-    let v = value.trim();
-    let params = params.to_ascii_uppercase();
-    if params.contains("VALUE=DATE") && !params.contains("DATE-TIME") || v.len() == 8 {
-        let date = NaiveDate::parse_from_str(v, "%Y%m%d").ok()?;
-        let local = Local.from_local_datetime(&date.and_hms_opt(0, 0, 0)?).earliest()?;
-        return Some((local.timestamp_millis(), true));
-    }
-    if let Some(utc) = v.strip_suffix('Z') {
-        let naive = NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok()?;
-        return Some((Utc.from_utc_datetime(&naive).timestamp_millis(), false));
-    }
-    let naive = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
-    Some((Local.from_local_datetime(&naive).earliest()?.timestamp_millis(), false))
-}
-
-#[derive(Default)]
-struct RawEvent {
-    uid: String,
-    summary: String,
-    location: Option<String>,
-    status: String,
-    start: Option<(String, String)>,
-    end: Option<(String, String)>,
-}
-
-fn parse_ics(ics: &str, calendar: &str, color: &Option<String>) -> Vec<CalEvent> {
-    let mut events = Vec::new();
-    let mut current: Option<RawEvent> = None;
-    let mut in_alarm = false;
-
-    for line in unfold(ics) {
-        let Some((head, value)) = line.split_once(':') else { continue };
-        let mut parts = head.split(';');
-        let name = parts.next().unwrap_or("").to_ascii_uppercase();
-        let params = parts.collect::<Vec<_>>().join(";");
-
-        match (name.as_str(), value.trim()) {
-            ("BEGIN", "VEVENT") => current = Some(RawEvent::default()),
-            ("BEGIN", "VALARM") => in_alarm = true,
-            ("END", "VALARM") => in_alarm = false,
-            ("END", "VEVENT") => {
-                if let Some(raw) = current.take() {
-                    if let Some(event) = finish_event(raw, calendar, color) {
-                        events.push(event);
-                    }
-                }
-            }
-            _ if in_alarm => {}
-            _ => {
-                if let Some(raw) = current.as_mut() {
-                    match name.as_str() {
-                        "UID" => raw.uid = value.trim().to_string(),
-                        "SUMMARY" => raw.summary = unescape(value),
-                        "LOCATION" => raw.location = Some(unescape(value)).filter(|l| !l.trim().is_empty()),
-                        "STATUS" => raw.status = value.trim().to_ascii_uppercase(),
-                        "DTSTART" => raw.start = Some((params, value.to_string())),
-                        "DTEND" => raw.end = Some((params, value.to_string())),
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-    events
-}
-
-fn finish_event(raw: RawEvent, calendar: &str, color: &Option<String>) -> Option<CalEvent> {
-    if raw.status == "CANCELLED" {
-        return None;
-    }
-    let (start_params, start_value) = raw.start?;
-    let (start, all_day) = parse_when(&start_params, &start_value)?;
-    let end = raw
-        .end
-        .and_then(|(p, v)| parse_when(&p, &v))
-        .map(|(ms, _)| ms)
-        .unwrap_or(if all_day { start + 86_400_000 } else { start });
-    let title = raw.summary.trim().to_string();
-    Some(CalEvent {
-        uid: raw.uid,
-        calendar: calendar.to_string(),
-        color: color.clone(),
-        title: if title.is_empty() { "(No title)".to_string() } else { title },
-        location: raw.location,
-        all_day,
-        start,
-        end: end.max(start + 1),
-    })
-}
-
 async fn fetch_events(
     client: &reqwest::Client,
     creds: &Creds,
     cal: &RemoteCalendar,
-    from: &str,
-    to: &str,
+    from: i64,
+    to: i64,
 ) -> Result<Vec<CalEvent>, String> {
+    let utc = |ms: i64| Utc.timestamp_millis_opt(ms).single().map(|t| t.format("%Y%m%dT%H%M%SZ").to_string()).unwrap_or_default();
+    let (start, end) = (utc(from), utc(to));
     let body = format!(
-        r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data><c:expand start="{from}" end="{to}"/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{from}" end="{to}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
+        r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data><c:expand start="{start}" end="{end}"/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{start}" end="{end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
     );
     let xml = dav(client, "REPORT", &cal.url, creds, "1", body).await?;
-    parse_report(&xml, &cal.name, &cal.color)
+    let (name, color) = (cal.name.clone(), cal.color.clone());
+    tauri::async_runtime::spawn_blocking(move || parse_report(&xml, &name, &color, from, to))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
-fn parse_report(xml: &str, calendar: &str, color: &Option<String>) -> Result<Vec<CalEvent>, String> {
+/// Servers may ignore `expand`, so time zones and repeats are resolved here as for .ics links.
+fn parse_report(xml: &str, calendar: &str, color: &Option<String>, from: i64, to: i64) -> Result<Vec<CalEvent>, String> {
     let doc = roxmltree::Document::parse(xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
     let mut events = Vec::new();
     for node in doc.descendants().filter(|n| n.is_element() && n.tag_name().name() == "calendar-data") {
         if let Some(ics) = node.text() {
-            events.extend(parse_ics(ics, calendar, color));
+            events.extend(crate::ics::events_from_ics(ics, calendar, color, from, to));
         }
     }
     Ok(events)
@@ -360,15 +275,14 @@ pub async fn fetch_all(creds: &Creds) -> Result<(Vec<CalInfo>, Vec<CalEvent>), S
     }
 
     let now = Local::now();
-    let fmt = |t: chrono::DateTime<Local>| t.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ").to_string();
-    let from = fmt(now - Days::days(LOOKBACK_DAYS));
-    let to = fmt(now + Days::days(LOOKAHEAD_DAYS));
+    let from = (now - Days::days(LOOKBACK_DAYS)).timestamp_millis();
+    let to = (now + Days::days(LOOKAHEAD_DAYS)).timestamp_millis();
 
     let mut events = Vec::new();
     let mut succeeded = 0;
     let mut last_error = None;
     for cal in &calendars {
-        match fetch_events(&client, creds, cal, &from, &to).await {
+        match fetch_events(&client, creds, cal, from, to).await {
             Ok(mut list) => {
                 succeeded += 1;
                 events.append(&mut list);
@@ -465,7 +379,7 @@ mod tests {
 
     #[test]
     fn parses_timed_allday_and_skips_cancelled() {
-        let events = parse_ics(ICS, "Work", &Some("#0082c9".to_string()));
+        let events = crate::ics::events_from_ics(ICS, "Work", &Some("#0082c9".to_string()), ms(2026, 9, 1), ms(2026, 10, 15));
         assert_eq!(events.len(), 2);
 
         let timed = &events[0];
@@ -478,6 +392,28 @@ mod tests {
         let allday = &events[1];
         assert!(allday.all_day);
         assert!(allday.end - allday.start >= 2 * 82_800_000);
+    }
+
+    fn ms(y: i32, m: u32, d: u32) -> i64 {
+        Utc.with_ymd_and_hms(y, m, d, 0, 0, 0).unwrap().timestamp_millis()
+    }
+
+    #[test]
+    fn resolves_time_zones_and_repeats_the_server_left_unexpanded() {
+        let xml = r##"<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><cal:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:w1
+SUMMARY:Standup
+DTSTART;TZID=America/New_York:20260907T090000
+DTEND;TZID=America/New_York:20260907T093000
+RRULE:FREQ=WEEKLY;COUNT=3
+END:VEVENT
+END:VCALENDAR
+</cal:calendar-data></d:multistatus>"##;
+        let events = parse_report(xml, "Work", &None, ms(2026, 9, 1), ms(2026, 10, 15)).unwrap();
+        let starts: Vec<i64> = events.iter().map(|e| e.start).collect();
+        let nine_in_new_york = 13 * 3_600_000;
+        assert_eq!(starts, [7, 14, 21].map(|day| ms(2026, 9, day) + nine_in_new_york));
     }
 
     #[test]
@@ -558,7 +494,7 @@ END:VCALENDAR&#13;
   </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
  </d:response>
 </d:multistatus>"##;
-        let events = parse_report(xml, "Personal", &None).unwrap();
+        let events = parse_report(xml, "Personal", &None, ms(2026, 9, 1), ms(2026, 10, 15)).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].title, "Standup");
         assert_eq!(events[0].end - events[0].start, 900_000);
