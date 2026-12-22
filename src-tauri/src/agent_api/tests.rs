@@ -97,6 +97,11 @@ fn codex_and_opencode_hooks_roundtrip_in_temp_dir() {
     assert!(!disabled.contains("codex-notify"));
     assert!(disabled.contains("model = \"o3\""));
 
+    let not_utf8 = b"model = \"\xff\xfe\"\n";
+    std::fs::write(&codex_cfg, not_utf8).unwrap();
+    sync_codex_hooks_at(&codex_cfg, "C:\\Program Files\\Fern\\fern.exe", true);
+    assert_eq!(std::fs::read(&codex_cfg).unwrap(), not_utf8);
+
     let opencode_p = dir.join("plugin").join("fern.js");
     sync_opencode_hooks_at(&[opencode_p.clone()], "C:\\Fern\\fern.exe", true);
     assert!(opencode_p.exists());

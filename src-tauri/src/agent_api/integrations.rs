@@ -34,11 +34,23 @@ fn is_ours(group: &serde_json::Value) -> bool {
     })
 }
 
+/// `None` when the file exists but can't be read as text: it isn't ours, so it must not be rewritten.
+fn read_config(path: &std::path::Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(e) => {
+            crate::diagnostics::log(&format!("agent hooks: left {} alone, couldn't read it: {e}", path.display()));
+            None
+        }
+    }
+}
+
 fn sync_claude_hooks(enable: bool) {
     let Some(path) = std::env::var_os("USERPROFILE").map(|d| PathBuf::from(d).join(".claude").join("settings.json")) else { return };
-    let text = std::fs::read_to_string(&path).ok();
-    let mut root: serde_json::Value = match text.as_deref().map(str::trim) {
-        Some(t) if !t.is_empty() => match serde_json::from_str(t) {
+    let Some(text) = read_config(&path) else { return };
+    let mut root: serde_json::Value = match text.trim() {
+        t if !t.is_empty() => match serde_json::from_str(t) {
             Ok(value) => value,
             Err(_) => return,
         },
@@ -78,10 +90,10 @@ fn sync_claude_hooks(enable: bool) {
 
     let Ok(mut out) = serde_json::to_string_pretty(&root) else { return };
     out.push('\n');
-    if let Some(text) = &text {
+    if !text.is_empty() {
         let backup = path.with_file_name("settings.json.fern-backup");
         if !backup.exists() {
-            let _ = std::fs::write(&backup, text);
+            let _ = std::fs::write(&backup, &text);
         }
     }
     let temp = path.with_file_name("settings.json.fern-tmp");
@@ -143,7 +155,7 @@ export const FernPlugin = async () => ({{
 }
 
 pub(super) fn sync_codex_hooks_at(path: &PathBuf, exe: &str, enable: bool) {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let Some(text) = read_config(path) else { return };
     let escaped = exe.replace('\\', "\\\\").replace('"', "\\\"");
     let notify_line = format!(r#"notify = ["{escaped}", "agent", "codex-notify"]"#);
 
