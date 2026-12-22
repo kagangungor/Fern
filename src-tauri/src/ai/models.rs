@@ -195,7 +195,7 @@ pub(crate) fn parse_openai_models(body: &str) -> Vec<AiModelEntry> {
         return Vec::new();
     };
 
-    const ALLOWED_PREFIXES: &[&str] = &["gpt-6", "gpt-5", "gpt-4.1", "gpt-4o", "o4-", "o3-"];
+    const ALLOWED_PREFIXES: &[&str] = &["gpt-6", "gpt-4.1", "gpt-4o"];
     const EXCLUDED_SUBSTRINGS: &[&str] = &[
         "embedding",
         "whisper",
@@ -425,41 +425,43 @@ mod tests {
     fn claude_parser_skips_retired_and_strips_prefix() {
         let body = r#"{
             "data": [
-                {"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5", "lifecycle": "active"},
-                {"id": "claude-sonnet-5-5", "display_name": "Claude Sonnet 5.5", "lifecycle": "active"},
+                {"id": "claude-opus-5-6", "display_name": "Claude Opus 5.6", "lifecycle": "active"},
+                {"id": "claude-sonnet-5-6", "display_name": "Claude Sonnet 5.6", "lifecycle": "active"},
                 {"id": "claude-3-legacy", "display_name": "Claude 3 Legacy", "lifecycle": "retired"},
-                {"id": "claude-opus-5-5", "display_name": "Duplicate", "lifecycle": "active"},
+                {"id": "claude-opus-5-6", "display_name": "Duplicate", "lifecycle": "active"},
                 {"id": "other-model", "display_name": "Other"}
             ]
         }"#;
         let models = parse_claude_models(body);
         assert_eq!(models.len(), 2);
-        assert_eq!(models[0].id, "claude-opus-5-5");
-        assert_eq!(models[0].label, "Opus 5.5");
-        assert_eq!(models[1].id, "claude-sonnet-5-5");
-        assert_eq!(models[1].label, "Sonnet 5.5");
+        assert_eq!(models[0].id, "claude-opus-5-6");
+        assert_eq!(models[0].label, "Opus 5.6");
+        assert_eq!(models[1].id, "claude-sonnet-5-6");
+        assert_eq!(models[1].label, "Sonnet 5.6");
     }
 
     #[test]
     fn openai_parser_filters_non_chat_and_dated_duplicates() {
         let body = r#"{
             "data": [
-                {"id": "gpt-6.2-astra", "created": 1790000000},
+                {"id": "gpt-6.3-astra", "created": 1791000000},
                 {"id": "gpt-6.2-sol", "created": 1789000000},
                 {"id": "gpt-6.2-sol-2026-08-01", "created": 1789000001},
+                {"id": "gpt-6.1-terra", "created": 1788500000},
                 {"id": "gpt-6-luna", "created": 1788000000},
                 {"id": "gpt-4o-realtime-preview", "created": 1785000000},
                 {"id": "text-embedding-3-large", "created": 1780000000},
                 {"id": "whisper-1", "created": 1770000000},
                 {"id": "gpt-4o-audio-preview", "created": 1786000000},
+                {"id": "gpt-5", "created": 1784000000},
                 {"id": "o4-mini", "created": 1787000000}
             ]
         }"#;
         let models = parse_openai_models(body);
         let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna", "o4-mini"]);
-        assert_eq!(models[0].label, "GPT-6.2 Astra");
-        assert_eq!(models[3].label, "o4 Mini");
+        assert_eq!(ids, vec!["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
+        assert_eq!(models[0].label, "GPT-6.3 Astra");
+        assert_eq!(models[2].label, "GPT-6.1 Terra");
     }
 
     #[test]
@@ -470,6 +472,11 @@ mod tests {
                     "name": "models/gemini-4-neon",
                     "displayName": "Gemini 4 Neon",
                     "supportedGenerationMethods": ["generateContent", "countTokens"]
+                },
+                {
+                    "name": "models/gemini-helium",
+                    "displayName": "Gemini Helium",
+                    "supportedGenerationMethods": ["generateContent"]
                 },
                 {
                     "name": "models/gemini-3.8-flash",
@@ -495,10 +502,11 @@ mod tests {
         }"#;
         let models = parse_gemini_models(body);
         let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["gemini-flash-latest", "gemini-4-neon", "gemini-3.8-flash"]);
+        assert_eq!(ids, vec!["gemini-flash-latest", "gemini-4-neon", "gemini-helium", "gemini-3.8-flash"]);
         assert_eq!(models[0].label, "Auto (Flash)");
         assert_eq!(models[1].label, "4 Neon");
-        assert_eq!(models[2].label, "3.8 Flash");
+        assert_eq!(models[2].label, "Helium");
+        assert_eq!(models[3].label, "3.8 Flash");
     }
 
     #[test]

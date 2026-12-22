@@ -14,6 +14,7 @@ pub const HTTP_START_TIMEOUT: Duration = Duration::from_secs(25);
 pub const HTTP_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 
 const MAX_OUTPUT_TOKENS: u32 = 4096;
+const CLAUDE_MAX_OUTPUT_TOKENS: u32 = 8192;
 const MAX_CONTINUATIONS: usize = 2;
 const MAX_CONTEXT_MESSAGES: usize = 20;
 const MAX_MESSAGE_CHARS: usize = 8000;
@@ -61,7 +62,7 @@ impl Provider {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            Self::Claude => "claude-sonnet-5-5",
+            Self::Claude => "claude-sonnet-5-6",
             Self::OpenAI => "gpt-6.2-sol",
             Self::Gemini => "gemini-flash-latest",
         }
@@ -435,7 +436,7 @@ fn build_claude_body(model: &str, messages: &[AiMessage]) -> Result<String, Stri
 
     serde_json::to_string(&json!({
         "model": model,
-        "max_completion_tokens": MAX_OUTPUT_TOKENS,
+        "max_tokens": CLAUDE_MAX_OUTPUT_TOKENS,
         "stream": true,
         "messages": formatted,
     }))
@@ -927,7 +928,7 @@ mod tests {
         assert_eq!(Provider::from_setting("gemini"), Provider::Gemini);
         assert_eq!(Provider::from_setting("claude"), Provider::Claude);
         assert_eq!(Provider::Claude.id(), "claude");
-        assert_eq!(Provider::Claude.default_model(), "claude-sonnet-5-5");
+        assert_eq!(Provider::Claude.default_model(), "claude-sonnet-5-6");
         assert_eq!(Provider::OpenAI.label(), "ChatGPT");
         assert_eq!(Provider::OpenAI.default_model(), "gpt-6.2-sol");
         assert_eq!(Provider::Gemini.default_model(), "gemini-flash-latest");
@@ -967,5 +968,19 @@ mod tests {
         assert_eq!(parsed["model"], "gpt-6.2-sol");
         assert_eq!(parsed["max_completion_tokens"], MAX_OUTPUT_TOKENS);
         assert!(parsed.get("max_tokens").is_none());
+    }
+
+    #[test]
+    fn claude_body_uses_max_tokens() {
+        let msgs = vec![AiMessage {
+            role: "user".to_string(),
+            text: "hello".to_string(),
+            images: Vec::new(),
+        }];
+        let raw = build_claude_body("claude-sonnet-5-6", &msgs).expect("serialize claude body");
+        let parsed: Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(parsed["model"], "claude-sonnet-5-6");
+        assert_eq!(parsed["max_tokens"], CLAUDE_MAX_OUTPUT_TOKENS);
+        assert!(parsed.get("max_completion_tokens").is_none());
     }
 }
