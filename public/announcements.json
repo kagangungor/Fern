@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.4.2",
+    "id": "fern-2.5.0",
     "level": "info",
     "title": {
-      "en": "Fern 2.4.2 — Taskbar Recovery, Glass Quality & Overlay Fixes",
-      "tr": "Fern 2.4.2 — Görev Çubuğu Kurtarma, Cam Kalitesi ve Overlay Düzeltmeleri"
+      "en": "Fern 2.5.0 — Control Center Power & Keep-Awake, AI Screen Snipping & Core Reliability",
+      "tr": "Fern 2.5.0 — Kontrol Merkezi Güç ve Uyanık Tutma, AI Ekran Kırpma ve Çekirdek Kararlılık"
     },
     "body": {
-      "en": "Verified Windows taskbar auto-hide restoration with Explorer retries, added session-end (WM_ENDSESSION) recovery, and prevented background tray refreshes from interfering during shutdown. Also removed the WebView low-end-device-mode flag to eliminate color banding on translucent glass surfaces, rendered side volume and brightness notches as a single clipped surface to prevent fractional-DPI seams, refined Dock attention badge sizing and digit alignment, and updated the agent error notification sound.",
-      "tr": "Windows görev çubuğunun otomatik gizlenme durumunu geri yüklerken Explorer doğrulaması ve yeniden deneme eklendi, oturum kapanışında (WM_ENDSESSION) görev çubuğu kurtarma desteği getirildi ve kapanış sırasında arka plan tepsi yenilemesinin çakışması engellendi. Ayrıca yarı saydam cam yüzeylerde renk şeritlenmesini önlemek için WebView düşük donanım modu kaldırıldı, yan ses ve parlaklık çentikleri kesirli ölçeklemede çizgi oluşmaması için tek parça çizilmeye başlandı, Dock bildirim rozeti boyutu ile sayı hizalaması iyileştirildi ve ajan hata bildirim sesi güncellendi."
+      "en": "Added a Keep-Awake toggle and Power menu to Control Center with fixed layout drag-and-drop, plus interactive screen region snipping in Fernie AI chat with updated Claude model presets. Also moved the global keyboard hook to a dedicated thread to prevent input lag, offloaded blocking audio/drive/recycle bin/SMTC calls to background threads with timeouts, added atomic backup recovery for Dock pins and calendars, fixed CalDAV time zones and recurrence, filtered virtual adapters from network speed, and added updater stall detection.",
+      "tr": "Kontrol Merkezi'ne Uyanık Tutma (Keep-Awake) anahtarı ile Güç menüsü eklendi ve sürükle-bırak düzenleme düzeltildi; Fernie AI sohbetine etkileşimli ekran bölgesi kırpma eklendi ve Claude model ön ayarları güncellendi. Ayrıca tuş gecikmesini önlemek için genel klavye kancası ayrı iş parçacığına taşındı, bloklayan ses/sürücü/geri dönüşüm kutusu/medya komutları arka plana alındı, Dock sabitleri ve takvimler için atomik yedek kurtarma eklendi, CalDAV saat dilimi ile tekrar desteği düzeltildi, ağ hızı yalnızca fiziksel arayüzlerle sınırlandı ve güncelleyiciye donma koruması eklendi."
     }
   }
 ]
