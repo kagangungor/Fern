@@ -68,6 +68,14 @@ pub(super) fn should_emit_position_drift(
     (current_pos_ms - expected_ms).abs() > 1000
 }
 
+pub(super) fn keep_awake_execution_flags(enabled: bool) -> windows::Win32::System::Power::EXECUTION_STATE {
+    use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+    if enabled {
+        ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct MediaSessionCandidate {
@@ -355,6 +363,16 @@ pub(super) fn spawn_media_audio_worker(handle_system: AppHandle, rx: Receiver<Sy
                             SystemCommand::ToggleVisibility(visible) => {
                                 let _ = handle_system.emit("visibility-change", visible);
                                 if let Some(w) = handle_system.get_webview_window("bottom-corners") { if visible { let _ = w.show(); } else { let _ = w.hide(); } }
+                            }
+                            SystemCommand::SetKeepAwake(enabled) => {
+                                use windows::Win32::System::Power::SetThreadExecutionState;
+                                let flags = keep_awake_execution_flags(enabled);
+                                // SAFETY: `SetThreadExecutionState` only mutates this worker thread's execution flags (inside worker unsafe block).
+                                let prev = SetThreadExecutionState(flags);
+                                if prev.0 != 0 {
+                                    KEEP_AWAKE_ACTIVE.store(enabled, Ordering::SeqCst);
+                                    let _ = handle_system.emit("keep-awake-changed", enabled);
+                                }
                             }
                         }
                     }

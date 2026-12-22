@@ -68,6 +68,7 @@ export function useNotchSystemMetrics({
   const showLan =
     !settingsLegacyMode && !!lanStatus?.connected && !(wifiStatus?.enabled && wifiStatus.connected);
   const [batterySaverEnabled, setBatterySaverEnabled] = useState(false);
+  const [keepAwakeActive, setKeepAwakeActive] = useState(false);
   const [currentBrightness, setCurrentBrightness] = useState(50);
   const [dndActive, setDndActive] = useState(false);
 
@@ -207,10 +208,11 @@ export function useNotchSystemMetrics({
     };
   }, [refreshWifiStatus]);
 
-  // Keep Wi-Fi fresh while the command center is open (keyboard toggle, Windows quick settings).
+  // Keep Wi-Fi and brightness fresh while the command center is open (keyboard toggle, Windows quick settings).
   useEffect(() => {
     if (fernMode !== 'command-center') return;
     void refreshWifiStatus();
+    invoke<number>('get_brightness').then(setCurrentBrightness).catch(() => {});
     const interval = setInterval(() => void refreshWifiStatus(), 5000);
     return () => clearInterval(interval);
   }, [fernMode, refreshWifiStatus]);
@@ -219,6 +221,7 @@ export function useNotchSystemMetrics({
   useEffect(() => {
     invoke<boolean>('get_bluetooth_state').then(setBluetoothEnabled).catch(() => {});
     invoke<boolean>('get_battery_saver_state').then(setBatterySaverEnabled).catch(() => {});
+    invoke<boolean>('get_keep_awake_state').then(setKeepAwakeActive).catch(() => {});
     invoke<boolean>('has_battery')
       .then((present) => {
         if ((window as any).__fernFakeBattery) return;
@@ -317,13 +320,17 @@ export function useNotchSystemMetrics({
     };
   }, [pingActive, rest]);
 
-  // Listen for brightness changes
+  // Listen for brightness changes and silent initial sync
   useEffect(() => {
-    const unlisten = listen<{ brightness: number }>('brightness-change', (event) => {
+    const unlistenChange = listen<{ brightness: number }>('brightness-change', (event) => {
+      setCurrentBrightness(event.payload.brightness);
+    });
+    const unlistenSync = listen<{ brightness: number }>('brightness-sync', (event) => {
       setCurrentBrightness(event.payload.brightness);
     });
     return () => {
-      unlisten.then((fn) => fn());
+      unlistenChange.then((fn) => fn());
+      unlistenSync.then((fn) => fn());
     };
   }, []);
 
@@ -400,6 +407,26 @@ export function useNotchSystemMetrics({
     [sendBrightness, tourSignalRef],
   );
 
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<boolean>('keep-awake-changed', (event) => {
+      setKeepAwakeActive(Boolean(event.payload));
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const toggleKeepAwake = useCallback(() => {
+    const next = !keepAwakeActive;
+    setKeepAwakeActive(next);
+    invoke('set_keep_awake', { enabled: next }).catch(() => {});
+  }, [keepAwakeActive]);
+
   const openSettingsWindow = useCallback(async () => {
     try {
       await invoke('open_settings_window');
@@ -463,6 +490,8 @@ export function useNotchSystemMetrics({
     bluetoothEnabled,
     setBluetoothEnabled,
     batterySaverEnabled,
+    keepAwakeActive,
+    toggleKeepAwake,
     currentBrightness,
     setCurrentBrightness,
     dndActive,

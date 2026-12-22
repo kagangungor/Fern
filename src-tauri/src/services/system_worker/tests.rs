@@ -381,3 +381,12 @@ fn position_drift_check_avoids_poll_spam_but_catches_seeks() {
     assert!(should_emit_position_drift(10_000, 1_000, 15_000, 9_000, false, 180_000));
 }
 
+#[test]
+fn keep_awake_execution_flags_toggle_display_and_system_requirements() {
+    use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+    assert_eq!(
+        keep_awake_execution_flags(true),
+        ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+    );
+    assert_eq!(keep_awake_execution_flags(false), ES_CONTINUOUS);
+}

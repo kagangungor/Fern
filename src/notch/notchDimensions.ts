@@ -59,6 +59,7 @@ export interface NotchHeightInput {
   showClockColumn: boolean;
   calendarHeight: number;
   isHovered: boolean;
+  ccView?: string;
   showConnections: boolean;
   connectionsHeight: number;
   ccResolved: Record<CcKind, string[]>;
@@ -188,6 +189,7 @@ export function computeNotchHeight(input: NotchHeightInput): number {
     showClockColumn,
     calendarHeight,
     isHovered,
+    ccView,
     showConnections,
     connectionsHeight,
     ccResolved,
@@ -252,6 +254,7 @@ export function computeNotchHeight(input: NotchHeightInput): number {
   }
   if (fernMode === 'command-center') {
     if (!isHovered) return 36;
+    if (ccView === 'power') return 208;
     if (showConnections) return Math.min(340, Math.max(132, connectionsHeight));
     const tileRows = Math.ceil(ccResolved.tiles.length / 2);
     const tilesH = tileRows ? tileRows * 42 + (tileRows - 1) * 10 + 14 : 0;

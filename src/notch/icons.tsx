@@ -7,6 +7,8 @@ import {
   Bell,
   RotateCw,
   BatteryCharging,
+  Coffee,
+  Power,
 } from "lucide-react";
 
 // Simple SVG icons
@@ -170,4 +172,12 @@ export function ReloadIcon() {
 
 export function BatterySaverIcon() {
   return <BatteryCharging size={16} strokeWidth={2} />;
+}
+
+export function KeepAwakeIcon() {
+  return <Coffee size={15} strokeWidth={2} style={{ transform: "translate(1px, -0.5px)" }} />;
+}
+
+export function PowerIcon() {
+  return <Power size={15} strokeWidth={2} />;
 }

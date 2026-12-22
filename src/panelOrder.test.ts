@@ -1,6 +1,6 @@
 // @ts-expect-error -- bun:test is provided by the Bun test runner without @types/bun installed
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_PANEL_ORDER, parsePanelOrder, resolveInitialHoverPanel } from "./panelOrder";
+import { CC_BUTTONS, DEFAULT_PANEL_ORDER, parseCcLayout, parsePanelOrder, resolveCcLayout, resolveInitialHoverPanel } from "./panelOrder";
 
 describe("panelOrder", () => {
   test("includes ai in DEFAULT_PANEL_ORDER", () => {
@@ -54,5 +54,13 @@ describe("panelOrder", () => {
   test("resolveInitialHoverPanel prefers remembered panel only when available", () => {
     expect(resolveInitialHoverPanel(["command-center", "status", "calendar"], "calendar")).toBe("calendar");
     expect(resolveInitialHoverPanel(["command-center", "status"], "calendar")).toBe("command-center");
+  });
+
+  test("Control Center layout includes keep-awake and power by default and preserves custom layouts", () => {
+    expect(CC_BUTTONS).toContain("keep-awake");
+    expect(CC_BUTTONS).toContain("power");
+    expect(resolveCcLayout({}).buttons).toContain("keep-awake");
+    expect(resolveCcLayout({}).buttons).toContain("power");
+    expect(parseCcLayout('{"buttons":["dnd","keep-awake","power","invalid"]}').buttons).toEqual(["dnd", "keep-awake", "power"]);
   });
 });

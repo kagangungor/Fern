@@ -21,6 +21,11 @@ pub fn unregister_all_appbars(handle: &AppHandle) {
 /// identically.
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
     SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    if KEEP_AWAKE_ACTIVE.swap(false, Ordering::SeqCst) {
+        if let Some(sender) = COMMAND_SENDER.get() {
+            let _ = sender.send(crate::types::SystemCommand::SetKeepAwake(false));
+        }
+    }
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
     for (_, w) in handle.webview_windows() {
         let _ = w.hide();

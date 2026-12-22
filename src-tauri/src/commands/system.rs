@@ -217,6 +217,88 @@ pub fn open_battery_saver_settings() {
     }
 }
 
+#[tauri::command]
+pub fn get_keep_awake_state() -> bool {
+    crate::state::KEEP_AWAKE_ACTIVE.load(Ordering::SeqCst)
+}
+
+#[tauri::command]
+pub fn set_keep_awake(enabled: bool) {
+    if let Some(sender) = crate::state::COMMAND_SENDER.get() {
+        let _ = sender.send(crate::types::SystemCommand::SetKeepAwake(enabled));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PowerAction {
+    Lock,
+    Sleep,
+    Restart,
+    Shutdown,
+}
+
+fn parse_power_action(action: &str) -> Result<PowerAction, String> {
+    match action.trim().to_ascii_lowercase().as_str() {
+        "lock" => Ok(PowerAction::Lock),
+        "sleep" => Ok(PowerAction::Sleep),
+        "restart" => Ok(PowerAction::Restart),
+        "shutdown" => Ok(PowerAction::Shutdown),
+        _ => Err(format!("Unknown power action: {action}")),
+    }
+}
+
+fn power_shutdown_args(action: PowerAction) -> Option<&'static [&'static str]> {
+    match action {
+        PowerAction::Restart => Some(&["/r", "/t", "0"]),
+        PowerAction::Shutdown => Some(&["/s", "/t", "0"]),
+        PowerAction::Lock | PowerAction::Sleep => None,
+    }
+}
+
+#[tauri::command]
+pub fn system_power_action(handle: AppHandle, action: String) -> Result<(), String> {
+    let parsed = parse_power_action(&action)?;
+    match parsed {
+        PowerAction::Lock => {
+            use windows::Win32::System::Shutdown::LockWorkStation;
+            // SAFETY: `LockWorkStation` takes no pointers or handles and locks the interactive session.
+            unsafe { LockWorkStation().map_err(|e| e.to_string()) }
+        }
+        PowerAction::Sleep => {
+            use windows::Win32::System::Power::SetSuspendState;
+            // SAFETY: `SetSuspendState` takes only boolean flags with no pointer preconditions.
+            let ok = unsafe { SetSuspendState(false, false, false) };
+            if ok {
+                Ok(())
+            } else {
+                Err("SetSuspendState failed".to_string())
+            }
+        }
+        PowerAction::Restart | PowerAction::Shutdown => {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+            crate::state::SHUTTING_DOWN.store(true, Ordering::SeqCst);
+            if crate::state::KEEP_AWAKE_ACTIVE.swap(false, Ordering::SeqCst) {
+                if let Some(sender) = crate::state::COMMAND_SENDER.get() {
+                    let _ = sender.send(crate::types::SystemCommand::SetKeepAwake(false));
+                }
+            }
+            crate::state::NATIVE_TASKBAR_HIDDEN.store(false, Ordering::SeqCst);
+            crate::commands::lifecycle::unregister_all_appbars(&handle);
+            crate::utils::set_taskbar_visibility(true, true);
+
+            let args = power_shutdown_args(parsed).ok_or_else(|| "Missing shutdown args".to_string())?;
+            std::process::Command::new("shutdown.exe")
+                .args(args)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("Failed to invoke shutdown.exe: {e}"))
+        }
+    }
+}
+
 // --- System metrics for status widgets ---
 
 fn compute_cpu_usage_percent(prev: (u64, u64, u64), curr: (u64, u64, u64)) -> u32 {
@@ -642,5 +724,20 @@ mod metrics_tests {
         assert_eq!(thumbar_command_wparam(3), Some((0x1800 << 16) | 40004));
         assert_eq!(thumbar_command_wparam(6), Some((0x1800 << 16) | 40007));
         assert_eq!(thumbar_command_wparam(7), None);
+    }
+
+    #[test]
+    fn power_action_parser_and_shutdown_args_handle_valid_and_invalid_inputs() {
+        assert_eq!(parse_power_action("lock").unwrap(), PowerAction::Lock);
+        assert_eq!(parse_power_action("SLEEP").unwrap(), PowerAction::Sleep);
+        assert_eq!(parse_power_action(" restart ").unwrap(), PowerAction::Restart);
+        assert_eq!(parse_power_action("shutdown").unwrap(), PowerAction::Shutdown);
+        assert!(parse_power_action("hibernate").is_err());
+        assert!(parse_power_action("").is_err());
+
+        assert_eq!(power_shutdown_args(PowerAction::Lock), None);
+        assert_eq!(power_shutdown_args(PowerAction::Sleep), None);
+        assert_eq!(power_shutdown_args(PowerAction::Restart), Some(&["/r", "/t", "0"][..]));
+        assert_eq!(power_shutdown_args(PowerAction::Shutdown), Some(&["/s", "/t", "0"][..]));
     }
 }

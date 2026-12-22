@@ -44,6 +44,7 @@ pub enum SystemCommand {
     MediaSeek(i64),
     MediaToastSkip,
     ToggleVisibility(bool),
+    SetKeepAwake(bool),
 }
 
 #[derive(Clone, Copy, Deserialize, Debug)]

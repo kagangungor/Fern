@@ -3,17 +3,20 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  closestCenter,
+  pointerWithin,
   rectIntersection,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
+import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Bell, BatteryCharging, Bluetooth, ChevronUp, Moon, PanelBottom, PanelTop, RotateCcw, RotateCw, Settings, Sun, Volume2, Wifi, X } from "lucide-react";
+import { Bell, BatteryCharging, Bluetooth, ChevronUp, Coffee, Moon, PanelBottom, PanelTop, Power, RotateCcw, RotateCw, Settings, Sun, Volume2, Wifi, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { resolveCcLayout, type CcKind, type CcLayout } from "../panelOrder";
 import { useT } from "../i18n";
@@ -27,10 +30,12 @@ const ITEMS: Record<string, { kind: CcKind; icon: Icon }> = {
   "notch-mode": { kind: "tiles", icon: PanelTop },
   dnd: { kind: "buttons", icon: Moon },
   "battery-saver": { kind: "buttons", icon: BatteryCharging },
+  "keep-awake": { kind: "buttons", icon: Coffee },
   tray: { kind: "buttons", icon: ChevronUp },
   notifications: { kind: "buttons", icon: Bell },
   settings: { kind: "buttons", icon: Settings },
   restart: { kind: "buttons", icon: RotateCw },
+  power: { kind: "buttons", icon: Power },
   volume: { kind: "sliders", icon: Volume2 },
   brightness: { kind: "sliders", icon: Sun },
 };
@@ -83,7 +88,7 @@ function Zone({ kind, items, onRemove }: { kind: CcKind; items: string[]; onRemo
     <div ref={setNodeRef} id={`zone-${kind}`} className={`widget-config-zone ${isOver ? "widget-config-zone--over" : ""}`}>
       <span className="widget-config-side">{t(ZONE_LABEL[kind])}</span>
       <div className="widget-config-chips">
-        <SortableContext items={items} strategy={horizontalListSortingStrategy}>
+        <SortableContext items={items} strategy={rectSortingStrategy}>
           {items.length > 0
             ? items.map((id) => <PlacedChip key={id} id={id} onRemove={onRemove} />)
             : <span className="widget-config-empty">{t("widgets.drop")}</span>}
@@ -115,6 +120,32 @@ export function ControlCenterConfig({ value, onChange, onReset, customized }: Pr
 
   const onDragStart = (event: DragStartEvent) => setActiveId(String(event.active.id));
 
+  const collisionDetection: CollisionDetection = (args) => {
+    const activeKind = ITEMS[String(args.active.id)]?.kind;
+    if (!activeKind) return closestCenter(args);
+
+    const matchingContainers = args.droppableContainers.filter((container) => {
+      const cid = String(container.id);
+      if (cid === `zone-${activeKind}`) return true;
+      return ITEMS[cid]?.kind === activeKind;
+    });
+
+    const pointerHits = pointerWithin({ ...args, droppableContainers: matchingContainers });
+    const chipHit = pointerHits.find((hit) => !String(hit.id).startsWith("zone-"));
+    if (chipHit) return [chipHit];
+
+    const chipContainers = matchingContainers.filter((c) => !String(c.id).startsWith("zone-"));
+    if (pointerHits.length > 0) {
+      // Pointer is inside the matching zone (e.g. gap between chips): snap to nearest chip if any, else the zone.
+      const nearestChip = closestCenter({ ...args, droppableContainers: chipContainers });
+      return nearestChip.length > 0 ? nearestChip : pointerHits;
+    }
+
+    const rectHits = rectIntersection({ ...args, droppableContainers: matchingContainers });
+    const rectChip = rectHits.find((hit) => !String(hit.id).startsWith("zone-"));
+    return rectChip ? [rectChip] : rectHits;
+  };
+
   const onDragEnd = (event: DragEndEvent) => {
     setActiveId(null);
     const { active, over } = event;
@@ -142,7 +173,7 @@ export function ControlCenterConfig({ value, onChange, onReset, customized }: Pr
   const activeItem = activeId ? ITEMS[activeId] : null;
 
   return (
-    <DndContext sensors={sensors} collisionDetection={rectIntersection} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+    <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragStart={onDragStart} onDragEnd={onDragEnd}>
       <div className="widget-config widget-config--control-center">
         {KINDS.map((kind) => (
           <Zone key={kind} kind={kind} items={layout[kind]} onRemove={remove} />

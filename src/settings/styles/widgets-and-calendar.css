@@ -104,6 +104,7 @@
   align-items: center;
   gap: 5px;
   cursor: grab;
+  touch-action: none;
   padding: 2px 4px;
   border-radius: 4px;
   flex: 1;
@@ -118,6 +119,7 @@
   background: var(--fern-group-bg, rgba(255, 255, 255, 0.03));
   border: 1px dashed var(--fern-border, rgba(255, 255, 255, 0.08));
   cursor: grab;
+  touch-action: none;
   transition: background 0.1s, border-color 0.1s;
 }
 

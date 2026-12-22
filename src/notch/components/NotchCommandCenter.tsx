@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Lock, Moon, Power, RotateCw } from 'lucide-react';
 import { ConnectedDevicesPanel } from '../../components/ConnectedDevicesPanel';
 import { ConnectionsView } from '../../components/ConnectionsView';
 import type { BudsBattery } from '../../devices/connectedDevices';
@@ -14,8 +15,10 @@ import {
   BrightnessIcon,
   DockIcon,
   EthernetIcon,
+  KeepAwakeIcon,
   MoonIcon,
   NotchIcon,
+  PowerIcon,
   ReloadIcon,
   SettingsIcon,
   TrayIcon,
@@ -26,7 +29,9 @@ import type { WidgetTipAttrs } from './NotchMainRow';
 
 const PANEL_EXIT = { opacity: 0, transition: { duration: 0.09, ease: 'easeOut' as const } };
 
-export type CcView = 'main' | 'wifi' | 'bluetooth' | 'audio' | 'devices';
+export type CcView = 'main' | 'wifi' | 'bluetooth' | 'audio' | 'devices' | 'power';
+
+type PowerActionId = 'lock' | 'sleep' | 'restart' | 'shutdown';
 
 interface NotchCommandCenterProps {
   t: (key: string) => string;
@@ -49,6 +54,7 @@ interface NotchCommandCenterProps {
   notchMode: string;
   dndActive: boolean;
   batterySaverEnabled: boolean;
+  keepAwakeActive: boolean;
   displayVolume: number;
   currentBrightness: number;
   onToggleWifi: () => void;
@@ -58,6 +64,7 @@ interface NotchCommandCenterProps {
   onBluetoothRightClick: (e: React.MouseEvent) => void;
   onToggleNotchMode: (e: React.MouseEvent) => void;
   onToggleDnd: () => void;
+  onToggleKeepAwake: () => void;
   onOpenBatterySaverSettings: () => void;
   onOpenSettingsWindow: () => void;
   onVolumeChange: (val: number) => void;
@@ -87,6 +94,7 @@ export function NotchCommandCenter({
   notchMode,
   dndActive,
   batterySaverEnabled,
+  keepAwakeActive,
   displayVolume,
   currentBrightness,
   onToggleWifi,
@@ -96,6 +104,7 @@ export function NotchCommandCenter({
   onBluetoothRightClick,
   onToggleNotchMode,
   onToggleDnd,
+  onToggleKeepAwake,
   onOpenBatterySaverSettings,
   onOpenSettingsWindow,
   onVolumeChange,
@@ -103,6 +112,25 @@ export function NotchCommandCenter({
   onBrightnessChange,
   onBrightnessWheel,
 }: NotchCommandCenterProps) {
+  const [confirmPower, setConfirmPower] = useState<PowerActionId | null>(null);
+
+  useEffect(() => {
+    if (ccView !== 'power') setConfirmPower(null);
+  }, [ccView]);
+
+  const runPowerAction = (action: PowerActionId) => {
+    setConfirmPower(null);
+    setCcView('main');
+    invoke('system_power_action', { action }).catch(() => {});
+  };
+
+  const powerItems: { id: PowerActionId; labelKey: string; confirm: boolean; danger?: boolean; Icon: typeof Lock }[] = [
+    { id: 'lock', labelKey: 'cc.power.lock', confirm: false, Icon: Lock },
+    { id: 'sleep', labelKey: 'cc.power.sleep', confirm: true, Icon: Moon },
+    { id: 'restart', labelKey: 'cc.power.restart', confirm: true, Icon: RotateCw },
+    { id: 'shutdown', labelKey: 'cc.power.shutdown', confirm: true, danger: true, Icon: Power },
+  ];
+
   return (
     <motion.div
       key="command-center"
@@ -155,7 +183,66 @@ export function NotchCommandCenter({
         />
       )}
 
-      <div style={{ display: showConnections ? 'none' : 'contents' }}>
+      {ccView === 'power' && (
+        <div className="cv-root cc-power-view" onClick={(e) => e.stopPropagation()}>
+          <div className="cv-header">
+            <button
+              className="cv-back"
+              onClick={() => setCcView('main')}
+              aria-label={t('common.back')}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="cv-title">{t('cc.power')}</span>
+          </div>
+          <div className="cc-power-grid">
+            {powerItems.map(({ id, labelKey, confirm, danger, Icon }) => {
+              const awaiting = confirmPower === id;
+              return (
+                <div
+                  key={id}
+                  className={`cc-power-card ${danger ? 'cc-power-card--danger' : ''} ${awaiting ? 'cc-power-card--confirm' : ''}`}
+                >
+                  {awaiting ? (
+                    <div className="cc-power-confirm-row">
+                      <span className="cc-power-confirm-label">{t(labelKey)}?</span>
+                      <div className="cc-power-confirm-actions">
+                        <button
+                          className="cc-power-confirm-btn cc-power-confirm-btn--cancel"
+                          onClick={() => setConfirmPower(null)}
+                        >
+                          {t('cc.power.cancel')}
+                        </button>
+                        <button
+                          className={`cc-power-confirm-btn ${danger ? 'cc-power-confirm-btn--danger' : 'cc-power-confirm-btn--ok'}`}
+                          onClick={() => runPowerAction(id)}
+                        >
+                          {t('cc.power.confirm')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      className="cc-power-tile-btn"
+                      onClick={() => {
+                        if (confirm) setConfirmPower(id);
+                        else runPowerAction(id);
+                      }}
+                    >
+                      <span className="cc-power-icon">
+                        <Icon size={15} strokeWidth={2} />
+                      </span>
+                      <span className="cc-power-label">{t(labelKey)}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: showConnections || ccView === 'devices' || ccView === 'power' ? 'none' : 'contents' }}>
         {/* Pills Grid */}
         <div
           className="cc-pills-grid"
@@ -315,6 +402,19 @@ export function NotchCommandCenter({
             <BatterySaverIcon />
           </button>
           <button
+            className={`cc-circular-btn ${keepAwakeActive ? 'active' : ''}`}
+            style={ccStyle('buttons', 'keep-awake')}
+            aria-label={t(keepAwakeActive ? 'cc.keepAwakeOn' : 'cc.keepAwake')}
+            aria-pressed={keepAwakeActive}
+            {...tip(t(keepAwakeActive ? 'cc.keepAwakeOn' : 'cc.keepAwake'))}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleKeepAwake();
+            }}
+          >
+            <KeepAwakeIcon />
+          </button>
+          <button
             className="cc-circular-btn"
             style={ccStyle('buttons', 'tray')}
             {...tip(t('cc.tray'))}
@@ -357,6 +457,18 @@ export function NotchCommandCenter({
             }}
           >
             <ReloadIcon />
+          </button>
+          <button
+            className={`cc-circular-btn ${ccView === 'power' ? 'active' : ''}`}
+            style={ccStyle('buttons', 'power')}
+            aria-label={t('cc.power')}
+            {...tip(t('cc.power'))}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCcView('power');
+            }}
+          >
+            <PowerIcon />
           </button>
         </div>
 

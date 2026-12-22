@@ -512,6 +512,8 @@
 .cc-circular-btn {
     width: 32px;
     height: 32px;
+    padding: 0;
+    flex-shrink: 0;
     border-radius: 50%;
     background: var(--fern-group-bg, rgba(255, 255, 255, 0.04));
     border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.02));
@@ -542,6 +544,133 @@
 
 .cc-circular-btn.active:hover {
     background: color-mix(in srgb, var(--fern-highlight, var(--fern-text, #ffffff)) 88%, transparent);
+}
+
+/* Power Menu Sub-view */
+.cc-power-view {
+    width: 100%;
+    gap: 10px;
+    padding-bottom: 6px;
+}
+
+.cc-power-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+}
+
+.cc-power-card {
+    border-radius: 12px;
+    background: var(--fern-group-bg, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--fern-border, rgba(255, 255, 255, 0.05));
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.cc-power-card:hover {
+    background: var(--fern-border, rgba(255, 255, 255, 0.08));
+}
+
+.cc-power-card--danger:hover,
+.cc-power-card--danger.cc-power-card--confirm {
+    border-color: rgba(255, 69, 58, 0.35);
+    background: rgba(255, 69, 58, 0.12);
+}
+
+.cc-power-tile-btn {
+    width: 100%;
+    height: 100%;
+    min-height: 48px;
+    padding: 8px 10px;
+    border: none;
+    background: transparent;
+    color: var(--fern-text, #fff);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.cc-power-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--fern-group-bg, rgba(255, 255, 255, 0.07));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.85));
+}
+
+.cc-power-card--danger .cc-power-icon {
+    color: #ff6961;
+    background: rgba(255, 69, 58, 0.15);
+}
+
+.cc-power-label {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cc-power-confirm-row {
+    width: 100%;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.cc-power-confirm-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fern-text, #fff);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cc-power-confirm-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.cc-power-confirm-btn {
+    flex: 1;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.cc-power-confirm-btn--cancel {
+    background: var(--fern-group-bg, rgba(255, 255, 255, 0.08));
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.8));
+}
+
+.cc-power-confirm-btn--ok {
+    background: var(--fern-highlight, var(--fern-text, #ffffff));
+    color: var(--fern-on-highlight, var(--fern-bg-expanded, #000000));
+}
+
+.cc-power-confirm-btn--danger {
+    background: #ff453a;
+    color: #ffffff;
+}
+
+.cc-power-confirm-btn:hover {
+    opacity: 0.9;
 }
 
 /* Classic Sliders Area */

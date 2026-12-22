@@ -96,7 +96,9 @@ function App() {
   const settings = useNotchSettings({ windowLabel, tourSignalRef });
   const panelAiRef = useRef(settings.panelAi);
   panelAiRef.current = settings.panelAi;
-  const showConnections = !settings.settingsLegacyMode && ccView !== 'main';
+  const showConnections =
+    !settings.settingsLegacyMode &&
+    (ccView === 'wifi' || ccView === 'bluetooth' || ccView === 'audio');
   const showConnectionsRef = useRef(showConnections);
   showConnectionsRef.current = showConnections;
 
@@ -388,6 +390,7 @@ function App() {
       showClockColumn: settings.showClockColumn,
       calendarHeight,
       isHovered,
+      ccView,
       showConnections,
       connectionsHeight,
       ccResolved: settings.ccResolved,
@@ -773,6 +776,7 @@ function App() {
                         notchMode={settings.notchMode}
                         dndActive={metrics.dndActive}
                         batterySaverEnabled={metrics.batterySaverEnabled}
+                        keepAwakeActive={metrics.keepAwakeActive}
                         displayVolume={metrics.displayVolume}
                         currentBrightness={metrics.currentBrightness}
                         onToggleWifi={metrics.toggleWifi}
@@ -782,6 +786,7 @@ function App() {
                         onBluetoothRightClick={metrics.handleBluetoothRightClick}
                         onToggleNotchMode={settings.toggleNotchModeSetting}
                         onToggleDnd={() => metrics.setDndActive((prev) => !prev)}
+                        onToggleKeepAwake={metrics.toggleKeepAwake}
                         onOpenBatterySaverSettings={metrics.openBatterySaverSettings}
                         onOpenSettingsWindow={metrics.openSettingsWindow}
                         onVolumeChange={metrics.handleVolumeChange}
