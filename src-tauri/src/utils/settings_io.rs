@@ -38,14 +38,12 @@ pub fn write_json_atomic_with_backup(path: &std::path::Path, content: &str) -> s
         return Err(err);
     }
 
-    // Best-effort rotation of previous valid settings.json into settings.json.bak
+    // Best-effort rotation of the previous valid file into its .bak
     if path.exists() {
         if let Ok(existing) = retry_io(|| std::fs::read_to_string(path)) {
             if !existing.trim().is_empty()
-                && serde_json::from_str::<std::collections::HashMap<String, serde_json::Value>>(
-                    &existing,
-                )
-                .is_ok()
+                && serde_json::from_str::<serde_json::Value>(&existing)
+                    .is_ok_and(|v| v.is_object() || v.is_array())
             {
                 let bak_path = settings_backup_path(path);
                 let bak_seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -74,8 +72,17 @@ pub fn write_json_atomic_with_backup(path: &std::path::Path, content: &str) -> s
 pub fn read_settings_map_with_fallback(
     path: &std::path::Path,
 ) -> Result<std::collections::HashMap<String, serde_json::Value>, String> {
+    read_json_with_fallback(path)
+}
+
+/// Reads `path`, falling back to its `.bak`. Only a file that never existed yields the default value;
+/// anything unreadable is an error, so callers don't overwrite data they failed to load.
+pub fn read_json_with_fallback<T: serde::de::DeserializeOwned + Default>(
+    path: &std::path::Path,
+) -> Result<T, String> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("settings.json");
     let bak_path = settings_backup_path(path);
-    let read_backup = || -> Result<std::collections::HashMap<String, serde_json::Value>, std::io::Error> {
+    let read_backup = || -> Result<T, std::io::Error> {
         let bak_content = retry_io(|| std::fs::read_to_string(&bak_path))?;
         serde_json::from_str(&bak_content)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
@@ -87,36 +94,36 @@ pub fn read_settings_map_with_fallback(
             Err(parse_err) => match read_backup() {
                 Ok(bak_map) => {
                     crate::diagnostics::log(&format!(
-                        "settings.json parse failed ({parse_err}); recovered from backup"
+                        "{name} parse failed ({parse_err}); recovered from backup"
                     ));
                     Ok(bak_map)
                 }
                 Err(bak_err) => Err(format!(
-                    "Failed to parse settings.json ({parse_err}) and backup recovery failed ({bak_err})"
+                    "Failed to parse {name} ({parse_err}) and backup recovery failed ({bak_err})"
                 )),
             },
         },
         Err(io_err) if io_err.kind() == std::io::ErrorKind::NotFound => match read_backup() {
             Ok(bak_map) => {
-                crate::diagnostics::log("settings.json missing; recovered from backup");
+                crate::diagnostics::log(&format!("{name} missing; recovered from backup"));
                 Ok(bak_map)
             }
             Err(bak_err) if bak_err.kind() == std::io::ErrorKind::NotFound => {
-                Ok(std::collections::HashMap::new())
+                Ok(T::default())
             }
             Err(bak_err) => Err(format!(
-                "settings.json missing and backup recovery failed ({bak_err})"
+                "{name} missing and backup recovery failed ({bak_err})"
             )),
         },
         Err(io_err) => match read_backup() {
             Ok(bak_map) => {
                 crate::diagnostics::log(&format!(
-                    "settings.json read failed ({io_err}); recovered from backup"
+                    "{name} read failed ({io_err}); recovered from backup"
                 ));
                 Ok(bak_map)
             }
             Err(bak_err) => Err(format!(
-                "Failed to read settings.json ({io_err}) and backup recovery failed ({bak_err})"
+                "Failed to read {name} ({io_err}) and backup recovery failed ({bak_err})"
             )),
         },
     }
@@ -259,6 +266,23 @@ mod tests {
 
         let recovered = read_settings_map_with_fallback(&path).unwrap();
         assert_eq!(recovered.get("fern-scale").and_then(|v| v.as_str()), Some("1.25"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn json_arrays_are_backed_up_and_recovered() {
+        use super::{read_json_with_fallback, write_json_atomic_with_backup};
+
+        let root = std::env::temp_dir().join(format!("fern-json-array-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("links.json");
+
+        assert_eq!(read_json_with_fallback::<Vec<u32>>(&path).unwrap(), Vec::<u32>::new());
+        write_json_atomic_with_backup(&path, "[1]").unwrap();
+        write_json_atomic_with_backup(&path, "[1,2]").unwrap();
+        std::fs::write(&path, "[1,").unwrap();
+        assert_eq!(read_json_with_fallback::<Vec<u32>>(&path).unwrap(), vec![1]);
 
         let _ = std::fs::remove_dir_all(&root);
     }

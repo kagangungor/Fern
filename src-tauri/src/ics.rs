@@ -39,20 +39,22 @@ fn links_path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|p| p.join(LINKS_FILE))
 }
 
+fn read_links(app: &AppHandle) -> Result<Vec<LinkMeta>, String> {
+    let path = links_path(app).ok_or_else(|| "No config folder available.".to_string())?;
+    crate::utils::read_json_with_fallback(&path)
+}
+
 pub fn list_links(app: &AppHandle) -> Vec<LinkMeta> {
-    links_path(app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    read_links(app).unwrap_or_else(|e| {
+        crate::diagnostics::log(&format!("Calendar links unavailable: {e}"));
+        Vec::new()
+    })
 }
 
 fn write_links(app: &AppHandle, links: &[LinkMeta]) -> Result<(), String> {
     let path = links_path(app).ok_or_else(|| "No config folder available.".to_string())?;
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     let json = serde_json::to_string(links).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+    crate::utils::write_json_atomic_with_backup(&path, &json).map_err(|e| e.to_string())
 }
 
 fn secret(id: &str) -> Result<keyring::Entry, String> {
@@ -534,7 +536,7 @@ pub async fn fetch_link(_app: &AppHandle, meta: &LinkMeta) -> Result<Vec<CalEven
 
 #[tauri::command]
 pub async fn ics_add_link(app: AppHandle, url: String, name: String) -> Result<calendar_sync::CalendarState, String> {
-    let mut links = list_links(&app);
+    let mut links = read_links(&app)?;
     if links.len() >= MAX_LINKS {
         return Err(format!("You can add up to {} calendar links.", MAX_LINKS));
     }
@@ -568,10 +570,10 @@ pub async fn ics_add_link(app: AppHandle, url: String, name: String) -> Result<c
 
 #[tauri::command]
 pub fn ics_remove_link(app: AppHandle, id: String) -> Result<calendar_sync::CalendarState, String> {
+    let links: Vec<LinkMeta> = read_links(&app)?.into_iter().filter(|l| l.id != id).collect();
     if let Ok(entry) = secret(&id) {
         let _ = entry.delete_credential();
     }
-    let links: Vec<LinkMeta> = list_links(&app).into_iter().filter(|l| l.id != id).collect();
     write_links(&app, &links)?;
     calendar_sync::drop_source(&app, &link_key(&id));
     Ok(calendar_sync::emit_state(&app))

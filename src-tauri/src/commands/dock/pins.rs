@@ -8,10 +8,8 @@ use crate::types::AppInfo;
 #[tauri::command]
 pub fn save_pinned_apps(app: AppHandle, apps: Vec<AppInfo>) -> Result<(), String> {
     let path = app.path().app_config_dir().map_err(|e| e.to_string())?.join("pinned_apps.json");
-    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let content = serde_json::to_string(&apps).map_err(|e| e.to_string())?;
-    std::fs::write(path, content).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::utils::write_json_atomic_with_backup(&path, &content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -31,8 +29,14 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
         }
     }
 
-    if let Ok(content) = std::fs::read_to_string(&path) {
-        if let Ok(apps) = serde_json::from_str(&content) { return apps; }
+    match crate::utils::read_json_with_fallback::<Option<Vec<AppInfo>>>(&path) {
+        Ok(Some(apps)) => return apps,
+        Ok(None) => {}
+        Err(e) => {
+            // The defaults below replace the file on the next pin change, so keep a copy of it.
+            crate::diagnostics::log(&format!("Dock pins unavailable: {e}"));
+            let _ = std::fs::copy(&path, path.with_extension("json.broken"));
+        }
     }
 
     vec![

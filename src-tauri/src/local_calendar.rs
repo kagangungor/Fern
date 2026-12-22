@@ -54,25 +54,25 @@ fn path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|p| p.join(FILE))
 }
 
-fn read_from(p: &Path) -> Store {
-    std::fs::read_to_string(p)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+fn read_from(p: &Path) -> Result<Store, String> {
+    crate::utils::read_json_with_fallback(p)
 }
 
 fn write_to(p: &Path, store: &Store) -> Result<(), String> {
-    if let Some(parent) = p.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
     let json = serde_json::to_string(store).map_err(|e| e.to_string())?;
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, p).map_err(|e| e.to_string())
+    crate::utils::write_json_atomic_with_backup(p, &json).map_err(|e| e.to_string())
 }
 
-fn read(app: &AppHandle) -> Store {
-    path(app).map(|p| read_from(&p)).unwrap_or_default()
+fn read(app: &AppHandle) -> Result<Store, String> {
+    let p = path(app).ok_or("No config folder")?;
+    read_from(&p)
+}
+
+fn read_or_empty(app: &AppHandle) -> Store {
+    read(app).unwrap_or_else(|e| {
+        crate::diagnostics::log(&format!("Local calendar unavailable: {e}"));
+        Store::default()
+    })
 }
 
 fn write(app: &AppHandle, store: &Store) -> Result<(), String> {
@@ -92,7 +92,7 @@ pub fn calendar_info() -> crate::calendar_sync::CalInfo {
 }
 
 pub fn cal_events(app: &AppHandle) -> Vec<CalEvent> {
-    read(app)
+    read_or_empty(app)
         .events
         .into_iter()
         .map(|e| CalEvent {
@@ -135,7 +135,7 @@ fn upsert_event(store: &mut Store, event: LocalEvent) -> Result<(), String> {
 #[tauri::command]
 pub fn local_event_save(app: AppHandle, event: LocalEvent) -> Result<(), String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = read(&app);
+    let mut store = read(&app)?;
     upsert_event(&mut store, event)?;
     write(&app, &store)?;
     crate::calendar_sync::emit_state(&app);
@@ -145,7 +145,7 @@ pub fn local_event_save(app: AppHandle, event: LocalEvent) -> Result<(), String>
 #[tauri::command]
 pub fn local_event_delete(app: AppHandle, id: String) -> Result<(), String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = read(&app);
+    let mut store = read(&app)?;
     store.events.retain(|e| e.id != id);
     write(&app, &store)?;
     crate::calendar_sync::emit_state(&app);
@@ -154,7 +154,7 @@ pub fn local_event_delete(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn todo_list(app: AppHandle) -> Vec<Todo> {
-    read(&app).todos
+    read_or_empty(&app).todos
 }
 
 fn save_todos(app: &AppHandle, store: &Store) -> Result<Vec<Todo>, String> {
@@ -181,7 +181,7 @@ fn push_todo(store: &mut Store, text: String, due: Option<i64>) -> Result<(), St
 #[tauri::command]
 pub fn todo_add(app: AppHandle, text: String, due: Option<i64>) -> Result<Vec<Todo>, String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = read(&app);
+    let mut store = read(&app)?;
     push_todo(&mut store, text, due)?;
     save_todos(&app, &store)
 }
@@ -189,7 +189,7 @@ pub fn todo_add(app: AppHandle, text: String, due: Option<i64>) -> Result<Vec<To
 #[tauri::command]
 pub fn todo_set_done(app: AppHandle, id: String, done: bool) -> Result<Vec<Todo>, String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = read(&app);
+    let mut store = read(&app)?;
     if let Some(todo) = store.todos.iter_mut().find(|t| t.id == id) {
         todo.done = done;
     }
@@ -199,7 +199,7 @@ pub fn todo_set_done(app: AppHandle, id: String, done: bool) -> Result<Vec<Todo>
 #[tauri::command]
 pub fn todo_delete(app: AppHandle, id: String) -> Result<Vec<Todo>, String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = read(&app);
+    let mut store = read(&app)?;
     store.todos.retain(|t| t.id != id);
     save_todos(&app, &store)
 }
@@ -207,7 +207,7 @@ pub fn todo_delete(app: AppHandle, id: String) -> Result<Vec<Todo>, String> {
 #[tauri::command]
 pub fn todo_clear_done(app: AppHandle) -> Result<Vec<Todo>, String> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut store = read(&app);
+    let mut store = read(&app)?;
     store.todos.retain(|t| !t.done);
     save_todos(&app, &store)
 }
@@ -299,16 +299,21 @@ mod tests {
         push_todo(&mut store, "Write docs".to_string(), None).unwrap();
         write_to(&p, &store).unwrap();
 
-        let mut loaded = read_from(&p);
+        let mut loaded = read_from(&p).unwrap();
         assert_eq!(loaded.todos.len(), 2);
         assert_eq!(loaded.todos[0].text, "Ship feature");
         loaded.todos[0].done = true;
         loaded.todos.retain(|t| !t.done);
         write_to(&p, &loaded).unwrap();
 
-        let reloaded = read_from(&p);
+        let reloaded = read_from(&p).unwrap();
         assert_eq!(reloaded.todos.len(), 1);
         assert_eq!(reloaded.todos[0].text, "Write docs");
+
+        std::fs::write(&p, "{broken").unwrap();
+        assert_eq!(read_from(&p).unwrap().todos.len(), 2);
+        std::fs::remove_file(crate::utils::settings_backup_path(&p)).unwrap();
+        assert!(read_from(&p).is_err());
 
         if let Some(parent) = p.parent() {
             let _ = std::fs::remove_dir_all(parent);
