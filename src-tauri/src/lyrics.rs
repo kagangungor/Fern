@@ -133,7 +133,7 @@ fn parse_timestamp(tag: &str) -> Option<u64> {
         } else if ms_str.len() == 2 {
             ms_str.parse::<u64>().ok()? * 10
         } else if ms_str.len() >= 3 {
-            ms_str[..3].parse::<u64>().ok()?
+            ms_str.get(..3)?.parse::<u64>().ok()?
         } else {
             0
         }
@@ -512,6 +512,12 @@ mod urlencoding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_timestamp_is_skipped_without_panicking() {
+        assert_eq!(parse_timestamp("00:10.12ş"), None);
+        assert_eq!(parse_timestamp("00:10.123"), Some(10_123));
+    }
 
     fn make_item(
         track: &str,
