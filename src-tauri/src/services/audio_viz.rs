@@ -5,39 +5,12 @@ use crate::state::*;
 
 static AUDIO_CAPTURE_REFUSED: AtomicBool = AtomicBool::new(false);
 
-fn consent_value(subkey: &str) -> Option<String> {
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
-    let key: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
-    let name: Vec<u16> = "Value".encode_utf16().chain(Some(0)).collect();
-    let mut buf = [0u16; 32];
-    let mut len = (buf.len() * 2) as u32;
-    // SAFETY: `key` and `name` are NUL-terminated UTF-16 and `buf` byte length is passed in `len` to `RegGetValueW`.
-    let status = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut len))
-    };
-    if status != ERROR_SUCCESS { return None; }
-    let n = (len as usize / 2).saturating_sub(1);
-    Some(String::from_utf16_lossy(&buf[..n]))
-}
-
-fn microphone_blocked() -> bool {
-    const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
-    if consent_value(BASE).as_deref() == Some("Deny") { return true; }
-    std::env::current_exe().ok().is_some_and(|exe| {
-        let app_key = exe.to_string_lossy().replace('\\', "#");
-        consent_value(&format!("{BASE}\\NonPackaged\\{app_key}")).as_deref() == Some("Deny")
-    })
-}
-
 fn audio_visualization_wanted(app: &AppHandle) -> bool {
     let setting = crate::utils::get_setting_str(app, "fern-media-visualizer-enabled")
         .or_else(|| crate::utils::get_setting_str(app, "fern-visualizer-enabled"));
     ANY_MEDIA_PLAYING.load(Ordering::Relaxed)
         && setting.as_deref() != Some("false")
         && !AUDIO_CAPTURE_REFUSED.load(Ordering::Relaxed)
-        && !microphone_blocked()
 }
 
 // SAFETY: Caller must pass a non-null `WAVEFORMATEX` pointer from `GetMixFormat`; `SubFormat` is read unaligned only when `cbSize >= 22`.
@@ -71,6 +44,9 @@ fn decode_audio_frame(frame_bytes: &[u8], channels: usize, bytes_per_sample: usi
             if f.is_finite() { (f as f64).clamp(-1.0, 1.0) } else { 0.0 }
         } else if !is_float && bytes_per_sample == 2 {
             (i16::from_le_bytes([s[0], s[1]]) as f64) / 32768.0
+        } else if !is_float && bytes_per_sample == 3 {
+            let raw = ((s[0] as i32) | ((s[1] as i32) << 8) | ((s[2] as i32) << 16)) << 8 >> 8;
+            (raw as f64) / 8_388_608.0
         } else if !is_float && bytes_per_sample == 4 {
             (i32::from_le_bytes([s[0], s[1], s[2], s[3]]) as f64) / 2147483648.0
         } else {
@@ -85,7 +61,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
     std::thread::spawn(move || {
         use windows::Win32::Media::Audio::{
             IMMDeviceEnumerator, IMMDevice, IAudioClient, IAudioCaptureClient,
-            eRender, eConsole, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+            eRender, eConsole, eMultimedia, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
         };
         use windows::Win32::System::Com::{
             CoInitializeEx, CoTaskMemFree,
@@ -100,6 +76,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
             let mut prev_values = [0.1f32; NUM_BANDS];
 
             let mut failures = 0u32;
+            let mut last_logged_error: Option<String> = None;
             loop {
                 if !audio_visualization_wanted(&app_handle) {
                     std::thread::sleep(crate::memory_saver::poll_interval(std::time::Duration::from_millis(1000)));
@@ -110,7 +87,9 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                         CoCreateInstance(&windows::Win32::Media::Audio::MMDeviceEnumerator, None, CLSCTX_ALL)
                             .map_err(|e| format!("CoCreateInstance failed: {:?}", e))?;
 
-                    let device: IMMDevice = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)
+                    let device: IMMDevice = enumerator
+                        .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                        .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eConsole))
                         .map_err(|e| format!("GetDefaultAudioEndpoint failed: {:?}", e))?;
 
                     // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
@@ -141,7 +120,7 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
 
                     if channels == 0
                         || (is_float && bits_per_sample != 32)
-                        || (!is_float && bits_per_sample != 16 && bits_per_sample != 32)
+                        || (!is_float && bits_per_sample != 16 && bits_per_sample != 24 && bits_per_sample != 32)
                     {
                         return Err(format!(
                             "Invalid audio format: channels={}, bits={}, float={}",
@@ -188,7 +167,10 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
 
                         if last_device_check.elapsed().as_secs() >= 2 {
                             last_device_check = std::time::Instant::now();
-                            if let Ok(new_device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
+                            if let Ok(new_device) = enumerator
+                                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                                .or_else(|_| enumerator.GetDefaultAudioEndpoint(eRender, eConsole))
+                            {
                                 if let Ok(new_id) = new_device.GetId() {
                                     // SAFETY: `IMMDevice::GetId` returns a COM-allocated NUL-terminated UTF-16 string.
                                     let new_str = crate::utils::pwstr_to_string_and_free(new_id);
@@ -328,7 +310,12 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
                     if e.contains("0x80070005") {
                         AUDIO_CAPTURE_REFUSED.store(true, Ordering::Relaxed);
                         crate::diagnostics::log("audio visualizer: Windows refused the capture stream, not retrying this session");
+                    } else if e != "Default device changed" && last_logged_error.as_deref() != Some(e.as_str()) {
+                        crate::diagnostics::log(&format!("audio visualizer: {e}"));
+                        last_logged_error = Some(e.clone());
                     }
+                } else {
+                    last_logged_error = None;
                 }
                 failures = match &result {
                     Err(e) if e.contains(" failed") => (failures + 1).min(8),
@@ -361,6 +348,12 @@ mod tests {
         // Mono 16-bit PCM half-scale negative (-16384 -> -0.5)
         let pcm16 = (-16384i16).to_le_bytes();
         assert!((decode_audio_frame(&pcm16, 1, 2, false) - (-0.5)).abs() < 1e-6);
+
+        // Mono 24-bit PCM half-scale positive (+4194304 -> +0.5) and negative (-4194304 -> -0.5)
+        let pcm24_pos = [0x00u8, 0x00, 0x40];
+        assert!((decode_audio_frame(&pcm24_pos, 1, 3, false) - 0.5).abs() < 1e-6);
+        let pcm24_neg = [0x00u8, 0x00, 0xC0];
+        assert!((decode_audio_frame(&pcm24_neg, 1, 3, false) - (-0.5)).abs() < 1e-6);
 
         // Mono 32-bit PCM half-scale positive
         let pcm32 = (i32::MAX / 2).to_le_bytes();
