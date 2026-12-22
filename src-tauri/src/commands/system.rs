@@ -328,10 +328,29 @@ pub async fn get_ping_ms(app: AppHandle) -> Option<u32> {
     .flatten()
 }
 
+/// Every notch window polls these metrics, so calls this close together share one reading.
+const METRIC_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1000);
+
+struct MetricSample<C, R> {
+    at: std::time::Instant,
+    counters: C,
+    result: R,
+}
+
+fn recent_result<C, R: Copy>(last: &Option<MetricSample<C, R>>, now: std::time::Instant) -> Option<R> {
+    last.as_ref()
+        .filter(|s| now.saturating_duration_since(s.at) < METRIC_MIN_INTERVAL)
+        .map(|s| s.result)
+}
+
 #[tauri::command]
 pub fn get_cpu_usage() -> Result<u32, String> {
-    static LAST_TIMES: std::sync::OnceLock<std::sync::Mutex<(u64, u64, u64)>> = std::sync::OnceLock::new();
-    let lock = LAST_TIMES.get_or_init(|| std::sync::Mutex::new((0, 0, 0)));
+    static LAST: std::sync::Mutex<Option<MetricSample<(u64, u64, u64), u32>>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    if let Some(usage) = recent_result(&last, now) {
+        return Ok(usage);
+    }
 
     // SAFETY: `idle`, `kernel`, and `user` are valid stack-allocated `FILETIME` out-parameters.
     unsafe {
@@ -347,9 +366,9 @@ pub fn get_cpu_usage() -> Result<u32, String> {
             ((user.dwHighDateTime as u64) << 32) | user.dwLowDateTime as u64,
         );
 
-        let mut prev = lock.lock().unwrap_or_else(|e| e.into_inner());
-        let usage = compute_cpu_usage_percent(*prev, curr);
-        *prev = curr;
+        let prev = last.as_ref().map(|s| s.counters).unwrap_or_default();
+        let usage = compute_cpu_usage_percent(prev, curr);
+        *last = Some(MetricSample { at: now, counters: curr, result: usage });
         Ok(usage)
     }
 }
@@ -485,11 +504,20 @@ fn compute_rate_per_sec(prev_bytes: u64, curr_bytes: u64, elapsed_ms: u64) -> u6
     ((delta as u128 * 1000) / elapsed_ms.max(1) as u128) as u64
 }
 
+/// `GetIfTable2` repeats an adapter's counters on every filter driver and VPN tunnel above it.
+/// Flag bits: 0 = HardwareInterface, 1 = FilterInterface.
+fn is_physical_interface(flags: u8) -> bool {
+    flags & 0b11 == 0b01
+}
+
 #[tauri::command]
 pub fn get_network_speed() -> Result<(u64, u64), String> {
-    static LAST_SAMPLE: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, u64, u64)>>> =
-        std::sync::OnceLock::new();
-    let lock = LAST_SAMPLE.get_or_init(|| std::sync::Mutex::new(None));
+    static LAST: std::sync::Mutex<Option<MetricSample<(u64, u64), (u64, u64)>>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    if let Some(speed) = recent_result(&last, now) {
+        return Ok(speed);
+    }
 
     let (mut total_in, mut total_out) = (0u64, 0u64);
     // SAFETY: `table_ptr` is checked non-null after `GetIfTable2` succeeds, indexed up to `NumEntries`, and freed via `FreeMibTable`.
@@ -501,6 +529,9 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
             let rows = std::ptr::addr_of!((*table_ptr).Table).cast::<windows::Win32::NetworkManagement::IpHelper::MIB_IF_ROW2>();
             for i in 0..num_entries {
                 let row = &*rows.add(i);
+                if !is_physical_interface(row.InterfaceAndOperStatusFlags._bitfield) {
+                    continue;
+                }
                 total_in = total_in.saturating_add(row.InOctets);
                 total_out = total_out.saturating_add(row.OutOctets);
             }
@@ -508,18 +539,16 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
         }
     }
 
-    let now = std::time::Instant::now();
-    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let result = if let Some((last_time, prev_sent, prev_recv)) = *guard {
-        let elapsed_ms = now.saturating_duration_since(last_time).as_millis().max(1) as u64;
+    let result = if let Some(prev) = last.as_ref() {
+        let elapsed_ms = now.saturating_duration_since(prev.at).as_millis().max(1) as u64;
         (
-            compute_rate_per_sec(prev_sent, total_out, elapsed_ms),
-            compute_rate_per_sec(prev_recv, total_in, elapsed_ms),
+            compute_rate_per_sec(prev.counters.0, total_out, elapsed_ms),
+            compute_rate_per_sec(prev.counters.1, total_in, elapsed_ms),
         )
     } else {
         (0, 0)
     };
-    *guard = Some((now, total_out, total_in));
+    *last = Some(MetricSample { at: now, counters: (total_out, total_in), result });
 
     Ok(result)
 }
@@ -650,6 +679,23 @@ mod metrics_tests {
         assert_eq!(compute_rate_per_sec(1000, 500, 1000), 0);
         assert_eq!(compute_rate_per_sec(0, 2048, 0), 2_048_000);
         assert_eq!(compute_rate_per_sec(1000, 6000, 500), 10_000);
+    }
+
+    #[test]
+    fn metric_calls_close_together_share_one_result() {
+        let at = std::time::Instant::now();
+        let last = Some(MetricSample { at, counters: (), result: 42u32 });
+        assert_eq!(recent_result(&last, at + std::time::Duration::from_millis(2)), Some(42));
+        assert_eq!(recent_result(&last, at + METRIC_MIN_INTERVAL), None);
+        assert_eq!(recent_result::<(), u32>(&None, at), None);
+    }
+
+    #[test]
+    fn only_physical_interfaces_count_towards_network_speed() {
+        assert!(is_physical_interface(0b0000_0101));
+        assert!(!is_physical_interface(0b0000_0010));
+        assert!(!is_physical_interface(0b0000_0011));
+        assert!(!is_physical_interface(0));
     }
 
     #[test]
