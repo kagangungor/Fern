@@ -142,16 +142,14 @@ pub(crate) fn should_pause_mouse_hook(
     ) && !any_panel_still_visible
 }
 
-pub fn sync_input_hooks(app: &AppHandle, pause_keyboard: bool, pause_mouse: bool) {
+pub fn sync_input_hooks(pause_keyboard: bool, pause_mouse: bool) {
     if KB_HOOK_PAUSED.swap(pause_keyboard, Ordering::SeqCst) != pause_keyboard {
         crate::diagnostics::log(if pause_keyboard {
             "direct_flip: keyboard hook paused"
         } else {
             "direct_flip: keyboard hook resumed"
         });
-        let _ = app.run_on_main_thread(move || {
-            crate::services::set_keyboard_hook_paused(pause_keyboard);
-        });
+        crate::services::set_keyboard_hook_paused(pause_keyboard);
     }
     if MOUSE_HOOK_PAUSED.swap(pause_mouse, Ordering::SeqCst) != pause_mouse {
         crate::diagnostics::log(if pause_mouse {
@@ -210,7 +208,7 @@ pub fn sync_window(win: &WebviewWindow, label: &str, should_hide: bool) {
 /// Restores all windows currently hidden by Direct-Flip protection (e.g. when the user disables
 /// the setting or during cleanup).
 pub fn restore_all(app: &AppHandle) {
-    sync_input_hooks(app, false, false);
+    sync_input_hooks(false, false);
     let labels: Vec<String> = hidden_windows()
         .lock()
         .ok()

@@ -626,7 +626,7 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                         dock_busy,
                         any_panel_still_visible,
                     );
-                    crate::direct_flip::sync_input_hooks(&handle_visibility, pause_kb, pause_mouse);
+                    crate::direct_flip::sync_input_hooks(pause_kb, pause_mouse);
 
                     crate::memory_saver::set_fullscreen_relaxed(any_real_fullscreen);
                 }

@@ -9,7 +9,9 @@ use crate::utils::*;
 use super::mouse_hit::{CAPTURE_RECHECK, now_ms};
 
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
-static KEYBOARD_HOOK: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static KEYBOARD_HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static KEYBOARD_HOOK_PAUSED: AtomicBool = AtomicBool::new(false);
+const KEYBOARD_HOOK_SYNC: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 11;
 
 /// Whether a HUD overlay is enabled. When it's off, its keys and the native flyout stay with Windows.
 pub(super) fn overlay_enabled(app: &AppHandle, key: &str) -> bool {
@@ -40,20 +42,49 @@ pub(super) static COVERS_DIRTY: AtomicBool = AtomicBool::new(true);
 /// Unassigned virtual key used as the mask key (see send_start_menu_mask).
 const MASK_VK: u16 = 0xE8;
 
-pub fn setup_keyboard_hook(app: AppHandle) -> Option<windows::Win32::UI::WindowsAndMessaging::HHOOK> {
+/// Runs `WH_KEYBOARD_LL` on its own thread: Windows holds every key press until the hook returns, so
+/// it must not share the main thread with commands and window work.
+pub fn setup_keyboard_hook(app: AppHandle) {
     let _ = KEYBOARD_HOOK_APP_HANDLE.set(app);
-    // SAFETY: Installs a global `WH_KEYBOARD_LL` hook backed by the main thread's message loop.
-    unsafe {
-        match windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExA(windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0) {
-            Ok(h) => {
-                KEYBOARD_HOOK.store(h.0 as isize, Ordering::SeqCst);
-                Some(h)
+    // SAFETY: Dedicated Win32 message-loop thread installing/uninstalling `WH_KEYBOARD_LL` on itself.
+    let spawned = std::thread::Builder::new().name("keyboard-hook".into()).spawn(|| unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, GetMessageW, PeekMessageW, SetWindowsHookExW, TranslateMessage,
+            UnhookWindowsHookEx, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_USER,
+        };
+        let mut hook = None;
+        let mut sync = || {
+            let paused = KEYBOARD_HOOK_PAUSED.load(Ordering::SeqCst);
+            if paused == hook.is_none() {
+                return;
             }
-            Err(e) => {
-                crate::diagnostics::log(&format!("keyboard hook install failed: {e}"));
-                None
+            reset_win_key_state();
+            if let Some(current) = hook.take() {
+                let _ = UnhookWindowsHookEx(current);
+            } else {
+                hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)
+                    .inspect_err(|e| crate::diagnostics::log(&format!("keyboard hook install failed: {e}")))
+                    .ok();
             }
+        };
+        let mut msg = MSG::default();
+        let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        KEYBOARD_HOOK_THREAD.store(
+            windows::Win32::System::Threading::GetCurrentThreadId(),
+            Ordering::SeqCst,
+        );
+        sync();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            if msg.hwnd.is_invalid() && msg.message == KEYBOARD_HOOK_SYNC {
+                sync();
+                continue;
+            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
+    });
+    if let Err(e) = spawned {
+        crate::diagnostics::log(&format!("keyboard hook thread failed: {e}"));
     }
 }
 
@@ -64,24 +95,19 @@ fn reset_win_key_state() {
     WIN_COMBO_USED.store(false, Ordering::Relaxed);
 }
 
-/// Pauses or resumes the low-level keyboard hook (`WH_KEYBOARD_LL`).
-/// Must run on the main thread, which owns the hook's message loop.
+/// Pauses or resumes the low-level keyboard hook (`WH_KEYBOARD_LL`). Callable from any thread.
 pub fn set_keyboard_hook_paused(paused: bool) {
-    if paused {
-        let hook = KEYBOARD_HOOK.swap(0, Ordering::SeqCst);
-        if hook != 0 {
-            // SAFETY: `hook` was atomically swapped out of `KEYBOARD_HOOK`, so it is unhooked at most once.
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(
-                    windows::Win32::UI::WindowsAndMessaging::HHOOK(hook as *mut _),
-                );
-            }
-        }
-        reset_win_key_state();
-    } else if KEYBOARD_HOOK.load(Ordering::SeqCst) == 0 {
-        if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
-            reset_win_key_state();
-            let _ = setup_keyboard_hook(app);
+    KEYBOARD_HOOK_PAUSED.store(paused, Ordering::SeqCst);
+    let thread = KEYBOARD_HOOK_THREAD.load(Ordering::SeqCst);
+    if thread != 0 {
+        // SAFETY: `thread` is the Win32 thread ID of the message-pumping `keyboard-hook` thread.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                thread,
+                KEYBOARD_HOOK_SYNC,
+                windows::Win32::Foundation::WPARAM(0),
+                windows::Win32::Foundation::LPARAM(0),
+            );
         }
     }
 }
@@ -185,7 +211,8 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: windows::Win32::
                         if !WIN_B_HELD.swap(true, Ordering::Relaxed) {
                             send_start_menu_mask();
                             if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
-                                crate::commands::open_tray_window(app);
+                                // Reads window state through the main thread, so don't hold the key for it.
+                                std::thread::spawn(move || crate::commands::open_tray_window(app));
                             }
                         }
                         return windows::Win32::Foundation::LRESULT(1);

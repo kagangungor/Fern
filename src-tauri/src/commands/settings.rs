@@ -94,7 +94,7 @@ fn apply_setting_side_effects(
     if changed_keys.contains(&"fern-direct-flip-pause-hooks")
         && !crate::direct_flip::is_pause_hooks_enabled(app)
     {
-        crate::direct_flip::sync_input_hooks(app, false, false);
+        crate::direct_flip::sync_input_hooks(false, false);
     }
 
     if changed_keys.iter().any(|k| matches!(
