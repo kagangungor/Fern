@@ -18,6 +18,8 @@ const CHECK_TIMEOUT_SECS: u64 = 60;
 const MIN_AUTO_INSTALL_AGE_SECS: i64 = 24 * 60 * 60;
 /// Minimum time before auto-install retries a version whose installer was already launched.
 const AUTO_INSTALL_RETRY_SECS: i64 = 24 * 60 * 60;
+/// A download that receives nothing for this long is given up on.
+const DOWNLOAD_STALL_SECS: u64 = 60;
 const STATE_FILE: &str = "update-state.json";
 const RELEASES_API: &str = "https://api.github.com/repos/kagangungor/Fern/releases?per_page=10";
 const RELEASES_PAGE: &str = "https://github.com/kagangungor/Fern/releases/latest";
@@ -264,6 +266,22 @@ fn install_needs_unavailable_elevation() -> bool {
     crate::uninstall_registry::install_scope(&dir) == Some(true) && !crate::native_uninstall::is_elevated()
 }
 
+/// Runs `work` until it finishes, or returns `None` once `progress` stands still for `limit`.
+async fn until_stalled<T>(work: impl std::future::Future<Output = T>, progress: &AtomicU64, limit: Duration) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    let mut seen = progress.load(Ordering::Relaxed);
+    loop {
+        if let Ok(done) = tokio::time::timeout(limit, work.as_mut()).await {
+            return Some(done);
+        }
+        let now = progress.load(Ordering::Relaxed);
+        if now == seen {
+            return None;
+        }
+        seen = now;
+    }
+}
+
 async fn install_inner(app: &AppHandle) -> Result<(), String> {
     // Hold the check lock so a concurrent check cannot mutate state mid-install.
     let _guard = CHECK_LOCK.lock().await;
@@ -283,24 +301,19 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
 
-    let update = updater
-        .check()
+    let update = tokio::time::timeout(Duration::from_secs(CHECK_TIMEOUT_SECS), updater.check())
         .await
+        .map_err(|_| "update check timed out".to_string())?
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "no update available".to_string())?;
 
     let _ = app.emit("auto-update-status", serde_json::json!({ "status": "downloading", "progress": 0 }));
 
-    let mut state = read_state(app);
-    state.last_install_attempt = now_secs();
-    state.last_install_version = update.version.clone();
-    write_state(app, &state);
-
     let progress_handle = app.clone();
     let downloaded = Arc::new(AtomicU64::new(0));
     let downloaded_cb = downloaded.clone();
-    update
-        .download_and_install(
+    let download = update
+        .download(
             move |chunk_len, total| {
                 let current = downloaded_cb.fetch_add(chunk_len as u64, Ordering::Relaxed) + chunk_len as u64;
                 if let Some(total) = total {
@@ -314,11 +327,21 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
                 }
             },
             || {},
-        )
+        );
+    let installer = until_stalled(download, &downloaded, Duration::from_secs(DOWNLOAD_STALL_SECS))
         .await
+        .ok_or("the update download stalled")?
         .map_err(|e| e.to_string())?;
 
-    // Windows: `download_and_install` launches the installer and exits inside
+    // Recorded only now, so a failed download can be retried on the next start.
+    let mut state = read_state(app);
+    state.last_install_attempt = now_secs();
+    state.last_install_version = update.version.clone();
+    write_state(app, &state);
+
+    update.install(installer).map_err(|e| e.to_string())?;
+
+    // Windows: `install` launches the installer and exits inside
     // the plugin, so this is only reached on other platforms.
     #[cfg(not(windows))]
     {
@@ -473,10 +496,30 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        days_from_civil, is_installed_dir, next_periodic_delay, parse_rfc3339_utc,
+        days_from_civil, is_installed_dir, next_periodic_delay, parse_rfc3339_utc, until_stalled,
         CHECK_INTERVAL_SECS, PERIODIC_JITTER_MAX_SECS,
     };
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
+
+    #[test]
+    fn only_a_download_without_progress_counts_as_stalled() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let limit = Duration::from_millis(200);
+        runtime.block_on(async {
+            let progress = AtomicU64::new(0);
+            assert_eq!(until_stalled(std::future::pending::<()>(), &progress, limit).await, None);
+
+            let slow_but_moving = async {
+                for _ in 0..10 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    progress.fetch_add(1, Ordering::Relaxed);
+                }
+                7
+            };
+            assert_eq!(until_stalled(slow_but_moving, &progress, limit).await, Some(7));
+        });
+    }
 
     #[test]
     fn periodic_check_interval_is_three_hours_with_bounded_jitter() {
