@@ -18,14 +18,18 @@ pub(super) fn spawn_brightness_worker(handle_brightness: AppHandle) {
                 .and_then(|t| t.trim().parse::<u32>().ok())
                 .map(|v| v.min(100))
         };
-        let mut last_brightness = match first.ok().and_then(|res| res.first().map(|b| b.current_brightness as u32)) { Some(v) => v, None => saved_brightness.unwrap_or(50) };
-        CURRENT_BRIGHTNESS.store(last_brightness, Ordering::Relaxed);
+        let initial_brightness = match first.ok().and_then(|res| res.first().map(|b| b.current_brightness as u32)) { Some(v) => v, None => saved_brightness.unwrap_or(50) };
+        CURRENT_BRIGHTNESS.store(initial_brightness, Ordering::Relaxed);
+        let _ = handle_brightness.emit("brightness-sync", BrightnessChangeEvent { brightness: initial_brightness });
         loop {
             if get_now_ms() - LAST_BRIGHTNESS_CHANGE.load(Ordering::Relaxed) < 2000 { std::thread::sleep(std::time::Duration::from_millis(500)); continue; }
             if let Ok(results) = wmi_con.query::<WmiMonitorBrightness>() {
                 if let Some(b) = results.first() {
                     let brightness = b.current_brightness as u32;
-                    if brightness != last_brightness { last_brightness = brightness; CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed); let _ = handle_brightness.emit("brightness-change", BrightnessChangeEvent { brightness }); }
+                    if brightness != CURRENT_BRIGHTNESS.load(Ordering::Relaxed) {
+                        CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed);
+                        let _ = handle_brightness.emit("brightness-change", BrightnessChangeEvent { brightness });
+                    }
                 }
             }
             std::thread::sleep(crate::memory_saver::poll_interval(std::time::Duration::from_millis(poll)));

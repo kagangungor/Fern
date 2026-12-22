@@ -197,13 +197,17 @@ function OverlayApp() {
       }
     });
 
-    const brightPromise = listen("brightness-change", (event: any) => {
-      if (splashActiveRef.current || !brightnessOverlayEnabled) return;
-      invoke("hide_native_osd");
+    const brightPromise = listen<{ brightness: number }>("brightness-change", (event) => {
       const { brightness: newBrightness } = event.payload;
       setBrightness(newBrightness);
+      if (splashActiveRef.current || !brightnessOverlayEnabled) return;
+      invoke("hide_native_osd");
       setMode("brightness");
       resetHideTimeout();
+    });
+
+    const brightSyncPromise = listen<{ brightness: number }>("brightness-sync", (event) => {
+      setBrightness(event.payload.brightness);
     });
 
     const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
@@ -266,6 +270,7 @@ function OverlayApp() {
       volPromise.then((fn) => fn());
       volEdgePromise.then((fn) => fn());
       brightPromise.then((fn) => fn());
+      brightSyncPromise.then((fn) => fn());
       brightEdgePromise.then((fn) => fn());
       autoUpdatePromise.then((fn) => fn());
       settingsResetPromise.then((fn) => fn());
