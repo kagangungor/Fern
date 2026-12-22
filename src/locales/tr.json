@@ -913,6 +913,8 @@
   "ai.removeImage": "Görseli kaldır",
   "ai.captureScreen": "Ekran görüntüsü yakala",
   "ai.captureTooltip": "Sol tık: Aktif ekran · Sağ tık: Son aktif pencere",
+  "ai.snipRegion": "Ekrandan bölge seç",
+  "ai.snipTooltip": "Ekrandan bölge seç (İptal için Esc)",
   "ai.setup.toggle": "Hızlı kurulum ve anahtarlar",
   "ai.setup.title": "{provider} Kurulumu",
   "ai.setup.keyPlaceholder": "{provider} API anahtarını yapıştırın…",

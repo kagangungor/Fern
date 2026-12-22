@@ -913,6 +913,8 @@
   "ai.removeImage": "Remove image",
   "ai.captureScreen": "Capture screen",
   "ai.captureTooltip": "Left click: Active screen · Right click: Last active window",
+  "ai.snipRegion": "Select screen region",
+  "ai.snipTooltip": "Select screen region (Esc to cancel)",
   "ai.setup.toggle": "Quick setup & keys",
   "ai.setup.title": "{provider} Setup",
   "ai.setup.keyPlaceholder": "Paste {provider} API key…",

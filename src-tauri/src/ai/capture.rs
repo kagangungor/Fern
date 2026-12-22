@@ -22,12 +22,12 @@ const MIN_WINDOW_DIM: i32 = 100;
 
 /// RAII guard that excludes the main Notch window from screen/window capture
 /// and unconditionally restores `WDA_NONE` on drop.
-struct NotchExclusionGuard {
+pub(super) struct NotchExclusionGuard {
     hwnd: Option<HWND>,
 }
 
 impl NotchExclusionGuard {
-    fn acquire(app: &tauri::AppHandle) -> Self {
+    pub(super) fn acquire(app: &tauri::AppHandle) -> Self {
         let hwnd = app
             .get_webview_window("main")
             .and_then(|win| win.hwnd().ok())

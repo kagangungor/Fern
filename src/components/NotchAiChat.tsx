@@ -124,6 +124,7 @@ export function NotchAiChat({
     addImages,
     removeImage,
     captureScreen,
+    snipRegion,
     capturing,
     busy,
     provider,
@@ -759,6 +760,7 @@ export function NotchAiChat({
           onRemoveImage={removeImage}
           onCaptureScreen={() => void captureScreen("screen")}
           onCaptureContextMenu={handleCaptureContextMenu}
+          onSnipRegion={() => void snipRegion()}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onDragEnter={handleDragEnter}

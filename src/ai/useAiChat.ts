@@ -344,6 +344,27 @@ export function useAiChat() {
     }
   }, []);
 
+  const snipRegion = useCallback(async () => {
+    if (capturingRef.current) return;
+    if (imagesRef.current.length >= AI_MAX_IMAGES) {
+      setError("image-limit");
+      return;
+    }
+
+    setCapturing(true);
+    setError(null);
+    try {
+      const dataUrl = await invoke<string | null>("ai_snip_region");
+      if (!dataUrl) return;
+      const img = dataUrlToAiImage(dataUrl, "snip.jpg");
+      setImages((prev) => [...prev, img].slice(0, AI_MAX_IMAGES));
+    } catch (err) {
+      setError(errorToString(err));
+    } finally {
+      setCapturing(false);
+    }
+  }, []);
+
   const dispatchAsk = useCallback(
     async (
       baseHistory: AiChatMessage[],
@@ -507,6 +528,7 @@ export function useAiChat() {
     addImages,
     removeImage,
     captureScreen,
+    snipRegion,
     capturing,
     busy,
     provider,

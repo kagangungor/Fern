@@ -3,6 +3,7 @@ pub mod cli;
 pub mod models;
 pub mod providers;
 pub mod secrets;
+pub mod snip;
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -406,6 +407,13 @@ pub async fn ai_capture_screen(app: AppHandle, mode: Option<String>) -> Result<S
     tokio::task::spawn_blocking(move || capture::capture_for_ai(&app, &effective_mode))
         .await
         .map_err(|e| format!("Screen capture task failed: {}", e))?
+}
+
+#[tauri::command]
+pub async fn ai_snip_region(app: AppHandle) -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(move || snip::capture_snip_for_ai(&app))
+        .await
+        .map_err(|e| format!("Region snip task failed: {}", e))?
 }
 
 #[tauri::command]

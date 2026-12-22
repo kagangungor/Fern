@@ -6,7 +6,7 @@ import type {
   MouseEvent,
   RefObject,
 } from "react";
-import { ArrowUp, Camera, ImagePlus, Square, X } from "lucide-react";
+import { ArrowUp, Camera, Crop, ImagePlus, Square, X } from "lucide-react";
 import { imageFilesFrom } from "../aiImage";
 import { aiProviderLabel, type AiImage, type AiProviderId } from "../types";
 import type { TipFn, TrFn } from "./AiHeader";
@@ -31,6 +31,7 @@ interface AiComposerProps {
   onRemoveImage: (id: string) => void;
   onCaptureScreen: () => void;
   onCaptureContextMenu: (e: MouseEvent<HTMLButtonElement>) => void;
+  onSnipRegion: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => void;
   onDragEnter: (e: DragEvent<HTMLDivElement>) => void;
@@ -64,6 +65,7 @@ export function AiComposer({
   onRemoveImage,
   onCaptureScreen,
   onCaptureContextMenu,
+  onSnipRegion,
   onKeyDown,
   onPaste,
   onDragEnter,
@@ -153,6 +155,16 @@ export function AiComposer({
             aria-label={tr("ai.captureScreen", "Capture screen")}
           >
             <Camera size={14} />
+          </button>
+          <button
+            type="button"
+            className={`ai-composer-btn${capturing ? " capturing" : ""}`}
+            disabled={busy || capturing || atImageLimit}
+            onClick={onSnipRegion}
+            {...tip(tr("ai.snipTooltip", "Select screen region"))}
+            aria-label={tr("ai.snipRegion", "Select screen region")}
+          >
+            <Crop size={14} />
           </button>
         </div>
 

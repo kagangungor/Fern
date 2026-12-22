@@ -372,6 +372,7 @@ fn main() {
             ai::ai_set_key,
             ai::ai_delete_key,
             ai::ai_capture_screen,
+            ai::ai_snip_region,
             ai::ai_warm,
             ai::ai_open_console
         ])
