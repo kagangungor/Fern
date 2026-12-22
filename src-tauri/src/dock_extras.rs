@@ -9,7 +9,16 @@ pub struct RecycleBinStatus {
 }
 
 #[tauri::command]
-pub fn get_recycle_bin_status() -> Result<RecycleBinStatus, String> {
+pub async fn get_recycle_bin_status() -> Result<RecycleBinStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let _com = crate::utils::ComGuard::sta();
+        get_recycle_bin_status_blocking()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn get_recycle_bin_status_blocking() -> Result<RecycleBinStatus, String> {
     // SAFETY: `info` is a stack-owned `SHQUERYRBINFO` with `cbSize` initialized; null root queries all recycle bins.
     unsafe {
         let mut info = SHQUERYRBINFO {
@@ -30,7 +39,16 @@ pub fn get_recycle_bin_status() -> Result<RecycleBinStatus, String> {
 }
 
 #[tauri::command]
-pub fn empty_recycle_bin(confirm: Option<bool>) -> Result<(), String> {
+pub async fn empty_recycle_bin(confirm: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _com = crate::utils::ComGuard::sta();
+        empty_recycle_bin_blocking(confirm)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn empty_recycle_bin_blocking(confirm: Option<bool>) -> Result<(), String> {
     // SAFETY: Null owner `HWND` and null root path empty all recycle bins with validated `SHERB_*` flags.
     unsafe {
         // SHERB_NOCONFIRMATION = 0x00000001
@@ -53,7 +71,13 @@ pub fn empty_recycle_bin(confirm: Option<bool>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn eject_drive(letter: String) -> Result<(), String> {
+pub async fn eject_drive(letter: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || eject_drive_blocking(letter))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn eject_drive_blocking(letter: String) -> Result<(), String> {
     let clean_letter = letter.trim().to_uppercase().chars().next().ok_or("Invalid drive letter")?;
     if !clean_letter.is_ascii_alphabetic() {
         return Err("Drive letter must be A-Z".to_string());
@@ -63,8 +87,10 @@ pub fn eject_drive(letter: String) -> Result<(), String> {
         "$d = (New-Object -comObject Shell.Application).Namespace(17).ParseName('{clean_letter}:'); if ($d) {{ $d.InvokeVerb('Eject') }} else {{ exit 1 }}"
     );
 
+    use std::os::windows::process::CommandExt;
     let output = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &cmd])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
         .map_err(|e| e.to_string())?;
 

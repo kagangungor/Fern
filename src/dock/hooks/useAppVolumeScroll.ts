@@ -15,6 +15,30 @@ interface UseAppVolumeScrollOptions {
   onDismissPreview: () => void;
 }
 
+interface VolumeSender {
+  sending: boolean;
+  pending: number | null;
+}
+
+/** One call at a time, latest value last: overlapping calls could finish out of order. */
+function sendVolume(sender: VolumeSender, target: string, volume: number) {
+  if (sender.sending) {
+    sender.pending = volume;
+    return;
+  }
+  sender.sending = true;
+  invoke('set_target_app_volume', { target, volume })
+    .catch(() => {})
+    .finally(() => releaseSender(sender, target));
+}
+
+function releaseSender(sender: VolumeSender, target: string) {
+  const next = sender.pending;
+  sender.sending = false;
+  sender.pending = null;
+  if (next !== null) sendVolume(sender, target, next);
+}
+
 export function useAppVolumeScroll({ enabled, onDismissPreview }: UseAppVolumeScrollOptions) {
   const [volumeHuds, setVolumeHuds] = useState<{ [appKey: string]: VolumeHudState }>({});
   const [activeVolumeKey, setActiveVolumeKey] = useState<string | null>(null);
@@ -28,7 +52,7 @@ export function useAppVolumeScroll({ enabled, onDismissPreview }: UseAppVolumeSc
         muted: boolean;
         lastNativeSend: number;
         hideTimer: any;
-      }
+      } & VolumeSender
     >
   >(new Map());
 
@@ -73,20 +97,26 @@ export function useAppVolumeScroll({ enabled, onDismissPreview }: UseAppVolumeSc
           muted: false,
           lastNativeSend: 0,
           hideTimer: null,
+          // Held until the real volume is known, so the guess above is never applied.
+          sending: true,
+          pending: null,
         };
+        const created = anim;
         volumeAnimRefs.current.set(key, anim);
 
         invoke<{ volume: number; muted: boolean } | null>('get_target_app_volume', {
           target: targetExe,
         })
           .then((res) => {
-            if (res && anim) {
-              anim.currentVol = res.volume;
-              anim.targetVol = res.volume;
-              anim.muted = res.muted;
+            if (res) {
+              created.currentVol = res.volume;
+              created.targetVol = res.volume;
+              created.muted = res.muted;
+              created.pending = null;
             }
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => releaseSender(created, targetExe));
       }
 
       anim.targetVol = Math.max(0, Math.min(1, anim.targetVol + delta));
@@ -106,10 +136,7 @@ export function useAppVolumeScroll({ enabled, onDismissPreview }: UseAppVolumeSc
             const now = performance.now();
             if (now - a.lastNativeSend >= 20) {
               a.lastNativeSend = now;
-              invoke('set_target_app_volume', {
-                target: targetExe,
-                volume: a.currentVol,
-              }).catch(() => {});
+              sendVolume(a, targetExe, a.currentVol);
             }
             setVolumeHuds((prev) => {
               const next: typeof prev = {};
@@ -130,10 +157,7 @@ export function useAppVolumeScroll({ enabled, onDismissPreview }: UseAppVolumeSc
           } else {
             a.currentVol = a.targetVol;
             a.rafId = 0;
-            invoke('set_target_app_volume', {
-              target: targetExe,
-              volume: a.currentVol,
-            }).catch(() => {});
+            sendVolume(a, targetExe, a.currentVol);
             setVolumeHuds((prev) => {
               const next: typeof prev = {};
               next[key] = {

@@ -13,7 +13,11 @@ pub struct DockDrive {
 }
 
 #[tauri::command]
-pub fn get_drives() -> Vec<DockDrive> {
+pub async fn get_drives() -> Vec<DockDrive> {
+    tauri::async_runtime::spawn_blocking(get_drives_blocking).await.unwrap_or_default()
+}
+
+fn get_drives_blocking() -> Vec<DockDrive> {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
     const DRIVE_REMOVABLE: u32 = 2;

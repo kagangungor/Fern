@@ -329,21 +329,29 @@ pub async fn get_volume_state() -> Result<VolumeChangeEvent, String> {
 
 // Per-App Audio Scroll Mixer
 #[tauri::command]
-pub fn get_target_app_volume(target: String, pids: Option<Vec<u32>>) -> Result<Option<crate::app_audio::AppVolumeState>, String> {
-    crate::app_audio::get_app_volume(&target, pids.as_deref())
+pub async fn get_target_app_volume(target: String, pids: Option<Vec<u32>>) -> Result<Option<crate::app_audio::AppVolumeState>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::app_audio::get_app_volume(&target, pids.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn set_target_app_volume(target: String, volume: f32, pids: Option<Vec<u32>>) -> Result<crate::app_audio::AppVolumeState, String> {
-    crate::app_audio::set_app_volume(&target, pids.as_deref(), volume)
+pub async fn set_target_app_volume(target: String, volume: f32, pids: Option<Vec<u32>>) -> Result<crate::app_audio::AppVolumeState, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::app_audio::set_app_volume(&target, pids.as_deref(), volume))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn adjust_target_app_volume(target: String, delta: f32, pids: Option<Vec<u32>>) -> Result<crate::app_audio::AppVolumeState, String> {
-    crate::app_audio::adjust_app_volume(&target, pids.as_deref(), delta)
+pub async fn adjust_target_app_volume(target: String, delta: f32, pids: Option<Vec<u32>>) -> Result<crate::app_audio::AppVolumeState, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::app_audio::adjust_app_volume(&target, pids.as_deref(), delta))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn toggle_target_app_mute(target: String, pids: Option<Vec<u32>>) -> Result<crate::app_audio::AppVolumeState, String> {
-    crate::app_audio::toggle_app_mute(&target, pids.as_deref())
+pub async fn toggle_target_app_mute(target: String, pids: Option<Vec<u32>>) -> Result<crate::app_audio::AppVolumeState, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::app_audio::toggle_app_mute(&target, pids.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
 }
