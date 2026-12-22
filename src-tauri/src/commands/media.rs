@@ -31,40 +31,49 @@ pub struct AppMediaSession {
     pub is_playing: bool,
 }
 
-#[tauri::command]
-pub fn get_app_media_sessions() -> Vec<AppMediaSession> {
-    use windows::Media::Control::{GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus};
+/// A hung media app never completes its SMTC calls, so they are given up on.
+async fn media_call<T, C>(call: windows::core::Result<C>, limit_ms: u64) -> Option<T>
+where
+    C: std::future::IntoFuture<Output = windows::core::Result<T>>,
+{
+    tokio::time::timeout(std::time::Duration::from_millis(limit_ms), call.ok()?.into_future())
+        .await
+        .ok()?
+        .ok()
+}
 
-    let Ok(mgr) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()) else { return Vec::new() };
-    let Ok(sessions) = mgr.GetSessions() else { return Vec::new() };
-
-    sessions
-        .into_iter()
-        .filter_map(|session| {
-            let app_id = session.SourceAppUserModelId().ok()?.to_string();
-            let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
-            let is_playing = session.GetPlaybackInfo().ok().and_then(|p| p.PlaybackStatus().ok())
-                == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-            Some(AppMediaSession {
-                app_id,
-                title: props.Title().ok()?.to_string(),
-                artist: props.Artist().map(|a| a.to_string()).unwrap_or_default(),
-                is_playing,
-            })
-        })
-        .collect()
+async fn media_sessions() -> Option<Vec<windows::Media::Control::GlobalSystemMediaTransportControlsSession>> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+    let mgr = media_call(GlobalSystemMediaTransportControlsSessionManager::RequestAsync(), 1500).await?;
+    Some(mgr.GetSessions().ok()?.into_iter().collect())
 }
 
 #[tauri::command]
-pub fn app_media_control(app_id: String, action: String) -> Result<(), String> {
-    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+pub async fn get_app_media_sessions() -> Vec<AppMediaSession> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-    let mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-        .and_then(|op| op.join())
-        .map_err(|e| e.to_string())?;
-    let session = mgr
-        .GetSessions()
-        .map_err(|e| e.to_string())?
+    let mut found = Vec::new();
+    for session in media_sessions().await.unwrap_or_default() {
+        let Ok(app_id) = session.SourceAppUserModelId() else { continue };
+        let Some(props) = media_call(session.TryGetMediaPropertiesAsync(), 500).await else { continue };
+        let Ok(title) = props.Title() else { continue };
+        let is_playing = session.GetPlaybackInfo().ok().and_then(|p| p.PlaybackStatus().ok())
+            == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
+        found.push(AppMediaSession {
+            app_id: app_id.to_string(),
+            title: title.to_string(),
+            artist: props.Artist().map(|a| a.to_string()).unwrap_or_default(),
+            is_playing,
+        });
+    }
+    found
+}
+
+#[tauri::command]
+pub async fn app_media_control(app_id: String, action: String) -> Result<(), String> {
+    let session = media_sessions()
+        .await
+        .ok_or("Media sessions unavailable")?
         .into_iter()
         .find(|s| s.SourceAppUserModelId().map(|id| id.to_string() == app_id).unwrap_or(false))
         .ok_or("No media session for that app")?;
