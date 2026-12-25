@@ -1,6 +1,6 @@
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-    HKEY_LOCAL_MACHINE, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::core::PCWSTR;
 
@@ -73,6 +73,22 @@ pub fn remove_uninstall_entry(all_users: bool) -> windows::core::Result<()> {
         let subkey_w = wide(UNINSTALL_SUBKEY);
         let install_key = wide(r"Software\kagangungor\fern");
         let _ = RegDeleteTreeW(root, PCWSTR(install_key.as_ptr()));
+
+        let run_key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
+        let approved_key =
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+        let value = wide("fern");
+        let _ = RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(run_key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+        );
+        let _ = RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(approved_key.as_ptr()),
+            PCWSTR(value.as_ptr()),
+        );
+
         RegDeleteTreeW(root, PCWSTR(subkey_w.as_ptr())).ok()
     }
 }
