@@ -11,6 +11,7 @@ import { useT } from "./i18n";
 import "./Overlay.css";
 import "./surfaces.css";
 import { initTheme } from "./theme";
+import { applyBackdrop } from "./backdrop";
 import { createRegionSender, edgeCards, fullWindow } from "./windowRegion";
 import { BrightnessNotch } from "./overlay/BrightnessNotch";
 import { VolumeNotch } from "./overlay/VolumeNotch";
@@ -24,7 +25,7 @@ const OVERLAY_CARD_PAD = 32;
 function OverlayApp() {
   const t = useT();
   useEffect(() => {
-    return initTheme();
+    return initTheme({ backdrop: true });
   }, []);
 
   type Mode = "idle" | "volume" | "brightness" | "splash" | "updating";
@@ -59,6 +60,7 @@ function OverlayApp() {
   );
 
   // Shared state
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [scale, setScale] = useState(() =>
     parseFloat(localStorage.getItem("fern-scale") || "1.0")
   );
@@ -261,6 +263,10 @@ function OverlayApp() {
       }
     );
 
+    const fullscreenPromise = getCurrentWebviewWindow().listen<boolean>("notch-fullscreen", (event) =>
+      setIsFullscreen(event.payload)
+    );
+
     const settingsResetPromise = listen("settings-reset", () => {
       localStorage.clear();
       window.location.reload();
@@ -273,6 +279,7 @@ function OverlayApp() {
       brightSyncPromise.then((fn) => fn());
       brightEdgePromise.then((fn) => fn());
       autoUpdatePromise.then((fn) => fn());
+      fullscreenPromise.then((fn) => fn());
       settingsResetPromise.then((fn) => fn());
       document.removeEventListener("contextmenu", preventContext);
     };
@@ -450,6 +457,14 @@ function OverlayApp() {
     return () => window.removeEventListener("resize", update);
   }, [needsWholeWindow, scale, activeSides, sendOverlayRegion]);
 
+  // The window follows the primary monitor, and the wallpaper copy is lined up with the window.
+  useEffect(() => {
+    const realign = () =>
+      void applyBackdrop(document.documentElement, localStorage.getItem("fern-theme-style") || "solid");
+    window.addEventListener("resize", realign);
+    return () => window.removeEventListener("resize", realign);
+  }, []);
+
   return (
     <div className="overlay-container">
       {/* Splash Screen */}
@@ -552,6 +567,8 @@ function OverlayApp() {
                 mixerExpanded={mixerExpanded}
                 onMixerExpandedChange={handleMixerExpandedChange}
                 side={volumeSide}
+                scale={scale}
+                fullscreen={isFullscreen}
                 key="volume-island"
               />
             )}
@@ -560,6 +577,8 @@ function OverlayApp() {
                 brightness={brightness}
                 onBrightnessChange={handleBrightnessChange}
                 side={brightnessSide}
+                scale={scale}
+                fullscreen={isFullscreen}
                 key="brightness-island"
               />
             )}
@@ -570,7 +589,7 @@ function OverlayApp() {
   );
 }
 
-initTheme();
+initTheme({ backdrop: true });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -16,6 +16,7 @@ export interface MediaToastPayload {
   position: MediaToastPosition;
   duration_ms: number;
   scale: number;
+  fullscreen: boolean;
 }
 
 export interface MediaToastArtworkPatch {

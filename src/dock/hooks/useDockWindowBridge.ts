@@ -519,7 +519,7 @@ export function useDockWindowBridge({
     scale,
     shown: isExpanded,
     fullscreen: isFullscreen,
-    menus: '.fern-ctx-menu',
+    menus: '.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud',
   });
 
   // Also runs when a render error takes the whole dock down.

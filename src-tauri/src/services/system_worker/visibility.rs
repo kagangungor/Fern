@@ -392,7 +392,11 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                     .is_some_and(|w| w.is_visible().unwrap_or(false) || crate::direct_flip::is_hidden("dock"));
                 let effective_dock_overlap = should_overlap && dock_visible;
 
-                crate::state::set_overlap(crate::state::dock_overlap(), "dock", if effective_dock_overlap { 1 } else { 0 });
+                // init_dock_window resets this and tells the page nothing overlaps, so the page has to hear it again.
+                let dock_overlap_val = if effective_dock_overlap { 1 } else { 0 };
+                let dock_overlap_changed =
+                    crate::state::get_overlap(crate::state::dock_overlap(), "dock") != dock_overlap_val;
+                crate::state::set_overlap(crate::state::dock_overlap(), "dock", dock_overlap_val);
                 crate::state::set_overlap(crate::state::notch_overlap(), "main", if should_notch_overlap { 1 } else { 0 });
                 CURRENT_FOREGROUND_FULLSCREEN.store(current_is_fs, Ordering::Relaxed);
                 // Start counts as fullscreen for the dock when fern-dock-hide-on-start is enabled;
@@ -422,10 +426,11 @@ pub(super) fn spawn_visibility_worker(handle_visibility: AppHandle, tx_clone: Se
                 crate::state::set_flag(crate::state::notch_fullscreen(), "main", fullscreen_on_notch);
                 if Some(fullscreen_on_notch) != last_notch_fullscreen || heartbeat_due {
                     let _ = handle_visibility.emit_to("main", "notch-fullscreen", fullscreen_on_notch);
+                    let _ = handle_visibility.emit_to("overlay", "notch-fullscreen", fullscreen_on_notch);
                     last_notch_fullscreen = Some(fullscreen_on_notch);
                 }
 
-                if Some(effective_dock_overlap) != last_dock_overlap || heartbeat_due {
+                if dock_overlap_changed || Some(effective_dock_overlap) != last_dock_overlap || heartbeat_due {
                     let _ = handle_visibility.emit_to("dock", "dock-overlap", effective_dock_overlap);
                     last_dock_overlap = Some(effective_dock_overlap);
                     last_emit = Instant::now();

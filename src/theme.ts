@@ -20,8 +20,6 @@ export interface HSL {
   l: number;
 }
 
-let isSettingsWindow = false;
-
 // Convert Hex to HSL
 export function hexToHsl(hex: string): HSL {
   hex = hex.replace('#', '');
@@ -248,13 +246,8 @@ export async function applyTheme(
 
   const stored = localStorage.getItem("fern-theme-style") || "solid";
   const style = (THEME_STYLES as readonly string[]).includes(stored) ? stored : "solid";
-  if (!isSettingsWindow) {
-    root.classList.remove(...THEME_STYLES.map((s) => `style-${s}`));
-    root.classList.add(`style-${style}`);
-  } else {
-    root.classList.remove(...THEME_STYLES.map((s) => `style-${s}`));
-    root.classList.add('style-solid');
-  }
+  root.classList.remove(...THEME_STYLES.map((s) => `style-${s}`));
+  root.classList.add(`style-${style}`);
 
   if (opacity === undefined || opacity === null) {
     const cachedOpacity = localStorage.getItem('fern-theme-opacity');
@@ -365,21 +358,19 @@ export async function applyTheme(
 
   if (generation !== themeGeneration) return;
   const materialOpts =
-    !isSettingsWindow && style === "material"
+    style === "material"
       ? { op, opExpanded, opPanel, fallback: isHex(customColor) ? customColor : DEFAULT_ACCENT_COLOR }
       : null;
   await Promise.all([
     applyAccent(root, surface, materialOpts),
-    !isSettingsWindow ? applyBackdrop(root, style) : Promise.resolve(),
+    applyBackdrop(root, style),
   ]);
 }
 
-// `backdrop`: this window draws the notch, dock or launcher, which show the wallpaper in the glass styles.
+// `backdrop`: this window draws the notch, dock, side panels, song notification or launcher, which show the wallpaper in the glass styles.
 // `zoomed`: false where the UI scale doesn't apply, like the launcher.
-// `isSettings`: Settings window keeps its own clean fixed appearance and ignores theme style changes
-export function initTheme(options: { backdrop?: boolean; zoomed?: boolean; isSettings?: boolean } = {}) {
+export function initTheme(options: { backdrop?: boolean; zoomed?: boolean } = {}) {
   if (options.backdrop) enableBackdrop(options.zoomed);
-  if (options.isSettings) isSettingsWindow = true;
   const syncMode = localStorage.getItem('fern-theme-mode') || 'dark';
   const legacyBrightness = localStorage.getItem('fern-theme-brightness');
   const rawSyncColor = localStorage.getItem('fern-theme-color') || '#161618';

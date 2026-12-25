@@ -97,6 +97,18 @@ export function DockAppItem({
 }: DockAppItemProps) {
   const key = itemKey(app);
 
+  // Where the readout sits in the window, for the wallpaper copy behind it (see surfaces.css). Its opening
+  // animation only moves it up and scales it around its centre, so neither is measured.
+  const placeVolumeHud = (el: HTMLDivElement | null) => {
+    const item = el?.offsetParent;
+    if (!el || !item) return;
+    const rect = el.getBoundingClientRect();
+    const x = (rect.left + rect.width / 2) / scale - el.offsetWidth / 2;
+    const y = item.getBoundingClientRect().top / scale + el.offsetTop;
+    el.style.setProperty('--menu-x', `${x}px`);
+    el.style.setProperty('--menu-y', `${y}px`);
+  };
+
   return (
     <Reorder.Item
       as="div"
@@ -140,6 +152,7 @@ export function DockAppItem({
         <AnimatePresence>
           {volumeHud?.visible && (
             <motion.div
+              ref={placeVolumeHud}
               className="dock-app-volume-hud"
               initial={{ opacity: 0, y: 6, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}

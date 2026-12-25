@@ -97,9 +97,22 @@ struct Navigation {
 
 static NAVIGATION: Mutex<Navigation> = Mutex::new(Navigation { listening: false, pending: None });
 
+/// Windows turns acrylic into a solid color while the window is inactive. The glass styles use the
+/// dock's live blur instead, which stays.
+fn apply_live_glass(window: &WebviewWindow) -> bool {
+    let style = crate::utils::get_setting_str(window.app_handle(), "fern-theme-style");
+    matches!(style.as_deref(), Some("frosted" | "liquid"))
+        && window.hwnd().is_ok_and(|hwnd| crate::live_glass::cover(window.label(), hwnd))
+}
+
 fn apply_window_backdrop(window: &WebviewWindow, theme: Option<Theme>) {
     let _ = window.set_theme(theme);
-    let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
+    if apply_live_glass(window) {
+        let _ = window_vibrancy::clear_acrylic(window);
+    } else {
+        crate::live_glass::detach(window.label());
+        let _ = window_vibrancy::apply_acrylic(window, Some((10, 10, 15, 20)));
+    }
     if let (Some(dark_mode), Ok(hwnd)) = (immersive_dark_mode_value(theme), window.hwnd()) {
         // SAFETY: `hwnd` is owned by this window and `dark_mode` is a stack-owned `i32` matching `size_of::<i32>()`.
         unsafe {
@@ -223,6 +236,7 @@ fn build(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
             let _ = win.emit("windows-changed", ());
         }
         if matches!(event, tauri::WindowEvent::Destroyed) {
+            crate::live_glass::detach(win.label());
             crate::memory_saver::trim_soon();
             let _ = win.emit("windows-changed", ());
         }

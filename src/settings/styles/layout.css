@@ -1,6 +1,5 @@
 :root {
   --window-bg: rgba(10, 10, 15, 0.75);
-  --window-line: rgba(255, 255, 255, 0.08);
   --window-bar: rgba(255, 255, 255, 0.02);
   --window-bar-line: rgba(255, 255, 255, 0.05);
   --window-title: rgba(255, 255, 255, 0.7);
@@ -12,7 +11,6 @@
 
 .light-mode {
   --window-bg: rgba(246, 246, 248, 0.72);
-  --window-line: rgba(0, 0, 0, 0.1);
   --window-bar: rgba(0, 0, 0, 0.02);
   --window-bar-line: rgba(0, 0, 0, 0.06);
   --window-title: rgba(0, 0, 0, 0.65);
@@ -42,9 +40,8 @@ body {
   display: flex;
   flex-direction: column;
   background: var(--bg-color);
-  border-radius: 8px;
+  /* No border or rounded corners here: Windows draws an even 1px frame around the window and rounds it. */
   overflow: hidden;
-  border: 1px solid var(--window-line);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
   cursor: default; /* Reset cursor for whole container */
 }

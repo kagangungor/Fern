@@ -2,6 +2,7 @@ import { useRef } from "react";
 import type React from "react";
 import { motion } from "framer-motion";
 import { SurfaceShape } from "../components/SurfaceShape";
+import { useLiveGlass } from "../hooks/useLiveGlass";
 import type { Side } from "./types";
 
 const SunIcon = ({ brightness }: { brightness: number }) => (
@@ -26,12 +27,19 @@ export function BrightnessNotch({
   brightness,
   onBrightnessChange,
   side,
+  scale,
+  fullscreen,
 }: {
   brightness: number;
   onBrightnessChange: (val: number) => void;
   side: Side;
+  scale: number;
+  fullscreen: boolean;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const surface = { edge: side, flare: 13, radius: 18, edgeRadius: 0 };
+  useLiveGlass({ hostRef: wrapperRef, surface, scale, shown: true, fullscreen, fades: true });
 
   const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
     if (!barRef.current) return;
@@ -61,6 +69,7 @@ export function BrightnessNotch({
 
   return (
     <motion.div
+      ref={wrapperRef}
       className={`brightness-notch-wrapper${side === "left" ? " side-left" : ""}`}
       style={{ transformOrigin: `${side} center` }}
       initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
@@ -75,7 +84,7 @@ export function BrightnessNotch({
       }}
       transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
     >
-      <SurfaceShape edge={side} flare={13} radius={18} />
+      <SurfaceShape {...surface} />
       <div className="brightness-notch">
         <motion.div
           className="brightness-notch-content-group"

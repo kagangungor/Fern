@@ -31,7 +31,7 @@ use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
 };
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
-use windows::UI::Composition::{CompositionPath, CompositionPathGeometry, Compositor, SpriteVisual};
+use windows::UI::Composition::{CompositionClip, CompositionPath, CompositionPathGeometry, Compositor, SpriteVisual};
 use windows_numerics::Vector2;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
@@ -39,6 +39,14 @@ use windows_numerics::Vector2;
 enum Edge {
     Top,
     Bottom,
+    Left,
+    Right,
+}
+
+impl Edge {
+    fn is_side(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
 }
 
 /// A surface sitting on a screen edge: its body, the flares beside its feet, and its radii.
@@ -75,9 +83,10 @@ impl GlassShape {
         if values.iter().any(|v| !v.is_finite()) || self.width <= 0.0 || self.height <= 0.0 {
             return None;
         }
-        let max = (self.width / 2.0).min(self.height);
+        let (along, depth) = if self.edge.is_side() { (self.height, self.width) } else { (self.width, self.height) };
+        let max = (along / 2.0).min(depth);
         let radius = self.radius.clamp(0.0, max);
-        let room = self.height - radius;
+        let room = depth - radius;
         Some(Self {
             radius,
             flare: self.flare.clamp(0.0, room),
@@ -102,11 +111,19 @@ impl IGeometrySource2DInterop_Impl for GeometrySource_Impl {
     }
 }
 
-/// Drawn as sitting on the bottom edge; on the top edge the same figure is mirrored.
+/// Drawn as sitting on the bottom edge; for the other edges the same figure is mirrored, turned or both.
 fn add_figure(sink: &ID2D1GeometrySink, s: GlassShape) {
-    let (left, top, right, bottom) = (s.x, s.y, s.x + s.width, s.y + s.height);
-    let mirrored = s.edge == Edge::Top;
-    let point = |x: f32, y: f32| Vector2 { X: x, Y: if mirrored { top + bottom - y } else { y } };
+    let (mut left, mut top, mut right, mut bottom) = (s.x, s.y, s.x + s.width, s.y + s.height);
+    let turned = s.edge.is_side();
+    if turned {
+        (left, top, right, bottom) = (top, left, bottom, right);
+    }
+    let far = matches!(s.edge, Edge::Top | Edge::Left);
+    let mirrored = far != turned;
+    let point = |x: f32, y: f32| {
+        let y = if far { top + bottom - y } else { y };
+        if turned { Vector2 { X: y, Y: x } } else { Vector2 { X: x, Y: y } }
+    };
     let arc = |x: f32, y: f32, r: f32, clockwise: bool| {
         // SAFETY: Adds a segment to the figure that is open on this sink; the struct lives for the call.
         unsafe {
@@ -220,12 +237,24 @@ impl Engine {
         Ok(Glass { hwnd: hwnd.0 as isize, target, visual, geometry })
     }
 
-    fn show(&mut self, label: &str, hwnd: HWND, shapes: &[GlassShape]) -> Result<()> {
+    fn ensure(&mut self, label: &str, hwnd: HWND) -> Result<()> {
         if self.windows.get(label).is_none_or(|g| g.hwnd != hwnd.0 as isize) {
             self.windows.remove(label);
             let glass = self.attach(hwnd)?;
             self.windows.insert(label.to_string(), glass);
         }
+        Ok(())
+    }
+
+    fn cover(&mut self, label: &str, hwnd: HWND) -> Result<()> {
+        self.ensure(label, hwnd)?;
+        let Some(glass) = self.windows.get(label) else { return Ok(()) };
+        glass.visual.SetClip(None::<&CompositionClip>)?;
+        glass.visual.SetIsVisible(true)
+    }
+
+    fn show(&mut self, label: &str, hwnd: HWND, shapes: &[GlassShape]) -> Result<()> {
+        self.ensure(label, hwnd)?;
         let Some(glass) = self.windows.get(label) else { return Ok(()) };
         let shapes: Vec<GlassShape> = shapes.iter().filter_map(|s| s.drawable()).collect();
         if shapes.is_empty() {
@@ -243,20 +272,24 @@ impl Engine {
     }
 }
 
-/// Puts the blur behind `shapes` (physical pixels of the window), or takes it out of sight for none.
-/// Has to run on the thread that owns the window.
-pub(crate) fn show(label: &str, hwnd: HWND, shapes: &[GlassShape]) -> Result<()> {
+fn with_engine(label: &str, draw: impl FnOnce(&mut Engine) -> Result<()>) -> Result<()> {
     ENGINE.with_borrow_mut(|engine| {
         if engine.is_none() {
             *engine = Some(Engine::new()?);
         }
         let Some(engine) = engine.as_mut() else { return Ok(()) };
-        let shown = engine.show(label, hwnd, shapes);
+        let shown = draw(engine);
         if shown.is_err() {
             engine.detach(label);
         }
         shown
     })
+}
+
+/// Puts the blur behind `shapes` (physical pixels of the window), or takes it out of sight for none.
+/// Has to run on the thread that owns the window.
+pub(crate) fn show(label: &str, hwnd: HWND, shapes: &[GlassShape]) -> Result<()> {
+    with_engine(label, |engine| engine.show(label, hwnd, shapes))
 }
 
 pub(crate) fn detach(label: &str) {
@@ -267,6 +300,30 @@ pub(crate) fn detach(label: &str) {
     });
 }
 
+/// Puts the blur behind the whole window, at any size. Answers whether it is there. Has to run on the
+/// thread that owns the window.
+pub(crate) fn cover(label: &str, hwnd: HWND) -> bool {
+    if !transparency_effects_enabled() {
+        return false;
+    }
+    match with_engine(label, |engine| engine.cover(label, hwnd)) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::diagnostics::log(&format!("live_glass: not available on '{label}': {e}"));
+            false
+        }
+    }
+}
+
+/// Windows whose page asks for the blur and reports its shape. Settings and Calendar get it from `on_demand_windows`.
+pub(crate) fn page_draws_glass(label: &str) -> bool {
+    crate::state::is_dock_label(label)
+        || crate::state::is_notch_label(label)
+        || crate::media_toast::is_media_toast_label(label)
+        || label == crate::launcher_window::LAUNCHER
+        || label == "overlay"
+}
+
 /// Settings › Personalization › Colors › Transparency effects. Without it Windows blurs nothing.
 fn transparency_effects_enabled() -> bool {
     crate::utils::hkcu_dword(
@@ -275,7 +332,7 @@ fn transparency_effects_enabled() -> bool {
     ) != Some(0)
 }
 
-/// Called by the notch, dock and launcher while a glass style is on without the wallpaper copy. Answers whether the blur
+/// Called by the notch, dock, side panels, song notification and launcher while a glass style is on without the wallpaper copy. Answers whether the blur
 /// is there, so the page keeps its denser plain fill where it isn't.
 // Not async: commands like this run on the main thread, which owns the windows.
 #[tauri::command]
@@ -288,7 +345,7 @@ pub fn set_live_glass(
     dpr: Option<f64>,
 ) -> bool {
     let label = window.label();
-    if !crate::state::is_dock_label(label) && !crate::state::is_notch_label(label) && label != crate::launcher_window::LAUNCHER {
+    if !page_draws_glass(label) {
         return false;
     }
     if !enabled || !transparency_effects_enabled() {
@@ -312,6 +369,12 @@ mod tests {
     use super::*;
 
     const DOCK: GlassShape = GlassShape { edge: Edge::Bottom, x: 100.0, y: 540.0, width: 400.0, height: 60.0, flare: 13.0, radius: 18.0, edge_radius: 0.0 };
+
+    #[test]
+    fn a_loading_settings_or_calendar_page_keeps_the_glass_its_window_put_there() {
+        assert!(page_draws_glass("dock") && page_draws_glass("main") && page_draws_glass("launcher") && page_draws_glass("overlay") && page_draws_glass("media-toast"));
+        assert!(!page_draws_glass("settings") && !page_draws_glass("calendar"));
+    }
 
     #[test]
     fn scales_to_physical_pixels() {
@@ -369,6 +432,16 @@ mod tests {
         let notch = GlassShape { edge: Edge::Top, y: 0.0, ..DOCK };
         assert!(contains(&[notch], 98.0, 0.5) && !contains(&[notch], 98.0, 59.5));
         assert!(!contains(&[notch], 101.0, 59.0) && contains(&[notch], 101.0, 1.0));
+    }
+
+    #[test]
+    fn a_side_panel_flares_along_its_own_edge() {
+        let left = GlassShape { edge: Edge::Left, x: 0.0, y: 400.0, width: 42.0, height: 196.0, flare: 13.0, radius: 18.0, edge_radius: 0.0 };
+        assert!(contains(&[left], 0.5, 398.0) && contains(&[left], 0.5, 598.0) && contains(&[left], 41.0, 500.0));
+        assert!(!contains(&[left], 41.0, 398.0) && !contains(&[left], 41.0, 401.0) && !contains(&[left], 43.0, 500.0));
+        let right = GlassShape { edge: Edge::Right, x: 1878.0, ..left };
+        assert!(contains(&[right], 1919.5, 398.0) && contains(&[right], 1919.5, 598.0) && contains(&[right], 1879.0, 500.0));
+        assert!(!contains(&[right], 1879.0, 398.0) && !contains(&[right], 1879.0, 401.0));
     }
 
     #[test]

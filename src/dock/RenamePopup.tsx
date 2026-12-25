@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { motion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { useT, localizeAppName } from '../i18n';
@@ -39,7 +39,7 @@ export function RenamePopup({
   }, []);
 
   return (
-    <div className="add-popup-anchor" style={{ zoom: scale, bottom }}>
+    <div className="add-popup-anchor" style={{ zoom: scale, bottom, '--popup-bottom': `${bottom}px` } as CSSProperties}>
       <motion.div
         ref={containerRef}
         className="add-app-popup rename-popup"

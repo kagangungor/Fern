@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { AppWindow, Check, FolderOpen, Plus, Search, X } from 'lucide-react';
@@ -276,7 +276,7 @@ export function AddAppPopup({
     : false;
 
   return (
-    <div className="add-popup-anchor" style={{ zoom: scale, bottom }}>
+    <div className="add-popup-anchor" style={{ zoom: scale, bottom, '--popup-bottom': `${bottom}px` } as CSSProperties}>
       <motion.div
         ref={containerRef}
         className="add-app-popup"

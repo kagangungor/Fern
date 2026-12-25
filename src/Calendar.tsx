@@ -26,6 +26,7 @@ import { MonthView } from "./calendar/MonthView";
 import { WeekView } from "./calendar/WeekView";
 import { DayView } from "./calendar/DayView";
 import { AgendaView } from "./calendar/AgendaView";
+import "./surfaces.css";
 import "./Calendar.css";
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -73,7 +74,7 @@ function CalendarWindow() {
     },
   });
 
-  useEffect(() => initTheme({ isSettings: true }), []);
+  useEffect(() => initTheme(), []);
 
   useEffect(() => {
     requestAnimationFrame(() =>
@@ -201,7 +202,6 @@ function CalendarWindow() {
               height: `${100 / safeScale}vh`,
               transform: `scale(${safeScale})`,
               transformOrigin: "0 0",
-              borderRadius: `${8 / safeScale}px`,
             }
           : {
               position: "fixed",
@@ -209,7 +209,6 @@ function CalendarWindow() {
               left: 0,
               width: "100vw",
               height: "100vh",
-              borderRadius: "8px",
             }
       }
     >

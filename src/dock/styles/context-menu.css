@@ -41,8 +41,7 @@
   border: 1px solid var(--ctx-border);
   box-shadow:
     0 18px 38px -8px rgba(0, 0, 0, 0.54),
-    0 4px 14px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    0 4px 14px rgba(0, 0, 0, 0.28);
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }
@@ -73,8 +72,7 @@
   border-color: var(--ctx-border);
   box-shadow:
     0 16px 34px -8px rgba(0, 0, 0, 0.18),
-    0 4px 12px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 :root.style-frosted .fern-ctx-menu {
@@ -87,7 +85,7 @@
     var(--surface-grain),
     linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
   background-repeat: repeat, no-repeat;
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root.style-frosted.light-mode .fern-ctx-menu {
@@ -115,7 +113,7 @@
       rgba(255, 255, 255, 0) 55%
     ),
     linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 45%);
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root.style-liquid.light-mode .fern-ctx-menu {

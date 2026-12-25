@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MusicNoteIcon } from "./icons";
+import { applyBackdrop } from "./backdrop";
+import { useLiveGlass } from "./hooks/useLiveGlass";
 import {
   formatMediaToastSubtitle,
   getEnterOffset,
@@ -34,6 +36,45 @@ function ToastArtwork({ artwork }: { artwork: string | null }) {
         </div>
       )}
     </div>
+  );
+}
+
+function ToastCard({
+  enterOffset,
+  scale,
+  fullscreen,
+  children,
+}: {
+  enterOffset: { x: number; y: number };
+  scale: number;
+  fullscreen: boolean;
+  children: ReactNode;
+}) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  useLiveGlass({ hostRef: cardRef, scale, shown: true, fullscreen });
+
+  return (
+    <motion.div
+      ref={cardRef}
+      className="media-toast-card"
+      initial={{ opacity: 0, x: enterOffset.x, y: enterOffset.y, scale: 0.96 }}
+      animate={{
+        opacity: 1,
+        x: 0,
+        y: 0,
+        scale: 1,
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+      }}
+      exit={{
+        opacity: 0,
+        x: Math.round(enterOffset.x * 0.65),
+        y: enterOffset.y,
+        scale: 0.96,
+        transition: { duration: 0.18, ease: [0.4, 0, 1, 1] },
+      }}
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -137,6 +178,13 @@ export function MediaToastApp() {
     ? formatMediaToastSubtitle(payload.artist, payload.source_name)
     : "";
 
+  // Each toast can be on another monitor or corner, with its own part of the wallpaper behind it.
+  const generation = payload?.generation;
+  useEffect(() => {
+    if (generation === undefined) return;
+    void applyBackdrop(document.documentElement, localStorage.getItem("fern-theme-style") || "solid");
+  }, [generation]);
+
   const handleExitComplete = () => {
     if (!visibleRef.current) {
       invoke("hide_media_toast_window", {
@@ -150,24 +198,11 @@ export function MediaToastApp() {
     <div className="media-toast-root" style={{ zoom: scale }}>
       <AnimatePresence onExitComplete={handleExitComplete}>
         {visible && payload && (
-          <motion.div
+          <ToastCard
             key="media-toast-card"
-            className="media-toast-card"
-            initial={{ opacity: 0, x: enterOffset.x, y: enterOffset.y, scale: 0.96 }}
-            animate={{
-              opacity: 1,
-              x: 0,
-              y: 0,
-              scale: 1,
-              transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
-            }}
-            exit={{
-              opacity: 0,
-              x: Math.round(enterOffset.x * 0.65),
-              y: enterOffset.y,
-              scale: 0.96,
-              transition: { duration: 0.18, ease: [0.4, 0, 1, 1] },
-            }}
+            enterOffset={enterOffset}
+            scale={scale}
+            fullscreen={payload.fullscreen}
           >
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
@@ -185,7 +220,7 @@ export function MediaToastApp() {
                 </div>
               </motion.div>
             </AnimatePresence>
-          </motion.div>
+          </ToastCard>
         )}
       </AnimatePresence>
     </div>

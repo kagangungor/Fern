@@ -80,7 +80,7 @@ fn apply_setting_side_effects(
 
     if changed_keys
         .iter()
-        .any(|k| matches!(*k, "fern-theme-mode" | "fern-theme-color"))
+        .any(|k| matches!(*k, "fern-theme-mode" | "fern-theme-color" | "fern-theme-style"))
     {
         crate::on_demand_windows::sync_window_themes(app);
     }

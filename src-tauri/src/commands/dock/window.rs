@@ -23,7 +23,9 @@ pub async fn set_dock_dragging(dragging: bool) {
 /// menu, its hit box or its glass, and the window would keep the lower half of the screen from getting
 /// clicks. Runs on the main thread, for the glass.
 pub fn release_page(label: &str) {
-    crate::live_glass::detach(label);
+    if crate::live_glass::page_draws_glass(label) {
+        crate::live_glass::detach(label);
+    }
     if !crate::state::is_dock_label(label) {
         return;
     }
@@ -224,9 +226,10 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
     NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
     crate::tray_icons::schedule_taskbar_layout_refresh();
 
-    // 4. Reset overlap state so the overlap thread re-syncs cleanly
-    crate::state::set_overlap(crate::state::dock_overlap(), &label, 0);
+    // 4. Reset overlap state so the overlap thread re-syncs cleanly. The state goes last: the thread answers
+    // it with the real value, which must not arrive before this one.
     let _ = app.emit_to(label.as_str(), "dock-overlap", false);
+    crate::state::set_overlap(crate::state::dock_overlap(), &label, 0);
     // Sync the maximized state so the adaptive dock expands right away.
     if label == "dock" {
         let _ = app.emit_to(label.as_str(), "dock-maximized", CURRENT_FOREGROUND_MAXIMIZED.load(Ordering::Relaxed));

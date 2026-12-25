@@ -39,6 +39,9 @@ img {
 }
 
 .media-toast-card {
+  /* Its place in the 380 x 104 window, for the wallpaper copy behind it (see surfaces.css) */
+  --menu-x: 20px;
+  --menu-y: 14px;
   width: 340px;
   height: 76px;
   padding: 12px 16px 12px 12px;
@@ -59,8 +62,7 @@ img {
   color: var(--fern-text, #ffffff);
   box-shadow:
     0 4px 10px rgba(0, 0, 0, 0.32),
-    0 1px 3px rgba(0, 0, 0, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
 /* ── Surface styles (GPU-only, zero backdrop-filter blur) ── */
@@ -74,8 +76,7 @@ img {
   border-color: var(--fern-border, rgba(0, 0, 0, 0.14));
   box-shadow:
     0 4px 10px rgba(0, 0, 0, 0.14),
-    0 1px 3px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 :root.style-frosted .media-toast-card {
@@ -88,7 +89,7 @@ img {
     var(--surface-grain),
     linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
   background-repeat: repeat, no-repeat;
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root.style-frosted.light-mode .media-toast-card {
@@ -116,7 +117,7 @@ img {
       rgba(255, 255, 255, 0) 55%
     ),
     linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0) 45%);
-  border-color: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root.style-liquid.light-mode .media-toast-card {

@@ -2,7 +2,7 @@
 
 export interface GlassShape {
   /** The screen edge the surface sits on, where its flares are. */
-  edge: 'top' | 'bottom';
+  edge: 'top' | 'bottom' | 'left' | 'right';
   x: number;
   y: number;
   width: number;
@@ -14,7 +14,7 @@ export interface GlassShape {
 
 /** What SurfaceShape draws, in the surface's own pixels. */
 export interface GlassSurface {
-  edge: 'top' | 'bottom';
+  edge: 'top' | 'bottom' | 'left' | 'right';
   flare: number;
   radius: number;
   edgeRadius: number;
@@ -38,15 +38,17 @@ export function glassShape(
   windowHeight: number,
 ): GlassShape | null {
   const flare = surface.flare * scale;
-  const width = fill.width - flare * 2;
-  if (width <= 0 || fill.height <= 0) return null;
+  const sideways = surface.edge === 'left' || surface.edge === 'right';
+  const width = fill.width - (sideways ? 0 : flare * 2);
+  const height = fill.height - (sideways ? flare * 2 : 0);
+  if (width <= 0 || height <= 0) return null;
   if (fill.top >= windowHeight || fill.top + fill.height <= 0) return null;
   return {
     edge: surface.edge,
-    x: fill.left + flare,
-    y: fill.top,
+    x: fill.left + (sideways ? 0 : flare),
+    y: fill.top + (sideways ? flare : 0),
     width,
-    height: fill.height,
+    height,
     flare,
     radius: surface.radius * scale,
     edgeRadius: surface.edgeRadius * scale,
@@ -99,10 +101,10 @@ export function createMotionTrim() {
     lastAt = now;
     if (!shape || !before) return shape;
     const trim = (inward: number) => (inward > 0 ? inward * LEAD_FRAMES : -inward);
-    const left = trim(shape.x - before.x);
-    const right = trim(before.x + before.width - (shape.x + shape.width));
-    const top = shape.edge === 'bottom' ? trim(shape.y - before.y) : 0;
-    const bottom = shape.edge === 'top' ? trim(before.y + before.height - (shape.y + shape.height)) : 0;
+    const left = shape.edge === 'left' ? 0 : trim(shape.x - before.x);
+    const right = shape.edge === 'right' ? 0 : trim(before.x + before.width - (shape.x + shape.width));
+    const top = shape.edge === 'top' ? 0 : trim(shape.y - before.y);
+    const bottom = shape.edge === 'bottom' ? 0 : trim(before.y + before.height - (shape.y + shape.height));
     if (left + right >= shape.width || top + bottom >= shape.height) return null;
     return {
       ...shape,

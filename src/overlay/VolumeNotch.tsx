@@ -6,6 +6,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { AudioOutputIcon, MixerIcon, SpeakerIcon } from "../icons";
 import { useT } from "../i18n";
 import { SurfaceShape } from "../components/SurfaceShape";
+import { useLiveGlass } from "../hooks/useLiveGlass";
 import { MixerTile } from "./MixerTile";
 import type { AudioSession, OutputDevice, Side } from "./types";
 
@@ -35,6 +36,8 @@ export function VolumeNotch({
   mixerExpanded,
   onMixerExpandedChange,
   side,
+  scale,
+  fullscreen,
 }: {
   volume: number;
   isMuted: boolean;
@@ -42,12 +45,17 @@ export function VolumeNotch({
   mixerExpanded: boolean;
   onMixerExpandedChange: (expanded: boolean) => void;
   side: Side;
+  scale: number;
+  fullscreen: boolean;
 }) {
   const t = useT();
   const dir = side === "right" ? -1 : 1;
   const percentage = Math.round(volume * 100);
   const barRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const surface = { edge: side, flare: 13, radius: 18, edgeRadius: 0 };
+  useLiveGlass({ hostRef: wrapperRef, surface, scale, shown: true, fullscreen, fades: true });
   const draggingRef = useRef<number | null>(null);
 
   const [sessions, setSessions] = useState<AudioSession[]>(lastKnownSessions);
@@ -285,6 +293,7 @@ export function VolumeNotch({
 
   return (
     <motion.div
+      ref={wrapperRef}
       className={`volume-notch-wrapper${side === "right" ? " side-right" : ""}`}
       style={{ transformOrigin: `${side} center` }}
       initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
@@ -310,7 +319,7 @@ export function VolumeNotch({
       }
       transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
     >
-      <SurfaceShape edge={side} flare={13} radius={18} />
+      <SurfaceShape {...surface} />
       <motion.div
         ref={shellRef}
         className="volume-notch"

@@ -25,6 +25,8 @@ interface UseLiveGlassOptions {
   shown: boolean;
   /** Nothing is blurred over a fullscreen app, not even behind a surface that stays visible. */
   fullscreen: boolean;
+  /** The surface fades in and out. The blur can't, so it comes and goes halfway. */
+  fades?: boolean;
   /** Selector of the menus the window opens beside the surface. */
   menus?: string;
 }
@@ -46,7 +48,7 @@ function openMenus(selector: string, scale: number): GlassShape[] {
 }
 
 /** Keeps the live blur behind a SurfaceShape or a plain box, and behind the window's menus, while they move. */
-export function useLiveGlass({ hostRef, surface, scale, shown, fullscreen, menus }: UseLiveGlassOptions) {
+export function useLiveGlass({ hostRef, surface, scale, shown, fullscreen, fades, menus }: UseLiveGlassOptions) {
   const send = useMemo(
     () =>
       createGlassSender((enabled, shapes) =>
@@ -68,13 +70,15 @@ export function useLiveGlass({ hostRef, surface, scale, shown, fullscreen, menus
   /** Sends what is on screen now; answers whether to look again next frame. */
   updateRef.current = () => {
     if (!wantsLiveGlass() || fullscreen) return send(false, []);
-    const host = shown ? hostRef.current : null;
+    const el = shown ? hostRef.current : null;
+    const host = el && fades && parseFloat(getComputedStyle(el).opacity) < 0.5 ? null : el;
     const fill = surface ? host?.querySelector(':scope > .surface-fill') : host;
     const box = fill ? fill.getBoundingClientRect() : null;
     const moved = hasMoved(box);
-    const body = surface
-      ? trim(box && glassShape(box, surface, scale, window.innerHeight), performance.now())
+    const shape = surface
+      ? box && glassShape(box, surface, scale, window.innerHeight)
       : host && boxShape(host, scale);
+    const body = trim(shape, performance.now());
     const open = menus ? openMenus(menus, scale) : [];
     return send(true, body ? [body, ...open] : open) || moved;
   };

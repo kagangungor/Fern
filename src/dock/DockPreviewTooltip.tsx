@@ -158,10 +158,28 @@ export function DockPreviewTooltip({
     } else if (rect.right > window.innerWidth - margin) {
       delta = window.innerWidth - margin - rect.right;
     }
-    if (Math.abs(delta) > 0.5) {
+    // Onto a whole screen pixel, or its frame is smeared over two on one side.
+    const dpr = window.devicePixelRatio || 1;
+    delta = Math.round((rect.left + delta) * dpr) / dpr - rect.left;
+    if (Math.abs(delta) > 0.05) {
       setShift((s) => s + delta / effectiveZoom);
     }
   }, [app.path, app.name, previews.length, itemWidth, effectiveZoom, shift]);
+
+  // Where it sits in the window, for the wallpaper copy behind it (see surfaces.css).
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (!el) return;
+    const place = () => {
+      const rect = el.getBoundingClientRect();
+      el.style.setProperty('--menu-x', `${rect.left / effectiveZoom}px`);
+      el.style.setProperty('--menu-y', `${rect.top / effectiveZoom}px`);
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [app.path, app.name, effectiveZoom, shift]);
 
   useEffect(() => {
     if (!isPresent) {

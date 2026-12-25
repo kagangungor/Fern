@@ -95,6 +95,7 @@ fn build_toast_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, Str
         }
         tauri::WindowEvent::Destroyed => {
             clear_label_tracking(&label_for_events);
+            crate::live_glass::detach(&label_for_events);
         }
         _ => {}
     });
@@ -351,6 +352,7 @@ pub(super) fn show_toast_on_targets(
             position: position.as_str().to_string(),
             duration_ms,
             scale,
+            fullscreen: monitor_is_fs,
         };
 
         let is_ready = ready_windows()

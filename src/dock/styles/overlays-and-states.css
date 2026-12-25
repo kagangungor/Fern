@@ -36,11 +36,19 @@
   cursor: pointer;
   background: var(--fern-group-bg, rgba(255, 255, 255, 0.12));
   color: inherit;
+  transition: background 120ms ease;
+}
+
+.rename-btn:hover {
+  background: color-mix(in srgb, var(--fern-text, #ffffff) 10%, transparent);
 }
 
 .rename-btn.primary {
-  background: var(--fern-text, #fff);
-  color: var(--fern-bg-expanded, #000);
+  background: color-mix(in srgb, var(--popup-accent) 18%, transparent);
+}
+
+.rename-btn.primary:hover {
+  background: color-mix(in srgb, var(--popup-accent) 28%, transparent);
 }
 
 /* Invert Fern logo / Settings icon in light mode */
@@ -351,8 +359,7 @@
   color: var(--fern-text, #ffffff);
   box-shadow:
     0 12px 26px -6px rgba(0, 0, 0, 0.52),
-    0 3px 10px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    0 3px 10px rgba(0, 0, 0, 0.28);
   pointer-events: none;
   z-index: 120;
 }
@@ -375,8 +382,7 @@
   border-color: var(--hud-border);
   box-shadow:
     0 10px 24px -6px rgba(0, 0, 0, 0.18),
-    0 3px 10px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    0 3px 10px rgba(0, 0, 0, 0.08);
 }
 
 :root.style-frosted .dock-app-volume-hud {
@@ -389,7 +395,7 @@
     var(--surface-grain),
     linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
   background-repeat: repeat, no-repeat;
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root.style-frosted.light-mode .dock-app-volume-hud {
@@ -417,7 +423,7 @@
       rgba(255, 255, 255, 0) 60%
     ),
     linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 50%);
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :root.style-liquid.light-mode .dock-app-volume-hud {

@@ -62,6 +62,7 @@ pub struct MediaToastPayload {
     pub position: String,
     pub duration_ms: u64,
     pub scale: f64,
+    pub fullscreen: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

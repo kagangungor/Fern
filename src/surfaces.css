@@ -43,7 +43,7 @@
 
 .edge-outline path {
     fill: none;
-    stroke: var(--surface-outline, rgba(255, 255, 255, 0.22));
+    stroke: var(--surface-outline, rgba(255, 255, 255, 0.1));
     stroke-width: 1;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -106,6 +106,19 @@
     --backdrop-y: var(--backdrop-bottom);
 }
 
+/* The volume and brightness panels; the light falls on the side facing away from the screen edge */
+:is(.volume-notch-wrapper:not(.side-right), .brightness-notch-wrapper.side-left) > .surface-fill {
+    --backdrop-x: var(--backdrop-left);
+    --backdrop-y: var(--backdrop-middle);
+    --sheen-angle: 270deg;
+}
+
+:is(.volume-notch-wrapper.side-right, .brightness-notch-wrapper:not(.side-left)) > .surface-fill {
+    --backdrop-x: var(--backdrop-right);
+    --backdrop-y: var(--backdrop-middle);
+    --sheen-angle: 90deg;
+}
+
 /* Frosted: milky haze and fine grain */
 :root.style-frosted .surface-fill {
     background-image: var(--surface-grain), linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.1));
@@ -136,7 +149,8 @@
         linear-gradient(0deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%);
 }
 
-/* ── Wallpaper backdrop (Frosted and Liquid on the notch, the dock, its menus and the launcher) ──
+/* ── Wallpaper backdrop (Frosted and Liquid on the notch, the dock, its menus, previews and popups, the side panels, the song
+   notification and the launcher) ──
    backdrop.ts loads a pre-blurred copy of the wallpaper and sets --backdrop-*; it is drawn inside
    the fill layer, lined up with the screen, so the glass shows what is actually behind it. The
    x position is relative to the centre, so the flares leave it unchanged. */
@@ -145,11 +159,11 @@
     --glass-tint: color-mix(in srgb, var(--notch-bg, var(--fern-bg, rgba(0, 0, 0, 0.8))) 62%, transparent);
 }
 
-:root.has-backdrop:is(.style-frosted, .style-liquid) .dock {
+:root.has-backdrop:is(.style-frosted, .style-liquid) :is(.dock, .volume-notch-wrapper, .brightness-notch-wrapper) {
     --glass-tint: color-mix(in srgb, var(--fern-bg, rgba(0, 0, 0, 0.8)) 62%, transparent);
 }
 
-:root.has-backdrop:is(.style-frosted, .style-liquid) :is(.fern, .dock) > .surface-fill {
+:root.has-backdrop:is(.style-frosted, .style-liquid) :is(.fern, .dock, .volume-notch-wrapper, .brightness-notch-wrapper) > .surface-fill {
     background-color: transparent;
     background-size: auto, auto, auto, var(--backdrop-size);
     background-repeat: repeat, no-repeat, no-repeat, no-repeat;
@@ -166,7 +180,7 @@
     background-position: 0 0, 0 0, var(--backdrop-x) var(--backdrop-y);
 }
 
-:root.has-backdrop.style-frosted .dock > .surface-fill {
+:root.has-backdrop.style-frosted :is(.dock, .volume-notch-wrapper, .brightness-notch-wrapper) > .surface-fill {
     background-image:
         var(--surface-grain),
         linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03)),
@@ -174,7 +188,7 @@
         var(--backdrop-image);
 }
 
-:root.has-backdrop.style-frosted.light-mode :is(.fern, .dock) > .surface-fill {
+:root.has-backdrop.style-frosted.light-mode :is(.fern, .dock, .volume-notch-wrapper, .brightness-notch-wrapper) > .surface-fill {
     background-image:
         var(--surface-grain),
         linear-gradient(180deg, rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.12)),
@@ -198,37 +212,68 @@
         var(--backdrop-image);
 }
 
-/* Menus and the launcher give their own place in the window. They hold more text, so their tint is never as thin as the bar's. */
-:root.has-backdrop:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .launcher-card) {
+:root.has-backdrop.style-liquid :is(.volume-notch-wrapper, .brightness-notch-wrapper) > .surface-fill {
+    background-image:
+        linear-gradient(var(--sheen-angle), rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 22px),
+        linear-gradient(calc(var(--sheen-angle) + 180deg), rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30px),
+        linear-gradient(var(--glass-tint), var(--glass-tint)),
+        var(--backdrop-image);
+}
+
+/* Paint starts under the border. Otherwise the sheen, or the wallpaper copy, starts over there and one side of
+   the frame comes out brighter. */
+:root:is(.style-solid, .style-frosted, .style-liquid) :is(.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud, .media-toast-card, .launcher-card) {
+    background-origin: border-box;
+}
+
+/* Menus, app previews, the app volume readout, the song notification and the launcher give their own place
+   in the window. They hold more text, so their tint is never as thin as the bar's. */
+:root:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud, .media-toast-card, .launcher-card) {
     --glass-tint: rgb(from var(--fern-bg-panel, rgba(16, 16, 20, 0.9)) r g b / clamp(0.62, alpha, 0.74));
+}
+
+/* App previews are dark with white text in every theme */
+:root:is(.style-frosted, .style-liquid) .preview-tooltip {
+    --glass-tint: rgb(22 22 26 / clamp(0.62, var(--fern-opacity, 0.8) + 0.16, 0.74));
+}
+
+:root:is(.has-backdrop, .has-live-glass) .preview-tooltip {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+:root.has-backdrop:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud, .media-toast-card, .launcher-card) {
     background-color: transparent;
     background-image: var(--menu-sheen), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--backdrop-image);
     background-size: auto, auto, var(--backdrop-size);
-    /* Also under the border, or the bare wallpaper shows there as a bright line */
-    background-origin: border-box;
     background-repeat: repeat, no-repeat, no-repeat;
     background-position: 0 0, 0 0, calc(var(--backdrop-left) - var(--menu-x)) calc(var(--backdrop-top) - var(--menu-y));
 }
 
-:root.has-backdrop.style-frosted :is(.fern-ctx-menu, .launcher-card) {
+/* The add-app and rename boxes are centred in the window like the dock, a given distance above its bottom */
+:root.has-backdrop:is(.style-frosted, .style-liquid) .add-app-popup {
+    background-position: 0 0, 0 0, var(--backdrop-x) calc(var(--backdrop-bottom) + var(--popup-bottom));
+}
+
+:root.has-backdrop.style-frosted :is(.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud, .media-toast-card, .launcher-card) {
     --menu-sheen: var(--surface-grain);
 }
 
-:root.has-backdrop.style-liquid :is(.fern-ctx-menu, .launcher-card) {
+:root.has-backdrop.style-liquid :is(.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud, .media-toast-card, .launcher-card) {
     --menu-sheen: radial-gradient(120% 140% at 50% -15%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 55%);
 }
 
-/* ── Live glass (Frosted and Liquid on the notch, the dock, its menus and the launcher, wallpaper copy off) ──
+/* ── Live glass (Frosted and Liquid on the notch, the dock, its menus, previews and popups, the side panels, the song
+   notification and the launcher, wallpaper copy off) ──
    live_glass.rs draws a blur of what is really behind the window under this layer, so the tint is
    as thin as over the wallpaper copy. */
 
-:root.has-live-glass:is(.style-frosted, .style-liquid) :is(.fern, .dock) > .surface-fill {
+:root.has-live-glass:is(.style-frosted, .style-liquid) :is(.fern, .dock, .volume-notch-wrapper, .brightness-notch-wrapper) > .surface-fill {
     background-color: color-mix(in srgb, var(--notch-bg, var(--fern-bg, rgba(0, 0, 0, 0.8))) 62%, transparent);
 }
 
-/* Menus and the launcher hold more text, so their tint never gets as thin as the bar's */
-:root.has-live-glass:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .launcher-card) {
-    background-color: rgb(from var(--fern-bg-panel, rgba(16, 16, 20, 0.9)) r g b / clamp(0.62, alpha, 0.74));
+:root.has-live-glass:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .preview-tooltip, .add-app-popup, .dock-app-volume-hud, .media-toast-card, .launcher-card) {
+    background-color: var(--glass-tint);
 }
 
 /* In glass styles, skip the dark scrim so the glow tints the frosted/liquid backdrop directly */
@@ -238,6 +283,37 @@
 
 :root:is(.style-frosted, .style-liquid) .notch-ambient-glow img {
     opacity: 0.55;
+}
+
+/* ── Settings and Calendar windows ──
+   The blur of what is behind them comes from live_glass.rs, so the glass styles only add their tint
+   and texture. The tint has the same limits as the dock menus', to keep the text readable. */
+:root:is(.style-frosted, .style-liquid) :is(.settings-container, .cw) {
+  background-color: rgb(from var(--fern-bg-panel, rgba(16, 16, 20, 0.9)) r g b / clamp(0.62, alpha, 0.74));
+}
+
+:root.style-frosted :is(.settings-container, .cw) {
+  background-image: var(--surface-grain), linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+}
+
+:root.style-frosted.light-mode :is(.settings-container, .cw) {
+  background-image: var(--surface-grain), linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.2));
+}
+
+:root.style-liquid :is(.settings-container, .cw) {
+  background-image:
+    radial-gradient(120% 140px at 50% 0, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 45%);
+}
+
+:root.style-liquid.light-mode :is(.settings-container, .cw) {
+  background-image:
+    radial-gradient(120% 140px at 50% 0, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 45%);
+}
+
+:root.style-material :is(.settings-container, .cw) {
+  background: var(--fern-bg-panel, var(--window-bg));
 }
 
 /* ── Light mode polish ──

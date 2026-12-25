@@ -28,6 +28,7 @@ import {
 import type { SettingsTab, SidebarTabId } from "./settings/types";
 import { initTheme } from "./theme";
 import { useT } from "./i18n";
+import "./surfaces.css";
 import "./Settings.css";
 
 const ALL_SIDEBAR_TABS = SIDEBAR_GROUPS.flatMap((g) => g.tabs);
@@ -95,7 +96,7 @@ function SettingsApp() {
   };
 
   useEffect(() => {
-    return initTheme({ isSettings: true });
+    return initTheme();
   }, []);
 
   useEffect(() => {
@@ -159,7 +160,6 @@ function SettingsApp() {
               height: `${100 / safeScale}vh`,
               transform: `scale(${safeScale})`,
               transformOrigin: "0 0",
-              borderRadius: `${8 / safeScale}px`,
             }
           : {
               position: "fixed",
@@ -167,7 +167,6 @@ function SettingsApp() {
               left: 0,
               width: "100vw",
               height: "100vh",
-              borderRadius: "8px",
             }
       }
     >

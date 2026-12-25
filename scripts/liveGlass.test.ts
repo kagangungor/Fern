@@ -15,6 +15,12 @@ describe("glassShape", () => {
     });
   });
 
+  test("has its flares above and below on a side edge", () => {
+    expect(glassShape({ left: 0, top: 387, width: 42, height: 222 }, { ...docked, edge: "left" }, 1, 1080)).toEqual({
+      edge: "left", x: 0, y: 400, width: 42, height: 196, flare: 13, radius: 18, edgeRadius: 0,
+    });
+  });
+
   test("is nothing when hidden by style or below the window", () => {
     expect(glassShape({ left: 0, top: 0, width: 0, height: 0 }, docked, 1, 600)).toBeNull();
     expect(glassShape({ left: 0, top: 600, width: 400, height: 60 }, docked, 1, 600)).toBeNull();
@@ -52,6 +58,13 @@ describe("createMotionTrim", () => {
     expect(trim({ ...body, y: 505 }, 16)).toEqual({ ...body, y: 515, height: 50 });
     expect(trim({ ...body, y: 505 }, 32)).toEqual({ ...body, y: 505 });
     expect(trim({ ...body, x: 103, y: 505, width: 394 }, 48)).toEqual({ ...body, x: 109, y: 505, width: 382 });
+  });
+
+  test("leaves a side panel alone on its screen edge", () => {
+    const trim = createMotionTrim();
+    const panel = { ...body, edge: "left" as const, x: 0, y: 400, width: 200, height: 196 };
+    trim(panel, 0);
+    expect(trim({ ...panel, x: 1, width: 189 }, 16)).toEqual({ ...panel, x: 1, width: 169 });
   });
 
   test("also follows a notch that closes upwards", () => {

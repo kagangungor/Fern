@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
-// The glass styles show a pre-blurred copy of the desktop wallpaper behind the notch, dock, dock menus and launcher,
+// The glass styles show a pre-blurred copy of the desktop wallpaper behind the notch, dock, dock menus and previews, side panels, song
+// notification and launcher,
 // lined up with where they sit on screen (the windows are transparent, so nothing real can be
 // blurred). Where an app window is behind them, they still show the wallpaper.
 // Adapted from Nectar (GPL-3.0).
@@ -22,13 +23,13 @@ export interface WallpaperBackdrop {
 // Blur of the 640px copy per glass style; on screen it is about three times larger.
 const STYLE_BLUR: Record<string, number> = { frosted: 9, liquid: 3 };
 
-const VARS = ["--backdrop-image", "--backdrop-size", "--backdrop-x", "--backdrop-left", "--backdrop-top", "--backdrop-bottom"];
+const VARS = ["--backdrop-image", "--backdrop-size", "--backdrop-x", "--backdrop-left", "--backdrop-top", "--backdrop-bottom", "--backdrop-right", "--backdrop-middle"];
 
 let enabled = false;
 let zoomed = true;
 let generation = 0;
 
-// Only the notch, dock and launcher draw a backdrop; other windows skip loading the wallpaper.
+// Only the notch, dock, side panels, song notification and launcher draw a backdrop; other windows skip loading the wallpaper.
 // `isZoomed`: the window draws its surfaces scaled by the UI scale.
 export function enableBackdrop(isZoomed = true) {
   enabled = true;
@@ -118,5 +119,8 @@ export async function applyBackdrop(root: HTMLElement, style: string) {
   // The notch hangs from the top of its window; the dock sits on the bottom of its window.
   root.style.setProperty("--backdrop-top", px(r.y - d.windowY));
   root.style.setProperty("--backdrop-bottom", `calc(100% + ${px(r.y + r.h - d.windowY - d.windowHeight)})`);
+  // The volume and brightness panels sit halfway down the left or right edge of their window.
+  root.style.setProperty("--backdrop-right", `calc(100% + ${px(r.x + r.w - d.windowX - d.windowWidth)})`);
+  root.style.setProperty("--backdrop-middle", `calc(50% + ${px(r.y + r.h / 2 - (d.windowY + d.windowHeight / 2))})`);
   root.classList.add("has-backdrop");
 }
