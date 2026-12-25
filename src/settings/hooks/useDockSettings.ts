@@ -88,6 +88,12 @@ export function useDockSettings(monitorCount: number) {
     file_managers: [],
     terminals: [],
   });
+  const [dockMenuTasks, setDockMenuTasks] = useState(
+    () => localStorage.getItem("fern-dock-menu-tasks") !== "false"
+  );
+  const [dockMenuRecent, setDockMenuRecent] = useState(
+    () => localStorage.getItem("fern-dock-menu-recent") !== "false"
+  );
   const [dockShowEndTask, setDockShowEndTask] = useState(
     () => localStorage.getItem("fern-dock-show-end-task") !== "false"
   );
@@ -142,6 +148,8 @@ export function useDockSettings(monitorCount: number) {
     applySetting(getVal("fern-dock-start-menu-items"), setDockStartMenuItems, parseStartMenuItems);
     applySetting(getVal("fern-file-manager"), setFileManager, (v) => (v && String(v).trim() ? String(v) : "default"));
     applySetting(getVal("fern-terminal"), setTerminalApp, (v) => (v && String(v).trim() ? String(v) : "default"));
+    applySetting(getVal("fern-dock-menu-tasks"), setDockMenuTasks, (v) => v !== "false");
+    applySetting(getVal("fern-dock-menu-recent"), setDockMenuRecent, (v) => v !== "false");
     applySetting(
       getVal("fern-dock-show-end-task"),
       setDockShowEndTask,
@@ -207,6 +215,8 @@ export function useDockSettings(monitorCount: number) {
     "fern-dock-start-menu-items": (v) => setDockStartMenuItems(parseStartMenuItems(v)),
     "fern-file-manager": (v) => setFileManager(v && String(v).trim() ? String(v) : "default"),
     "fern-terminal": (v) => setTerminalApp(v && String(v).trim() ? String(v) : "default"),
+    "fern-dock-menu-tasks": (v) => setDockMenuTasks(v !== false && v !== "false"),
+    "fern-dock-menu-recent": (v) => setDockMenuRecent(v !== false && v !== "false"),
     "fern-dock-show-end-task": (v) => setDockShowEndTask(v !== false && v !== "false"),
     "fern-dock-native-menu": setDockNativeMenu,
     "fern-dock-drives": (v) => setDockDrives(parseDrives(v)),
@@ -348,6 +358,18 @@ export function useDockSettings(monitorCount: number) {
     saveSetting("fern-dock-start-menu-items", JSON.stringify(next));
   };
 
+  const toggleDockMenuTasks = () => {
+    const next = !dockMenuTasks;
+    setDockMenuTasks(next);
+    saveSetting("fern-dock-menu-tasks", String(next));
+  };
+
+  const toggleDockMenuRecent = () => {
+    const next = !dockMenuRecent;
+    setDockMenuRecent(next);
+    saveSetting("fern-dock-menu-recent", String(next));
+  };
+
   const toggleDockShowEndTask = () => {
     const next = !dockShowEndTask;
     setDockShowEndTask(next);
@@ -365,12 +387,16 @@ export function useDockSettings(monitorCount: number) {
     setDockStartMenuItems(DEFAULT_START_MENU_IDS);
     setFileManager("default");
     setTerminalApp("default");
+    setDockMenuTasks(true);
+    setDockMenuRecent(true);
     setDockShowEndTask(true);
     setDockNativeMenu(false);
     saveSetting("fern-dock-menu-items", JSON.stringify(DOCK_MENU_IDS));
     saveSetting("fern-dock-start-menu-items", JSON.stringify(DEFAULT_START_MENU_IDS));
     saveSetting("fern-file-manager", "default");
     saveSetting("fern-terminal", "default");
+    saveSetting("fern-dock-menu-tasks", "true");
+    saveSetting("fern-dock-menu-recent", "true");
     saveSetting("fern-dock-show-end-task", "true");
     saveSetting("fern-dock-native-menu", "false");
   };
@@ -519,6 +545,10 @@ export function useDockSettings(monitorCount: number) {
       terminalApp,
       changeTerminalApp,
       defaultAppChoices,
+      dockMenuTasks,
+      toggleDockMenuTasks,
+      dockMenuRecent,
+      toggleDockMenuRecent,
       dockShowEndTask,
       toggleDockShowEndTask,
       dockNativeMenu,

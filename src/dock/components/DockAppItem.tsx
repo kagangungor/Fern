@@ -49,6 +49,7 @@ interface DockAppItemProps {
   onDragOver: (e: React.DragEvent, app: AppInfo) => void;
   onDragLeave: (e: React.DragEvent, app: AppInfo) => void;
   onDrop: (e: React.DragEvent) => void;
+  onSecondaryDown: (app: AppInfo) => void;
   onContextMenu: (e: React.MouseEvent, app: AppInfo) => void;
   onAuxClick: (e: React.MouseEvent, app: AppInfo) => void;
   onWheel: (e: React.WheelEvent, app: AppInfo) => void;
@@ -84,6 +85,7 @@ export function DockAppItem({
   onDragOver,
   onDragLeave,
   onDrop,
+  onSecondaryDown,
   onContextMenu,
   onAuxClick,
   onWheel,
@@ -110,6 +112,7 @@ export function DockAppItem({
       onContextMenu={(e) => onContextMenu(e, app)}
       onMouseDown={(e) => {
         if (e.button === 1) e.preventDefault();
+        if (e.button === 2) onSecondaryDown(app);
       }}
       onAuxClick={(e) => onAuxClick(e, app)}
       onWheel={(e) => onWheel(e, app)}

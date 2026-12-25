@@ -173,6 +173,9 @@ pub static MONITOR_SYNC_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 pub static MENU_IS_OPEN: AtomicBool = AtomicBool::new(false);
 pub static MENU_RECT: Mutex<Option<IntRect>> = Mutex::new(None);
 pub static MENU_OWNER_LABEL: Mutex<Option<String>> = Mutex::new(None);
+/// The dock window with the open menu, for the mouse hook.
+pub static MENU_OWNER_HWND: AtomicIsize = AtomicIsize::new(0);
+pub static MENU_OPENED_MS: AtomicI64 = AtomicI64::new(0);
 
 /// Updates dock menu open state and hit-test rect scoped to `owner_label`.
 /// Closing from a window that does not own the currently open menu is ignored so
@@ -180,6 +183,9 @@ pub static MENU_OWNER_LABEL: Mutex<Option<String>> = Mutex::new(None);
 pub fn set_window_menu_state(owner_label: &str, open: bool, rect: Option<IntRect>) {
     if let Ok(mut owner) = MENU_OWNER_LABEL.lock() {
         if open {
+            if owner.as_deref() != Some(owner_label) {
+                MENU_OPENED_MS.store(crate::utils::get_now_ms(), Ordering::Relaxed);
+            }
             *owner = Some(owner_label.to_string());
             if let Ok(mut r) = MENU_RECT.lock() {
                 *r = rect;
@@ -208,6 +214,21 @@ pub fn menu_rect_for_window(label: &str) -> Option<IntRect> {
         return None;
     }
     MENU_RECT.lock().ok().and_then(|r| *r)
+}
+
+/// Whether a dock window has to take the mouse everywhere because of an open menu: until the menu has a place, for a
+/// native menu, and for a popup with a text field, which closes on a click beside it. Beside any other menu clicks
+/// go to what is under them, and the mouse hook closes the menu.
+pub fn menu_holds_window(label: &str) -> bool {
+    if !MENU_IS_OPEN.load(Ordering::Relaxed) {
+        return false;
+    }
+    let is_label = |held: &Mutex<Option<String>>| held.lock().ok().and_then(|l| l.as_deref().map(|l| l == label));
+    match is_label(&MENU_OWNER_LABEL) {
+        None => true,
+        Some(false) => false,
+        Some(true) => menu_rect_for_window(label).is_none() || is_label(&KEYBOARD_FOCUS_LABEL) == Some(true),
+    }
 }
 pub static DOCK_IS_DRAGGING: AtomicBool = AtomicBool::new(false);
 pub static ICON_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
@@ -356,7 +377,14 @@ mod overlay_mode_tests {
         let rect_b = IntRect { x: 400, y: 820, width: 200, height: 260 };
         let tuple = |r: IntRect| (r.x, r.y, r.width, r.height);
 
+        // The whole window takes the mouse until the menu has a place, then only the menu does.
+        assert!(!menu_holds_window("dock"));
+        set_window_menu_state("dock", true, None);
+        assert!(menu_holds_window("dock"));
+        assert!(!menu_holds_window("dock-mon2"));
+
         set_window_menu_state("dock", true, Some(rect_a));
+        assert!(!menu_holds_window("dock"));
         assert_eq!(menu_rect_for_window("dock").map(tuple), Some(tuple(rect_a)));
         assert!(menu_rect_for_window("dock-mon2").is_none());
 

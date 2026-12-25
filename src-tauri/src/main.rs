@@ -36,6 +36,7 @@ mod direct_flip;
 mod webview_args;
 mod window_region;
 mod live_glass;
+mod jump_list;
 mod buds;
 mod usb;
 mod jack;
@@ -221,6 +222,8 @@ fn main() {
             launch_as_admin,
             open_start_tool,
             get_default_app_choices,
+            get_jump_list,
+            open_jump_item,
             open_file_location,
             update_dock_rect,
             update_notch_rect,

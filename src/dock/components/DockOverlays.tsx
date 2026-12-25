@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { AddAppPopup } from '../AddAppPopup';
 import { DockContextMenu, type ContextMenuState, type MenuRect } from '../DockContextMenu';
 import { isBrowserHost, itemKey } from '../identity';
+import type { JumpSection } from '../jumpList';
 import { RenamePopup } from '../RenamePopup';
 import type { AppInfo, RecycleBinStatus } from '../types';
 
@@ -12,6 +13,7 @@ interface DockOverlaysProps {
   dockMode: string;
   menuItems: string[];
   startMenuItems: string[];
+  jumpList: JumpSection[];
   showEndTask: boolean;
   nativeMenuEnabled: boolean;
   customIcons: Record<string, string>;
@@ -57,6 +59,7 @@ export function DockOverlays({
   dockMode,
   menuItems,
   startMenuItems,
+  jumpList,
   showEndTask,
   nativeMenuEnabled,
   customIcons,
@@ -106,6 +109,7 @@ export function DockOverlays({
             dockMode={dockMode}
             menuItems={menuItems}
             startMenuItems={startMenuItems}
+            jumpList={jumpList}
             showEndTask={showEndTask}
             nativeMenuEnabled={nativeMenuEnabled}
             hasCustomIcon={Boolean(
@@ -180,6 +184,14 @@ export function DockOverlays({
             }}
             onOpenStartTool={(id) => {
               invoke('open_start_tool', { id }).catch(() => {});
+            }}
+            onOpenJumpItem={(app, item) => {
+              invoke('open_jump_item', {
+                target: item.target,
+                path: app.path,
+                args: app.args ?? null,
+                hwnd: app.hwnd ?? null,
+              }).catch(() => {});
             }}
             onPowerAction={(action) => {
               invoke('system_power_action', { action }).catch(() => {});

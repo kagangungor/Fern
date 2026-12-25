@@ -75,7 +75,7 @@ pub(in crate::commands) fn browser_window_profile(hwnd: HWND, path: &str) -> Opt
     crate::utils::get_window_browser_profile(hwnd)
 }
 
-pub(super) fn icon_from_resource(location: &str) -> Option<String> {
+pub(crate) fn icon_from_resource(location: &str) -> Option<String> {
     use windows::Win32::UI::Shell::ExtractIconExW;
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -105,7 +105,7 @@ pub(super) fn icon_from_resource(location: &str) -> Option<String> {
 }
 
 /// Icon for a shell app id via shell:AppsFolder (SHGetFileInfoW can't do these).
-pub(super) fn icon_from_aumid(aumid: &str) -> Option<String> {
+pub(crate) fn icon_from_aumid(aumid: &str) -> Option<String> {
     // SAFETY: Caller has initialized COM on this thread and `wide` is a NUL-terminated UTF-16 shell parsing name.
     unsafe {
         use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName};
@@ -120,7 +120,7 @@ pub(super) fn icon_from_aumid(aumid: &str) -> Option<String> {
 }
 
 /// Package family name (Name_PublisherId) from a WindowsApps exe path.
-pub(in crate::commands) fn package_family_from_windows_apps_path(path: &str) -> Option<String> {
+pub(crate) fn package_family_from_windows_apps_path(path: &str) -> Option<String> {
     let lower = path.to_lowercase();
     let idx = lower.find("\\windowsapps\\")?;
     let rest = &path[idx + "\\windowsapps\\".len()..];

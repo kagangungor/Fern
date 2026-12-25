@@ -62,6 +62,10 @@ export interface DockTabProps {
   handleDockHideDelayChange: (delay: string) => void;
   dockIndicator: string;
   changeDockIndicator: (indicator: string) => void;
+  dockMenuTasks: boolean;
+  toggleDockMenuTasks: () => void;
+  dockMenuRecent: boolean;
+  toggleDockMenuRecent: () => void;
   dockShowEndTask: boolean;
   toggleDockShowEndTask: () => void;
   dockNativeMenu: boolean;
@@ -138,6 +142,10 @@ export function DockTab({
   handleDockHideDelayChange,
   dockIndicator,
   changeDockIndicator,
+  dockMenuTasks,
+  toggleDockMenuTasks,
+  dockMenuRecent,
+  toggleDockMenuRecent,
   dockShowEndTask,
   toggleDockShowEndTask,
   dockNativeMenu,
@@ -259,6 +267,10 @@ export function DockTab({
     case "menu":
       return (
         <DockMenuSubTab
+          dockMenuTasks={dockMenuTasks}
+          toggleDockMenuTasks={toggleDockMenuTasks}
+          dockMenuRecent={dockMenuRecent}
+          toggleDockMenuRecent={toggleDockMenuRecent}
           dockShowEndTask={dockShowEndTask}
           toggleDockShowEndTask={toggleDockShowEndTask}
           dockNativeMenu={dockNativeMenu}

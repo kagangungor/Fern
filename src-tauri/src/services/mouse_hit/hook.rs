@@ -3,14 +3,16 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, SetWindowsHookExW, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    CallNextHookEx, SetWindowsHookExW, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
+    WM_RBUTTONDOWN, WM_XBUTTONDOWN,
 };
 use crate::state::{CURRENT_FOREGROUND_FULLSCREEN, SHUTTING_DOWN};
 use super::hit_test::process_mouse_move;
 use super::state::{
-    now_ms, CURSOR_RECHECK_PENDING, MH_CACHED_DOCK_MON_POS, MH_CACHED_DOCK_MON_SIZE,
-    MH_LAST_LEFT_EDGE_HOVER, MH_LEFT_EXPIRY_MS, MOUSE_DIRTY, MOUSE_WORKER, MOUSE_WORKER_LAST_MS,
-    MOUSE_WORKER_LAST_PANIC_MS, MOUSE_X, MOUSE_Y, TOP_EDGE_POLL_MS,
+    now_ms, CURSOR_RECHECK_PENDING, MENU_DISMISS_PENDING, MH_CACHED_DOCK_MON_POS,
+    MH_CACHED_DOCK_MON_SIZE, MH_LAST_LEFT_EDGE_HOVER, MH_LEFT_EXPIRY_MS, MOUSE_DIRTY,
+    MOUSE_HOOK_SILENT, MOUSE_WORKER, MOUSE_WORKER_LAST_MS, MOUSE_WORKER_LAST_PANIC_MS, MOUSE_X,
+    MOUSE_Y, TOP_EDGE_POLL_MS,
 };
 
 fn start_mouse_worker(app_handle: AppHandle) {
@@ -24,6 +26,9 @@ fn start_mouse_worker(app_handle: AppHandle) {
                 MOUSE_DIRTY.store(true, Ordering::Relaxed);
             } else {
                 std::thread::park();
+            }
+            if MENU_DISMISS_PENDING.swap(false, Ordering::Relaxed) {
+                crate::services::dismiss_dock_menu();
             }
             if !MOUSE_DIRTY.swap(false, Ordering::Relaxed) {
                 continue;
@@ -144,6 +149,7 @@ fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
         // does the hook's job, or the dock would stay click-through with its clicks going underneath.
         if pt.x != MOUSE_X.load(Ordering::Relaxed) || pt.y != MOUSE_Y.load(Ordering::Relaxed) {
             hook_missed_at = Some(Instant::now());
+            MOUSE_HOOK_SILENT.store(true, Ordering::Relaxed);
             crate::memory_saver::note_input();
             MOUSE_X.store(pt.x, Ordering::Relaxed);
             MOUSE_Y.store(pt.y, Ordering::Relaxed);
@@ -201,6 +207,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
         let pt = &*(lparam.0 as *const MSLLHOOKSTRUCT);
         MOUSE_X.store(pt.pt.x, Ordering::Relaxed);
         MOUSE_Y.store(pt.pt.y, Ordering::Relaxed);
+        MOUSE_HOOK_SILENT.store(false, Ordering::Relaxed);
         MOUSE_DIRTY.store(true, Ordering::Relaxed);
         if let Some(worker) = MOUSE_WORKER.get() {
             worker.unpark();
@@ -213,7 +220,25 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             std::thread::spawn(|| crate::commands::send_win_chord(windows::Win32::UI::Input::KeyboardAndMouse::VK_D));
         }
     }
+    if code >= 0
+        && matches!(wparam.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN)
+        && crate::state::MENU_IS_OPEN.load(Ordering::Relaxed)
+        && !on_menu_owner((*(lparam.0 as *const MSLLHOOKSTRUCT)).pt)
+    {
+        MENU_DISMISS_PENDING.store(true, Ordering::Relaxed);
+        if let Some(worker) = MOUSE_WORKER.get() {
+            worker.unpark();
+        }
+    }
     CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// Whether a press goes to the dock window with the open menu, which then closes the menu itself.
+fn on_menu_owner(pt: windows::Win32::Foundation::POINT) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    // SAFETY: Both calls only look windows up and accept any point or handle.
+    let root = unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) };
+    root.0 as isize == crate::state::MENU_OWNER_HWND.load(Ordering::Relaxed)
 }
 
 fn in_show_desktop_corner(x: i32, y: i32) -> bool {

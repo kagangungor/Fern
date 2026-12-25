@@ -269,22 +269,10 @@ pub(crate) fn detach(label: &str) {
 
 /// Settings › Personalization › Colors › Transparency effects. Without it Windows blurs nothing.
 fn transparency_effects_enabled() -> bool {
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
-    let mut value = 1u32;
-    let mut size = std::mem::size_of::<u32>() as u32;
-    // SAFETY: Subkey/value names are static NUL-terminated UTF-16 literals and `&mut value` matches `size` (`size_of::<u32>()`).
-    let read = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-            windows::core::w!("EnableTransparency"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(&mut value as *mut u32 as *mut core::ffi::c_void),
-            Some(&mut size),
-        )
-    };
-    read.is_err() || value != 0
+    crate::utils::hkcu_dword(
+        windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+        windows::core::w!("EnableTransparency"),
+    ) != Some(0)
 }
 
 /// Called by the notch, dock and launcher while a glass style is on without the wallpaper copy. Answers whether the blur

@@ -116,6 +116,7 @@ tauri-plugin-dialog = "2"
 rustfft = "6"
 reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
 roxmltree = "0.20"
+cfb = "0.14"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 keyring = { version = "3", features = ["windows-native"] }

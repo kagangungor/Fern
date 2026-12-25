@@ -447,6 +447,10 @@ function SettingsApp() {
               replaceDockModes={settings.replaceDockModesByMonitor}
               dockIndicator={settings.dockIndicator}
               changeDockIndicator={settings.changeDockIndicator}
+              dockMenuTasks={settings.dockMenuTasks}
+              toggleDockMenuTasks={settings.toggleDockMenuTasks}
+              dockMenuRecent={settings.dockMenuRecent}
+              toggleDockMenuRecent={settings.toggleDockMenuRecent}
               dockShowEndTask={settings.dockShowEndTask}
               toggleDockShowEndTask={settings.toggleDockShowEndTask}
               dockNativeMenu={settings.dockNativeMenu}

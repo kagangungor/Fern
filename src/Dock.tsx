@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, memo, useCallback } from 'react';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import './Dock.css';
 import './surfaces.css';
 import { SurfaceShape } from './components/SurfaceShape';
@@ -20,13 +21,15 @@ import {
   isSameApp,
 } from './dock/identity';
 import type { ContextMenuState, MenuRect } from './dock/DockContextMenu';
-import { buildDockItems, buildMixedItems, isAppTrayOnly } from './dock/dockItems';
+import type { JumpSection } from './dock/jumpList';
+import { buildDockItems, buildMixedItems, isAppTrayOnly, sameJson } from './dock/dockItems';
 import { useDockSettings } from './dock/hooks/useDockSettings';
 import { useDockIcons } from './dock/hooks/useDockIcons';
 import { useAppVolumeScroll } from './dock/hooks/useAppVolumeScroll';
 import { useDockPreviewAndMedia } from './dock/hooks/useDockPreviewAndMedia';
 import { useDockWindowBridge } from './dock/hooks/useDockWindowBridge';
 import { useDockDragAndReorder } from './dock/hooks/useDockDragAndReorder';
+import { useJumpLists } from './dock/hooks/useJumpLists';
 import { DOCK_SPRING, DockAppItem } from './dock/components/DockAppItem';
 import { DockSystemShortcuts } from './dock/components/DockSystemShortcuts';
 import { DockOverlays } from './dock/components/DockOverlays';
@@ -67,6 +70,10 @@ const Dock = memo(function Dock() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const contextMenuOpenRef = useRef(false);
   contextMenuOpenRef.current = !!contextMenu;
+  const [jumpList, setJumpList] = useState<JumpSection[]>([]);
+  // The menu that is open or about to, 0 for none.
+  const menuTicketRef = useRef(0);
+  const lastTicketRef = useRef(0);
   const [recycleStatus, setRecycleStatus] = useState<RecycleBinStatus | null>(null);
   const [driveDetails, setDriveDetails] = useState<Record<string, DockDrive>>({});
   const [activeOrder, setActiveOrder] = useState<string[]>([]);
@@ -118,6 +125,8 @@ const Dock = memo(function Dock() {
     nativeMenuEnabled,
     menuItems,
     startMenuItems,
+    showTasks,
+    showRecent,
     scale,
     refreshDockMode,
     loadInitialSettings,
@@ -130,6 +139,7 @@ const Dock = memo(function Dock() {
     onSplitProfilesChanged: () => splitProfilesHandlerRef.current(),
     onRenameClosed: () => setRenameApp(null),
   });
+  const jumpLists = useJumpLists({ showTasks, showRecent });
 
   const {
     customIcons,
@@ -392,8 +402,14 @@ const Dock = memo(function Dock() {
     handleNewInstance(app);
   };
 
-  const closeMenu = useCallback(() => {
+  /** For a popup or a native menu that takes over from the menu, the backend still counts one as open. */
+  const leaveMenu = () => {
+    menuTicketRef.current = 0;
     setContextMenu(null);
+  };
+
+  const closeMenu = useCallback(() => {
+    leaveMenu();
     invoke('set_menu_open', { open: false, rect: null }).catch(() => {});
   }, []);
 
@@ -415,7 +431,7 @@ const Dock = memo(function Dock() {
   const openNativeAppMenu = async (app: AppInfo, anchor?: { x: number; y: number }) => {
     // Dismiss the HTML menu without sending set_menu_open(false) so MENU_IS_OPEN
     // stays continuously true while the native Windows menu initializes and displays.
-    setContextMenu(null);
+    leaveMenu();
     setNativeMenuOpen(true);
     try {
       await invoke<boolean>('show_native_app_menu', {
@@ -429,6 +445,20 @@ const Dock = memo(function Dock() {
     } finally {
       setNativeMenuOpen(false);
     }
+  };
+
+  const openMenu = async (menu: ContextMenuState) => {
+    const ticket = ++lastTicketRef.current;
+    menuTicketRef.current = ticket;
+    // Mark the dock interactive before React renders the menu so mouse-hit polling
+    // cannot flip the window click-through while the menu is opening (#169).
+    invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
+    const list = await jumpLists.open(menu.app, (late) => {
+      if (menuTicketRef.current === ticket) setJumpList((prev) => (sameJson(prev, late) ? prev : late));
+    });
+    if (menuTicketRef.current !== ticket) return;
+    setJumpList(list);
+    setContextMenu(menu);
   };
 
   const handleContextMenu = (e: React.MouseEvent, app: AppInfo | null) => {
@@ -445,10 +475,7 @@ const Dock = memo(function Dock() {
       void openNativeAppMenu(app, { x: anchorX, y: anchorY - 8 });
       return;
     }
-    // Mark the dock interactive before React renders the menu so mouse-hit polling
-    // cannot flip the window click-through while the menu is opening (#169).
-    invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
-    setContextMenu({ x: anchorX, y: anchorY, app });
+    void openMenu({ x: anchorX, y: anchorY, app });
   };
 
   const handleDriveContextMenu = (e: React.MouseEvent, letter: string) => {
@@ -457,9 +484,8 @@ const Dock = memo(function Dock() {
     dismissPreview();
     setHoveredApp(null);
     refreshDriveDetails();
-    invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
     const target = e.currentTarget.getBoundingClientRect();
-    setContextMenu({
+    void openMenu({
       x: target.left + target.width / 2,
       y: dockRef.current?.getBoundingClientRect().top ?? e.clientY,
       app: null,
@@ -475,9 +501,8 @@ const Dock = memo(function Dock() {
     dismissPreview();
     setHoveredApp(null);
     refreshRecycleStatus();
-    invoke('set_menu_open', { open: true, rect: null }).catch(() => {});
     const target = e.currentTarget.getBoundingClientRect();
-    setContextMenu({
+    void openMenu({
       x: target.left + target.width / 2,
       y: dockRef.current?.getBoundingClientRect().top ?? e.clientY,
       app: null,
@@ -492,7 +517,7 @@ const Dock = memo(function Dock() {
 
   const openAddPopup = () => {
     // Keep MENU_IS_OPEN continuously active while transitioning from context menu to AddAppPopup.
-    setContextMenu(null);
+    leaveMenu();
     setShowAddPopup(true);
   };
 
@@ -539,6 +564,23 @@ const Dock = memo(function Dock() {
     };
     window.addEventListener('blur', handleBlur);
     return () => window.removeEventListener('blur', handleBlur);
+  }, []);
+
+  // The backend reports presses that don't reach this window and the user going to another app; a press in this window
+  // beside the menu, on another icon too, is seen here.
+  useEffect(() => {
+    const dismiss = () => {
+      if (menuTicketRef.current) closeMenu();
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.('.fern-ctx-menu')) dismiss();
+    };
+    window.addEventListener('mousedown', onMouseDown, true);
+    const unlisten = getCurrentWebviewWindow().listen('dock-menu-dismiss', dismiss);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown, true);
+      unlisten.then((f) => f());
+    };
   }, []);
 
   const startItem = useMemo(() => dockItems.find((i) => i.path === 'start') as AppInfo, [dockItems]);
@@ -593,6 +635,7 @@ const Dock = memo(function Dock() {
         onDragOver={handleAppDragOver}
         onDragLeave={handleAppDragLeave}
         onDrop={handleAppDrop}
+        onSecondaryDown={jumpLists.prepare}
         onContextMenu={handleContextMenu}
         onAuxClick={handleMiddleClick}
         onWheel={handleAppWheel}
@@ -817,6 +860,7 @@ const Dock = memo(function Dock() {
         dockMode={dockMode}
         menuItems={menuItems}
         startMenuItems={startMenuItems}
+        jumpList={jumpList}
         showEndTask={showEndTask}
         nativeMenuEnabled={nativeMenuEnabled}
         customIcons={customIcons}
@@ -855,7 +899,7 @@ const Dock = memo(function Dock() {
           handleHideApp(app);
         }}
         onStartRenameApp={(app) => {
-          setContextMenu(null);
+          leaveMenu();
           setRenameApp(app);
         }}
         onResetIcon={(app) => {

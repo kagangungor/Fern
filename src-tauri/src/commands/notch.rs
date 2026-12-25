@@ -12,6 +12,9 @@ use super::windows::send_win_chord;
 #[tauri::command]
 pub async fn set_menu_open(window: Window, open: bool, rect: Option<IntRect>) {
     set_window_menu_state(window.label(), open, rect);
+    if let (true, Ok(hwnd)) = (open, window.hwnd()) {
+        MENU_OWNER_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+    }
 }
 
 fn needs_exstyle_update(current_ex: usize, noactivate_flag: usize, enable_focus: bool) -> Option<usize> {

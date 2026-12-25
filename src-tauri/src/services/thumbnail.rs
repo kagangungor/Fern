@@ -4,6 +4,8 @@ use windows::Win32::Foundation::HWND;
 use super::hooks::{COVERS_DIRTY, VISIBILITY_THREAD};
 use super::mouse_hit::CAPTURE_RECHECK;
 
+const MENU_FOCUS_GRACE_MS: i64 = 500;
+
 pub fn setup_thumbnail_capture(_app_handle: AppHandle) {
     // SAFETY: Installs out-of-context WinEvent hooks with valid `extern "system"` callbacks kept alive for process lifetime.
     unsafe {
@@ -50,6 +52,13 @@ unsafe extern "system" fn focus_event_proc(
     if let Some(t) = VISIBILITY_THREAD.get() { t.unpark(); }
     // Foreground moved — e.g. Snipping Tool opened/closed or got minimised.
     CAPTURE_RECHECK.store(true, Ordering::Relaxed);
+    // Alt+Tab, Win+D or a new window end an open menu, but not Start closing because the menu was opened.
+    if crate::state::MENU_IS_OPEN.load(Ordering::Relaxed)
+        && crate::utils::get_now_ms() - crate::state::MENU_OPENED_MS.load(Ordering::Relaxed) > MENU_FOCUS_GRACE_MS
+        && crate::utils::window_pid(hwnd) != std::process::id()
+    {
+        super::dismiss_dock_menu();
+    }
     use windows::Win32::UI::WindowsAndMessaging::{IsWindow, GetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
 
     if !IsWindow(Some(hwnd)).as_bool() { return; }

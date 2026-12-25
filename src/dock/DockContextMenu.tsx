@@ -47,6 +47,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useT } from '../i18n';
+import { limitJumpRows, type JumpItem, type JumpSection } from './jumpList';
 import { START_MENU_ITEMS, type StartMenuItem } from './startMenu';
 import type { AppInfo } from './types';
 import {
@@ -54,7 +55,7 @@ import {
   canOpenNewInstance,
   canRunAsAdmin,
   computeMenuPosition,
-  fitsAboveDock,
+  overflowAboveDock,
   shouldFlipSubmenuLeft,
 } from './contextMenuHelpers';
 
@@ -80,6 +81,7 @@ export interface DockContextMenuProps {
   dockMode: string;
   menuItems: string[];
   startMenuItems: string[];
+  jumpList: JumpSection[];
   showEndTask: boolean;
   nativeMenuEnabled: boolean;
   hasCustomIcon: boolean;
@@ -108,6 +110,7 @@ export interface DockContextMenuProps {
   onOpenSettings: () => void;
   onOpenTaskManager: () => void;
   onOpenStartTool: (id: string) => void;
+  onOpenJumpItem: (app: AppInfo, item: JumpItem) => void;
   onPowerAction: (action: string) => void;
   onRestartFern: () => void;
   onClearIconCache: () => void;
@@ -117,6 +120,8 @@ export interface DockContextMenuProps {
   onOpenDrive: (letter: string) => void;
   onEjectDrive: (letter: string) => void;
 }
+
+const MAX_JUMP_ROWS = 12;
 
 type SubmenuId = 'customize' | 'fern' | 'tools' | 'power';
 
@@ -156,6 +161,7 @@ export function DockContextMenu({
   dockMode,
   menuItems,
   startMenuItems,
+  jumpList,
   showEndTask,
   nativeMenuEnabled,
   hasCustomIcon,
@@ -184,6 +190,7 @@ export function DockContextMenu({
   onOpenSettings,
   onOpenTaskManager,
   onOpenStartTool,
+  onOpenJumpItem,
   onPowerAction,
   onRestartFern,
   onClearIconCache,
@@ -204,6 +211,8 @@ export function DockContextMenu({
   const [flipSubmenuLeft, setFlipSubmenuLeft] = useState(false);
   const [compact, setCompact] = useState(false);
   const [confirmPower, setConfirmPower] = useState<string | null>(null);
+  const [jumpRows, setJumpRows] = useState(MAX_JUMP_ROWS);
+  const jumpSections = limitJumpRows(jumpList, jumpRows);
 
   const clearSubTimers = () => {
     if (openSubTimerRef.current) {
@@ -216,10 +225,11 @@ export function DockContextMenu({
     }
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setActiveSubmenu(null);
     setCompact(false);
     setConfirmPower(null);
+    setJumpRows(MAX_JUMP_ROWS);
     lastSentRectRef.current = null;
     clearSubTimers();
   }, [contextMenu]);
@@ -282,10 +292,16 @@ export function DockContextMenu({
         viewportWidth: window.innerWidth,
       });
       setFlipSubmenuLeft((prev) => (prev === shouldFlip ? prev : shouldFlip));
-      // At a large UI scale a long menu doesn't fit above the dock, tighter rows do
-      if (!fitsAboveDock(el.offsetHeight * scale, contextMenu.y)) setCompact(true);
+      // A long menu that doesn't fit above the dock gets tighter rows, then fewer recent files and tasks
+      const overflow = overflowAboveDock(el.offsetHeight * scale, contextMenu.y);
+      if (overflow > 0) {
+        const row = Math.max(1, (el.querySelector<HTMLElement>('.fern-ctx-item')?.offsetHeight || 24) * scale);
+        const shown = jumpSections.reduce((sum, section) => sum + section.items.length, 0);
+        if (!compact) setCompact(true);
+        else if (shown > 0) setJumpRows(Math.max(0, shown - Math.max(1, Math.floor(overflow / row))));
+      }
     }
-  }, [contextMenu, scale, activeSubmenu, menuItems, startMenuItems, dockMode, hasCustomIcon, compact]);
+  }, [contextMenu, scale, activeSubmenu, menuItems, startMenuItems, dockMode, hasCustomIcon, compact, jumpList, jumpRows]);
 
   useEffect(() => {
     const syncRect = () => {
@@ -702,6 +718,46 @@ export function DockContextMenu({
       </>,
     );
 
+  const jumpTitle = ({ kind, title }: JumpSection) => {
+    switch (kind) {
+      case 'category':
+        return title;
+      case 'pinned':
+        return t('dockmenu.jump.pinned');
+      case 'recent':
+        return t('dockmenu.jump.recent');
+      case 'frequent':
+        return t('dockmenu.jump.frequent');
+      default:
+        return null;
+    }
+  };
+
+  const renderJumpList = (app: AppInfo) =>
+    jumpSections.map((section, i) => (
+      <Fragment key={i}>
+        {section.kind !== 'tasks' && <div className="fern-ctx-section">{jumpTitle(section)}</div>}
+        {section.items.map((item, j) => (
+          <button
+            key={j}
+            type="button"
+            className="fern-ctx-item"
+            title={item.target.args ? item.title : item.target.file || item.title}
+            onClick={() => {
+              onOpenJumpItem(app, item);
+              onClose();
+            }}
+          >
+            <span className="fern-ctx-jump-ico">
+              {item.icon ? <img src={item.icon} alt="" draggable={false} /> : appIcon}
+            </span>
+            <span className="fern-ctx-label fern-ctx-jump-label">{item.title}</span>
+          </button>
+        ))}
+        <div className="fern-ctx-divider" />
+      </Fragment>
+    ));
+
   const renderStartItem = ({ id, labelKey }: StartMenuItem) => {
     const Icon = START_ICONS[id];
     return (
@@ -919,6 +975,8 @@ export function DockContextMenu({
             {appDisplayName}
           </span>
         </div>
+
+        {renderJumpList(app)}
 
         {hasLaunchGroup && (
           <>

@@ -1,5 +1,6 @@
 mod actions;
 mod default_apps;
+mod jump_list;
 mod launch;
 mod pins;
 mod start_tools;
@@ -9,6 +10,7 @@ mod tests;
 
 pub use actions::*;
 pub use default_apps::*;
+pub use jump_list::*;
 pub use pins::*;
 pub use start_tools::*;
 pub use window::*;

@@ -6,6 +6,10 @@ import { DefaultAppRow } from "./DefaultAppRow";
 import type { AppChoice } from "./defaultApps";
 
 export interface DockMenuSubTabProps {
+  dockMenuTasks: boolean;
+  toggleDockMenuTasks: () => void;
+  dockMenuRecent: boolean;
+  toggleDockMenuRecent: () => void;
   dockShowEndTask: boolean;
   toggleDockShowEndTask: () => void;
   dockNativeMenu: boolean;
@@ -25,6 +29,10 @@ export interface DockMenuSubTabProps {
 }
 
 export function DockMenuSubTab({
+  dockMenuTasks,
+  toggleDockMenuTasks,
+  dockMenuRecent,
+  toggleDockMenuRecent,
   dockShowEndTask,
   toggleDockShowEndTask,
   dockNativeMenu,
@@ -47,6 +55,20 @@ export function DockMenuSubTab({
   return (
     <>
       <SettingGroup id="dock-menu-items" title={t("dock.section.menuItems")}>
+        <SettingRow label={t("dock.menuTasks")} desc={t("dock.menuTasks.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={dockMenuTasks} onChange={toggleDockMenuTasks} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
+        <SettingRow label={t("dock.menuRecent")} desc={t("dock.menuRecent.desc")}>
+          <label className="toggle-switch">
+            <input type="checkbox" checked={dockMenuRecent} onChange={toggleDockMenuRecent} />
+            <span className="slider"></span>
+          </label>
+        </SettingRow>
+
         <SettingRow label={t("dock.showEndTask")} desc={t("dock.showEndTask.desc")}>
           <label className="toggle-switch">
             <input type="checkbox" checked={dockShowEndTask} onChange={toggleDockShowEndTask} />

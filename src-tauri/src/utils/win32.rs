@@ -16,6 +16,26 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsIconic, IsWindow, IsWindowVisible, IsZoomed, GWL_EXSTYLE, GWL_STYLE,
 };
 
+/// A number under `HKEY_CURRENT_USER`, `None` when it isn't set.
+pub fn hkcu_dword(key: windows::core::PCWSTR, name: windows::core::PCWSTR) -> Option<u32> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut value = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: Callers pass `w!` literals and `&mut value` matches `size` (`size_of::<u32>()`).
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key,
+            name,
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as *mut core::ffi::c_void),
+            Some(&mut size),
+        )
+    };
+    read.is_ok().then_some(value)
+}
+
 /// RAII wrapper around a Win32 `HANDLE` that always closes it on drop.
 pub struct OwnedHandle(HANDLE);
 

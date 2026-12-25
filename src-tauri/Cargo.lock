@@ -1371,6 +1371,7 @@ name = "fern"
 version = "2.5.0"
 dependencies = [
  "base64 0.22.1",
+ "cfb 0.14.0",
  "chrono",
  "chrono-tz",
  "image",

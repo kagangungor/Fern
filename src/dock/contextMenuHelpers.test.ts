@@ -5,8 +5,8 @@ import {
   canOpenNewInstance,
   canRunAsAdmin,
   computeMenuPosition,
-  fitsAboveDock,
   isSingleInstanceApp,
+  overflowAboveDock,
   shouldFlipSubmenuLeft,
 } from './contextMenuHelpers';
 
@@ -136,13 +136,13 @@ describe('contextMenuHelpers', () => {
   });
 });
 
-describe('fitsAboveDock', () => {
-  test('is false exactly when the menu would be pushed down onto the dock', () => {
+describe('overflowAboveDock', () => {
+  test('is what would be pushed down onto the dock', () => {
     const top = (menuHeight: number) =>
       computeMenuPosition({ anchorX: 500, anchorY: 520, menuWidth: 224, menuHeight, viewportWidth: 1920 }).top;
-    expect(fitsAboveDock(502, 520)).toBe(true);
+    expect(overflowAboveDock(502, 520)).toBe(0);
     expect(top(502) + 502).toBe(510);
-    expect(fitsAboveDock(503, 520)).toBe(false);
-    expect(top(503) + 503).toBeGreaterThan(510);
+    expect(overflowAboveDock(503, 520)).toBe(1);
+    expect(top(503) + 503).toBe(511);
   });
 });

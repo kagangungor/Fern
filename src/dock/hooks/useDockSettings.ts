@@ -95,6 +95,12 @@ export function useDockSettings({
   const [windowIndicator, setWindowIndicator] = useState(
     () => localStorage.getItem('fern-dock-indicator') ?? 'dot',
   );
+  const [showTasks, setShowTasks] = useState(
+    () => localStorage.getItem('fern-dock-menu-tasks') !== 'false',
+  );
+  const [showRecent, setShowRecent] = useState(
+    () => localStorage.getItem('fern-dock-menu-recent') !== 'false',
+  );
   const [showEndTask, setShowEndTask] = useState(
     () => localStorage.getItem('fern-dock-show-end-task') !== 'false',
   );
@@ -158,6 +164,9 @@ export function useDockSettings({
     const indicator = getVal('fern-dock-indicator', 'dot');
     setWindowIndicator(indicator || 'dot');
 
+    setShowTasks(getVal('fern-dock-menu-tasks', 'true') !== 'false');
+    setShowRecent(getVal('fern-dock-menu-recent', 'true') !== 'false');
+
     const endTaskVal = getVal('fern-dock-show-end-task', 'true');
     setShowEndTask(endTaskVal !== 'false');
 
@@ -217,6 +226,8 @@ export function useDockSettings({
     'fern-start-icon': setStartIcon,
     'fern-dock-mixed-reorder': setDockMixedReorder,
     'fern-dock-indicator': (v) => setWindowIndicator(v || 'dot'),
+    'fern-dock-menu-tasks': (v) => setShowTasks(v !== false && v !== 'false'),
+    'fern-dock-menu-recent': (v) => setShowRecent(v !== false && v !== 'false'),
     'fern-dock-show-end-task': (v) => setShowEndTask(v !== false && v !== 'false'),
     'fern-dock-native-menu': (v) => setNativeMenuEnabled(v === true || v === 'true'),
     'fern-dock-menu-items': (v) => setMenuItems(parseMenuItems(v)),
@@ -286,6 +297,8 @@ export function useDockSettings({
     startIcon,
     dockMixedReorder,
     windowIndicator,
+    showTasks,
+    showRecent,
     showEndTask,
     nativeMenuEnabled,
     menuItems,

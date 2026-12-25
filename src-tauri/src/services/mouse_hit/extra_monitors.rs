@@ -118,7 +118,7 @@ pub(super) fn hit_test_extra_dock_windows(app_handle: &AppHandle, cursor: window
         }
 
         let should_ignore = dock_fs || blocked_by_popup || (!is_click_interactive
-            && !MENU_IS_OPEN.load(Ordering::Relaxed)
+            && !menu_takes_all_clicks(&label)
             && !DOCK_IS_DRAGGING.load(Ordering::Relaxed));
         if dock_hover_went_stale(should_ignore, in_dock_hover) {
             crate::state::set_flag(crate::state::dock_hovered(), &label, false);

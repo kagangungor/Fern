@@ -47,10 +47,28 @@ pub fn now_ms() -> i64 {
 
 pub(super) static MOUSE_X: AtomicI32 = AtomicI32::new(0);
 pub(super) static MOUSE_Y: AtomicI32 = AtomicI32::new(0);
+/// The cursor moved without the hook hearing of it, as it does over elevated windows, so no click reaches it either.
+pub(super) static MOUSE_HOOK_SILENT: AtomicBool = AtomicBool::new(false);
+pub(super) static MENU_DISMISS_PENDING: AtomicBool = AtomicBool::new(false);
 pub(super) static MOUSE_DIRTY: AtomicBool = AtomicBool::new(false);
 pub(super) static MOUSE_WORKER: OnceLock<std::thread::Thread> = OnceLock::new();
 pub(super) static MOUSE_WORKER_LAST_MS: AtomicI64 = AtomicI64::new(0);
 pub(super) static MOUSE_WORKER_LAST_PANIC_MS: AtomicI64 = AtomicI64::new(0);
+
+/// Without the hook a click beside an open menu would close nothing, so the dock window has to catch it.
+pub(super) fn menu_takes_all_clicks(label: &str) -> bool {
+    if crate::state::menu_holds_window(label) {
+        return true;
+    }
+    if !MOUSE_HOOK_SILENT.load(Ordering::Relaxed) || !crate::state::MENU_IS_OPEN.load(Ordering::Relaxed) {
+        return false;
+    }
+    crate::state::MENU_OWNER_LABEL
+        .lock()
+        .ok()
+        .and_then(|owner| owner.as_deref().map(|o| o == label))
+        .unwrap_or(true)
+}
 
 pub fn mouse_worker_report() -> String {
     let last = MOUSE_WORKER_LAST_MS.load(Ordering::Relaxed);

@@ -376,6 +376,15 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
     }
 }
 
+/// The dock never takes the focus, so its page doesn't notice when the user goes on elsewhere with a menu open.
+pub(super) fn dismiss_dock_menu() {
+    let owner = MENU_OWNER_LABEL.lock().ok().and_then(|owner| owner.clone());
+    let (Some(app), Some(owner)) = (WINDOW_CHANGE_APP_HANDLE.get().cloned(), owner) else { return };
+    tauri::async_runtime::spawn(async move {
+        let _ = app.emit_to(owner.as_str(), "dock-menu-dismiss", ());
+    });
+}
+
 // SAFETY: OS WinEvent callback invoked on the message-loop thread for top-level window lifecycle events.
 unsafe extern "system" fn window_change_event_proc(
     _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
