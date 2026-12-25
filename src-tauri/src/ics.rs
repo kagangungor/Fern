@@ -368,7 +368,7 @@ fn parse_duration_ms(value: &str) -> Option<i64> {
             'W' | 'D' | 'H' | 'M' | 'S' => {
                 let n: i64 = digits.parse().ok()?;
                 digits.clear();
-                total += n * match (c, in_time) {
+                let unit = match (c, in_time) {
                     ('W', _) => 7 * DAY_MS,
                     ('D', _) => DAY_MS,
                     ('H', _) => 3_600_000,
@@ -376,6 +376,8 @@ fn parse_duration_ms(value: &str) -> Option<i64> {
                     ('S', _) => 1000,
                     _ => return None,
                 };
+                let part = n.checked_mul(unit)?;
+                total = total.checked_add(part)?;
             }
             _ => return None,
         }
@@ -447,7 +449,7 @@ fn occurrences(raw: &Raw, start: &Prop, start_ms: i64, all_day: bool, duration: 
         }
     };
     let bound = |ms: i64| Utc.timestamp_millis_opt(ms).single().map(|d| d.with_timezone(&RTz::UTC));
-    let (Some(after), Some(before)) = (bound(from - duration), bound(to)) else { return single() };
+    let (Some(after), Some(before)) = (bound(from.saturating_sub(duration)), bound(to)) else { return single() };
     set.after(after)
         .before(before)
         .all(MAX_OCCURRENCES)
@@ -487,7 +489,7 @@ pub fn events_from_ics(ics: &str, calendar: &str, color: &Option<String>, from: 
 
         let title = raw.summary.trim();
         for start in starts {
-            let end = (start + duration).max(start + 1);
+            let end = start.saturating_add(duration).max(start.saturating_add(1));
             if start < to && end > from {
                 events.push(CalEvent {
                     uid: raw.uid.clone(),
@@ -634,6 +636,8 @@ mod tests {
         assert_eq!(parse_duration_ms("P1D"), Some(DAY_MS));
         assert_eq!(parse_duration_ms("P2W"), Some(14 * DAY_MS));
         assert_eq!(parse_duration_ms("nonsense"), None);
+        assert_eq!(parse_duration_ms("P999999999999999W"), None);
+        assert_eq!(parse_duration_ms("P106751991168D"), None);
     }
 
     #[test]

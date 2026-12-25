@@ -12,7 +12,7 @@ fn fern_running() -> bool {
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("fern.exe"))
 }
 
-fn stop_running_fern() {
+pub(crate) fn stop_running_fern() {
     let _ = std::process::Command::new("taskkill")
         .args(["/IM", "fern.exe"])
         .creation_flags(CREATE_NO_WINDOW)

@@ -55,11 +55,12 @@ export function hexToHsl(hex: string): HSL {
     h /= 6;
   }
 
-  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+  return { h: Math.round(h * 360) % 360, s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 
 // Convert HSL back to Hex color string
 export function hslToHex(h: number, s: number, l: number): string {
+  h = ((h % 360) + 360) % 360;
   s /= 100;
   l /= 100;
   const c = (1 - Math.abs(2 * l - 1)) * s;
@@ -460,6 +461,8 @@ export function initTheme(options: { backdrop?: boolean; zoomed?: boolean; isSet
     if (fernThemeKeys.includes(key)) {
       if (value !== undefined && value !== null) {
         localStorage.setItem(key, String(value));
+      } else if (value === null) {
+        localStorage.removeItem(key);
       }
       applyThemeFromStorage();
     }
@@ -497,6 +500,8 @@ export function initTheme(options: { backdrop?: boolean; zoomed?: boolean; isSet
     if (fernThemeKeys.includes(key)) {
       if (value !== undefined && value !== null) {
         localStorage.setItem(key, String(value));
+      } else if (value === null) {
+        localStorage.removeItem(key);
       }
       applyThemeFromStorage();
     }

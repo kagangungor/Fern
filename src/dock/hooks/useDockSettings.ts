@@ -235,7 +235,7 @@ export function useDockSettings({
     'fern-dock-names': (v) => setDockNames(parseDockNames(v)),
     'fern-dock-split-profiles': onSplitProfilesChanged,
     'fern-scale': setScale,
-  });
+  }, undefined, { onKeyRemoved: loadInitialSettings });
 
   const handleHideApp = (app: AppInfo) => {
     const identifier = hideIdentifierForApp(app, itemKey(app), isBrowserHost(app.path));

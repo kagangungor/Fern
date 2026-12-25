@@ -61,7 +61,7 @@ pub fn relaunch_elevated(
     all_users: bool,
     desktop_shortcut: bool,
 ) -> Result<(), String> {
-    let mut args = vec![format!("--install-dir=\"{}\"", install_dir), "--auto-install".to_string()];
+    let mut args = vec![format!("--install-dir={}", install_dir), "--auto-install".to_string()];
     if all_users {
         args.push("--all-users".to_string());
     }
@@ -112,6 +112,7 @@ pub async fn start_install(
     let app_extract = app.clone();
     let install_path_extract = install_path.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        crate::uninstall::stop_running_fern();
         crate::payload::extract(&install_path_extract, |p, msg| {
             let _ = app_extract.emit(
                 "install-progress",
@@ -147,7 +148,13 @@ pub async fn start_install(
     );
 
     let self_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let _ = std::fs::copy(&self_exe, &uninstall_exe);
+    let same_exe = match (std::fs::canonicalize(&self_exe), std::fs::canonicalize(&uninstall_exe)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => self_exe.to_string_lossy().eq_ignore_ascii_case(&uninstall_exe.to_string_lossy()),
+    };
+    if !same_exe {
+        let _ = std::fs::copy(&self_exe, &uninstall_exe);
+    }
 
     let _ = std::fs::write(
         install_path.join(".install-scope"),

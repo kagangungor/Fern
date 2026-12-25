@@ -25,20 +25,42 @@ export function convertSettingValue(value: any): any {
  * @param handlers - Map of fern-prefixed key → setter
  * @param deps - Optional additional dependency array
  */
+export interface UseSettingsSyncOptions {
+  /** Called (coalesced per tick) when a watched key is removed (`value === null`). */
+  onKeyRemoved?: () => void;
+}
+
 export function useSettingsSync(
   handlers: Record<string, (value: any) => void>,
-  deps?: React.DependencyList
+  deps?: React.DependencyList,
+  options?: UseSettingsSyncOptions
 ) {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+  const onKeyRemovedRef = useRef(options?.onKeyRemoved);
+  onKeyRemovedRef.current = options?.onKeyRemoved;
 
   useEffect(() => {
+    let removedTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRemovedReload = () => {
+      if (!onKeyRemovedRef.current || removedTimer !== null) return;
+      removedTimer = setTimeout(() => {
+        removedTimer = null;
+        onKeyRemovedRef.current?.();
+      }, 0);
+    };
+
     const unlistenSC = listen<{ key: string; value: any }>(
       "settings-changed",
       (event) => {
         const { key, value } = event.payload;
+        if (value === null) {
+          localStorage.removeItem(key);
+          if (handlersRef.current[key]) scheduleRemovedReload();
+          return;
+        }
         const handler = handlersRef.current[key];
-        if (handler && value !== null && value !== undefined) {
+        if (handler && value !== undefined) {
           handler(convertSettingValue(value));
         }
       }
@@ -53,16 +75,19 @@ export function useSettingsSync(
           localStorage.setItem(key, String(value));
         } else {
           localStorage.removeItem(key);
+          if (handlersRef.current[key]) scheduleRemovedReload();
+          return;
         }
 
         const handler = handlersRef.current[key];
-        if (handler && value !== null && value !== undefined) {
+        if (handler && value !== undefined) {
           handler(convertSettingValue(value));
         }
       }
     );
 
     return () => {
+      if (removedTimer !== null) clearTimeout(removedTimer);
       unlistenSC.then((fn) => fn());
       unlistenSEC.then((fn) => fn());
     };

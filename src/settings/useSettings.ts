@@ -51,13 +51,17 @@ export function useSettings() {
     loadAllSettings();
   }, [loadAllSettings]);
 
-  useSettingsSync({
-    ...system.syncMap,
-    ...appearance.syncMap,
-    ...notch.syncMap,
-    ...dock.syncMap,
-    ...overlayWeather.syncMap,
-  });
+  useSettingsSync(
+    {
+      ...system.syncMap,
+      ...appearance.syncMap,
+      ...notch.syncMap,
+      ...dock.syncMap,
+      ...overlayWeather.syncMap,
+    },
+    undefined,
+    { onKeyRemoved: loadAllSettings }
+  );
 
   return {
     ...system.state,
