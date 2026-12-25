@@ -81,11 +81,11 @@ Scroll or swipe on the notch to cycle through panels (customizable order in **Se
 
 | Panel | What it does |
 | --- | --- |
-| **Music** | Album art, dynamic cover tinting, playback controls, visualizer, multi-app audio switcher, **Live Synchronized Lyrics** with click-to-seek, and an optional click-through **Media Track Toast** on track changes. |
-| **Control Center** | Wi-Fi, Bluetooth, Do Not Disturb, Battery Saver, volume (with output switcher & per-app mixer), and brightness. Drag tiles, buttons, and sliders into your own layout. |
-| **Status** | Configurable left/right widgets: weather, battery (auto-hidden on desktops), CPU, RAM, disk, and network speed/status. |
+| **Music** | Album art, dynamic cover tinting, playback controls, click the track title to open its player, visualizer, multi-app audio switcher, **Live Synchronized Lyrics** with click-to-seek, and an optional click-through **Media Track Toast** on track changes. |
+| **Control Center** | Wi-Fi, Bluetooth, Do Not Disturb, **Night Light**, Battery Saver, Keep Awake, Power actions, volume (with output switcher & per-app mixer), and brightness. Drag tiles, buttons, and sliders into your own layout. |
+| **Status** | Configurable left/right widgets: weather, battery (auto-hidden on desktops), CPU, RAM, disk, and network speed/status. Right-click the notch anytime for quick notch modes, Settings, restart, and quit. |
 | **Connected Devices** | Live battery readouts and dynamic SVG cards for Bluetooth earbuds (individual left/right/case levels), headsets, and USB peripherals. |
-| **Calendar** | Day, week, month, and agenda views with built-in local events, a Tasks/To-Do panel, and optional `.ics` / `webcal://` or CalDAV sync (credentials stored in Windows Credential Manager), plus timer, stopwatch, and Pomodoro. |
+| **Calendar** | Day, week, month, and agenda views with built-in local events, a Tasks/To-Do panel, and optional `.ics` / `webcal://` or CalDAV sync (credentials stored in Windows Credential Manager), plus timer and stopwatch. |
 | **Shelf** | Drop files or text onto the notch to keep them handy and drag them into any app later. |
 | **AI Chat** | Ask Claude, ChatGPT, or Gemini directly from the notch (using DPAPI/keyring-encrypted API keys or local Claude, Codex, and Gemini CLIs) with live model discovery, an in-chat model switcher, screenshot/image attachments, and streamed responses with isolated per-provider history. |
 | **Agent Companion** | Fernie mascot status card tracking one or multiple concurrent agent sessions with tool details, click-to-focus window jumping, and **Allow / Deny** buttons for interactive prompts. |
@@ -203,9 +203,14 @@ bun run tauri dev
 - [ ] **Pomodoro Cycle, Auto-DND & Timer Chip** — Full focus/break Pomodoro cycles (`25/5`, `50/10`, custom) with optional automatic Windows Do Not Disturb, quick phase controls (`+5 min` / skip break), and a compact countdown chip beside the collapsed notch clock
 - [ ] **GPU Usage & Compact System Widget** — Add GPU utilization (with optional temperature and VRAM) to the notch Status widgets, sampled only while visible to keep zero overhead in fullscreen games
 - [ ] **Notch Image Converter & Compressor** — Drag images onto the notch to convert between PDF, JPG, PNG, WebP, and ICO, combine multiple images into a single PDF, resize by percentage, and apply three-tier compression in the background
+- [ ] **5-Day Weather Forecast** — Click the weather widget in the notch to view today and the next four days
+- [ ] **Keyboard Language Widget** — Optional notch status widget showing the active Windows keyboard layout
+- [ ] **Multi-Account CalDAV & OpenCloud Discovery** — Connect multiple CalDAV accounts at once and auto-discover OpenCloud calendar endpoints
 
 ### Dock & Shell
 - [ ] **Dock Layout Themes** — Optional looks beside the current dock, which stays the default: a full-width unified bar, three separate islands, and a left-aligned layout, with a clock, network, volume, and battery area and optional window titles
+- [ ] **Live Windows Taskbar Pin Sync** — Optional live mirroring of Windows taskbar pins alongside dock-only pinned apps
+- [ ] **Show Desktop Handle Polish** — Expand the dock's Show Desktop bar on hover for easier targeting
 - [ ] **Built-in Hidden Icons Panel** — Experimental tray panel of Fern's own (off by default), with the current Windows flyout kept as a fallback
 - [ ] **Notification Panel** — List and clear Windows notifications from Fern's own panel
 - [ ] **Built-in Start Menu** — Fern's own Start menu, built on the Quick Launcher's search
