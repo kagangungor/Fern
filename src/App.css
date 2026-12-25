@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap");
+@import "./styles/fonts.css";
 @import "./notch/styles/base-and-pill.css";
 @import "./notch/styles/compact-and-blobs.css";
 @import "./notch/styles/calendar-and-timer.css";
