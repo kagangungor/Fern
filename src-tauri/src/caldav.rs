@@ -11,6 +11,25 @@ use crate::calendar_sync::{
 const KEYRING_SERVICE: &str = "Fern CalDAV";
 pub const AUTH_ERROR: &str = "Login failed. Check the username and app password.";
 const CALDAV_NS: &str = "urn:ietf:params:xml:ns:caldav";
+pub(crate) const MAX_RESPONSE_BYTES: usize = 15 * 1024 * 1024;
+
+pub(crate) async fn read_body_limited(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    too_large_msg: &str,
+) -> Result<Vec<u8>, String> {
+    if resp.content_length().map(|n| n > max_bytes as u64).unwrap_or(false) {
+        return Err(too_large_msg.to_string());
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(too_large_msg.to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
 
 pub struct Creds {
     pub url: String,
@@ -53,12 +72,83 @@ pub fn error_chain(e: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
+fn parse_ip_host(host: &str) -> Option<std::net::IpAddr> {
+    let unbracketed = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(host);
+    unbracketed.parse::<std::net::IpAddr>().ok()
+}
+
+fn is_local_host(url: &Url) -> bool {
+    let Some(host) = url.host_str() else { return false };
+    let low = host.to_ascii_lowercase();
+    if low == "localhost" || (low.ends_with(".local") && low.len() > ".local".len()) {
+        return true;
+    }
+    match parse_ip_host(host) {
+        Some(std::net::IpAddr::V4(v4)) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        Some(std::net::IpAddr::V6(v6)) => {
+            let first = v6.segments()[0];
+            v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+        None => false,
+    }
+}
+
+fn is_allowed_target(base: &Url, target: &Url) -> bool {
+    if target.scheme() != "https" && target.scheme() != "http" {
+        return false;
+    }
+    if target.scheme() == "http" && !is_local_host(target) {
+        return false;
+    }
+    if base.scheme() == "https" && target.scheme() != "https" {
+        return false;
+    }
+    let (Some(base_host), Some(target_host)) = (base.host_str(), target.host_str()) else {
+        return false;
+    };
+    if base.scheme() == target.scheme()
+        && base_host.eq_ignore_ascii_case(target_host)
+        && base.port_or_known_default() == target.port_or_known_default()
+    {
+        return true;
+    }
+    if base.scheme() != "https" || target.scheme() != "https" {
+        return false;
+    }
+    let base_low = base_host.to_ascii_lowercase();
+    let target_low = target_host.to_ascii_lowercase();
+    if base.port_or_known_default() == target.port_or_known_default()
+        && parse_ip_host(base_host).is_none()
+        && target_low.ends_with(&format!(".{base_low}"))
+    {
+        return true;
+    }
+    let base_is_icloud = base_low == "icloud.com" || base_low.ends_with(".icloud.com");
+    let target_is_icloud_shard = target_low.ends_with(".icloud.com") && target_low.len() > ".icloud.com".len();
+    base.port_or_known_default() == Some(443)
+        && target.port_or_known_default() == Some(443)
+        && base_is_icloud
+        && target_is_icloud_shard
+}
+
 fn normalize_base(raw: &str) -> Result<Url, String> {
     let mut s = raw.trim().to_string();
     if !s.contains("://") {
         s = format!("https://{}", s);
     }
     let mut url = Url::parse(&s).map_err(|_| "That server address isn't valid.".to_string())?;
+    match url.scheme() {
+        "https" => {}
+        "http" => {
+            if !is_local_host(&url) {
+                return Err("Remote CalDAV servers must use HTTPS.".to_string());
+            }
+        }
+        _ => return Err("Only HTTPS CalDAV addresses are supported.".to_string()),
+    }
+    if url.host_str().is_none() {
+        return Err("That server address isn't valid.".to_string());
+    }
     if url.path().is_empty() || url.path() == "/" {
         url.set_path("/remote.php/dav/");
     }
@@ -99,7 +189,8 @@ async fn dav(
     if !status.is_success() {
         return Err(format!("The server answered {} at {}.", status.as_u16(), url));
     }
-    resp.text().await.map_err(|e| e.to_string())
+    let bytes = read_body_limited(resp, MAX_RESPONSE_BYTES, "The server response was too large.").await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn href_inside(doc: &roxmltree::Document, parent: &str) -> Option<String> {
@@ -122,17 +213,28 @@ async fn discover_home(client: &reqwest::Client, creds: &Creds, base: &Url) -> R
         (href_inside(&doc, "calendar-home-set"), href_inside(&doc, "current-user-principal"))
     };
     if let Some(home) = home {
-        return base.join(&home).map_err(|e| e.to_string());
+        let candidate = base.join(&home).map_err(|e| e.to_string())?;
+        if !is_allowed_target(base, &candidate) {
+            return Err("The server pointed to a different or insecure address.".to_string());
+        }
+        return Ok(candidate);
     }
     if let Some(principal) = principal {
         let principal_url = base.join(&principal).map_err(|e| e.to_string())?;
+        if !is_allowed_target(base, &principal_url) {
+            return Err("The server pointed to a different or insecure address.".to_string());
+        }
         let xml = dav(client, "PROPFIND", &principal_url, creds, "0", DISCOVERY_BODY.to_string()).await?;
         let home = {
             let doc = roxmltree::Document::parse(&xml).map_err(|_| "The server sent an unreadable response.".to_string())?;
             href_inside(&doc, "calendar-home-set")
         };
         if let Some(home) = home {
-            return principal_url.join(&home).map_err(|e| e.to_string());
+            let candidate = principal_url.join(&home).map_err(|e| e.to_string())?;
+            if !is_allowed_target(base, &candidate) {
+                return Err("The server pointed to a different or insecure address.".to_string());
+            }
+            return Ok(candidate);
         }
     }
     Ok(base.clone())
@@ -178,6 +280,9 @@ fn parse_calendar_list(xml: &str, home: &Url) -> Result<Vec<RemoteCalendar>, Str
             continue;
         };
         let Ok(url) = home.join(href.trim()) else { continue };
+        if !is_allowed_target(home, &url) {
+            continue;
+        }
         let text_of = |name: &str| {
             resp.descendants()
                 .find(|n| n.is_element() && n.tag_name().name() == name)
@@ -262,12 +367,22 @@ fn parse_report(xml: &str, calendar: &str, color: &Option<String>, from: i64, to
 }
 
 pub async fn fetch_all(creds: &Creds) -> Result<(Vec<CalInfo>, Vec<CalEvent>), String> {
+    let base = normalize_base(&creds.url)?;
+    let redirect_base = base.clone();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent("Fern")
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 5 {
+                attempt.error("Too many redirects.")
+            } else if !is_allowed_target(&redirect_base, attempt.url()) {
+                attempt.error("Blocked redirect to a different server or insecure address.")
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()
         .map_err(|e| e.to_string())?;
-    let base = normalize_base(&creds.url)?;
     let home = discover_home(&client, creds, &base).await?;
     let calendars = list_calendars(&client, creds, &home).await?;
     if calendars.is_empty() {
@@ -506,5 +621,135 @@ END:VCALENDAR&#13;
         let home = Url::parse("https://cloud.example.com/remote.php/dav/calendars/alice/").unwrap();
         let cals = parse_calendar_list(&xml, &home).unwrap();
         assert_eq!(cals[0].color.as_deref(), Some("#şğı12"));
+    }
+
+    #[test]
+    fn normalize_base_enforces_https_and_allows_local_http() {
+        assert_eq!(
+            normalize_base("https://cloud.example.com").unwrap().as_str(),
+            "https://cloud.example.com/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("cloud.example.com").unwrap().as_str(),
+            "https://cloud.example.com/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://localhost:5232").unwrap().as_str(),
+            "http://localhost:5232/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://127.0.0.1:5232").unwrap().as_str(),
+            "http://127.0.0.1:5232/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://[::1]:5232/dav/").unwrap().as_str(),
+            "http://[::1]:5232/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://192.168.1.50:5232/dav/").unwrap().as_str(),
+            "http://192.168.1.50:5232/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://10.0.0.5:5232").unwrap().as_str(),
+            "http://10.0.0.5:5232/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://172.16.0.10:5232").unwrap().as_str(),
+            "http://172.16.0.10:5232/remote.php/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://[fd00::1]:5232/dav/").unwrap().as_str(),
+            "http://[fd00::1]:5232/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://nas.local:5232/dav/").unwrap().as_str(),
+            "http://nas.local:5232/dav/"
+        );
+        assert_eq!(
+            normalize_base("http://cloud.example.com").unwrap_err(),
+            "Remote CalDAV servers must use HTTPS."
+        );
+        assert_eq!(
+            normalize_base("http://8.8.8.8:5232").unwrap_err(),
+            "Remote CalDAV servers must use HTTPS."
+        );
+        assert_eq!(
+            normalize_base("ftp://cloud.example.com").unwrap_err(),
+            "Only HTTPS CalDAV addresses are supported."
+        );
+    }
+
+    #[test]
+    fn is_allowed_target_checks_origin_downgrade_subdomains_and_icloud_shards() {
+        let base = Url::parse("https://cloud.example.com/remote.php/dav/").unwrap();
+        assert!(is_allowed_target(&base, &Url::parse("https://cloud.example.com/calendars/alice/").unwrap()));
+        assert!(is_allowed_target(&base, &Url::parse("https://CLOUD.EXAMPLE.COM:443/calendars/").unwrap()));
+        assert!(!is_allowed_target(&base, &Url::parse("http://cloud.example.com/calendars/").unwrap()));
+        assert!(!is_allowed_target(&base, &Url::parse("https://evil.example/calendars/").unwrap()));
+        assert!(!is_allowed_target(&base, &Url::parse("https://other.example.com/calendars/").unwrap()));
+        assert!(!is_allowed_target(&base, &Url::parse("http://192.168.1.50:5232/dav/").unwrap()));
+        assert!(!is_allowed_target(&base, &Url::parse("https://192.168.1.50/dav/").unwrap()));
+        assert!(!is_allowed_target(&base, &Url::parse("https://cloud.example.com:8443/calendars/").unwrap()));
+
+        let root = Url::parse("https://example.com/").unwrap();
+        assert!(is_allowed_target(&root, &Url::parse("https://caldav.example.com/dav/").unwrap()));
+        assert!(!is_allowed_target(&root, &Url::parse("https://caldav.example.com:8443/dav/").unwrap()));
+        assert!(!is_allowed_target(&root, &Url::parse("http://caldav.example.com/dav/").unwrap()));
+        assert!(!is_allowed_target(&root, &Url::parse("https://evilexample.com/dav/").unwrap()));
+
+        let lan = Url::parse("http://192.168.1.50:5232/dav/").unwrap();
+        assert!(is_allowed_target(&lan, &Url::parse("http://192.168.1.50:5232/dav/alice/").unwrap()));
+        assert!(!is_allowed_target(&lan, &Url::parse("http://192.168.1.51:5232/dav/").unwrap()));
+
+        let icloud = Url::parse("https://caldav.icloud.com/").unwrap();
+        assert!(is_allowed_target(
+            &icloud,
+            &Url::parse("https://p123-caldav.icloud.com/123/calendars/").unwrap()
+        ));
+        assert!(!is_allowed_target(
+            &icloud,
+            &Url::parse("https://evilicloud.com/123/calendars/").unwrap()
+        ));
+        assert!(!is_allowed_target(
+            &icloud,
+            &Url::parse("http://p123-caldav.icloud.com/123/calendars/").unwrap()
+        ));
+        assert!(!is_allowed_target(
+            &icloud,
+            &Url::parse("https://p123-caldav.icloud.com:8443/123/calendars/").unwrap()
+        ));
+    }
+
+    #[test]
+    fn parse_calendar_list_drops_cross_origin_and_insecure_hrefs() {
+        let xml = r##"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/alice/valid/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>Valid</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>https://evil.example/cal/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>Evil</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>http://cloud.example.com/cal/</d:href>
+  <d:propstat><d:prop>
+   <d:resourcetype><d:collection/><cal:calendar/></d:resourcetype>
+   <d:displayname>Insecure</d:displayname>
+  </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+ </d:response>
+</d:multistatus>"##;
+        let home = Url::parse("https://cloud.example.com/remote.php/dav/calendars/alice/").unwrap();
+        let cals = parse_calendar_list(xml, &home).unwrap();
+        let names: Vec<&str> = cals.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Valid"]);
+        assert_eq!(cals[0].url.as_str(), "https://cloud.example.com/remote.php/dav/calendars/alice/valid/");
     }
 }

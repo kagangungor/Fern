@@ -178,13 +178,7 @@ async fn download(url: &Url) -> Result<String, String> {
         404 | 410 => return Err("That link doesn't exist anymore. Create a new one and add it again.".to_string()),
         code => return Err(format!("The server answered {}.", code)),
     }
-    if resp.content_length().map(|n| n as usize > MAX_BYTES).unwrap_or(false) {
-        return Err("That calendar file is too large.".to_string());
-    }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
-    if bytes.len() > MAX_BYTES {
-        return Err("That calendar file is too large.".to_string());
-    }
+    let bytes = crate::caldav::read_body_limited(resp, MAX_BYTES, "That calendar file is too large.").await?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     if !text.contains("BEGIN:VCALENDAR") {
         return Err("That link didn't return a calendar file. Use the .ics / iCal link, not a web page.".to_string());
