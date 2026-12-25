@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use serde::Serialize;
 
@@ -17,8 +18,10 @@ pub(super) const TRIGGER_FALLBACK_MS: i64 = 450;
 pub(super) const TRIGGER_EXPIRE_MS: i64 = 1500;
 pub(super) const ARTWORK_PATCH_WINDOW_MS: i64 = 2500;
 pub(super) const RESTART_DROP_THRESHOLD_MS: i64 = 2000;
+pub(super) const IDLE_DESTROY_SECS: u64 = 300; // 5 minutes hidden before freeing WebView2 memory
 
 pub(super) static MEDIA_TOAST_ENABLED: AtomicBool = AtomicBool::new(false);
+pub(super) static IDLE_TRIM_LOOP_STARTED: AtomicBool = AtomicBool::new(false);
 pub(super) static MEDIA_TOAST_SHOW_GEN: AtomicU64 = AtomicU64::new(0);
 pub(super) static MEDIA_TOAST_WIN_LOCK: OnceLock<Mutex<HashMap<String, WindowShowState>>> = OnceLock::new();
 pub(super) static READY_WINDOWS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -32,6 +35,7 @@ pub(super) struct WindowShowState {
     pub(super) generation: u64,
     pub(super) want_visible: bool,
     pub(super) cloaked: bool,
+    pub(super) last_hidden_at: Option<Instant>,
 }
 
 #[derive(Clone, Debug, Default)]

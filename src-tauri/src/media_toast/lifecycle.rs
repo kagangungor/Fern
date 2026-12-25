@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -10,10 +11,11 @@ use super::layout::{
 };
 use super::state::{
     fullscreen_snapshot, is_enabled_fast, is_media_toast_label, pending_payloads, ready_windows,
-    trigger_tracker, win_lock, MediaToastArtworkPatch, ToastPollAction, MEDIA_TOAST_ENABLED,
+    trigger_tracker, win_lock, MediaToastArtworkPatch, ToastPollAction, IDLE_DESTROY_SECS,
+    IDLE_TRIM_LOOP_STARTED, MEDIA_TOAST_ENABLED,
 };
 use super::window::{
-    clear_label_tracking, ensure_window_created, reveal_ready_window, show_toast_on_targets,
+    clear_label_tracking, reveal_ready_window, show_toast_on_targets,
 };
 
 pub fn init(app: &AppHandle) {
@@ -70,12 +72,92 @@ pub fn sync_windows(app: &AppHandle) {
     if destroyed_any {
         crate::memory_saver::trim_soon();
     }
+    // Toast windows are created lazily on first `show_toast_on_targets` so they don't occupy
+    // WebView2/GPU memory at startup when no track notifications are shown.
+}
 
-    for (label, _) in targets {
-        if app.get_webview_window(&label).is_none() {
-            ensure_window_created(app, &label);
-        }
+pub(crate) fn should_destroy_idle_toast(
+    want_visible: bool,
+    cloaked: bool,
+    has_pending: bool,
+    hidden_elapsed: Option<Duration>,
+) -> bool {
+    !want_visible
+        && !cloaked
+        && !has_pending
+        && hidden_elapsed.is_some_and(|d| d >= Duration::from_secs(IDLE_DESTROY_SECS))
+}
+
+pub(super) fn start_idle_trim_loop(app: &AppHandle) {
+    if IDLE_TRIM_LOOP_STARTED.swap(true, Ordering::SeqCst) {
+        return;
     }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+                return;
+            }
+            let candidates: Vec<String> = {
+                let pending_labels: HashSet<String> = pending_payloads()
+                    .lock()
+                    .ok()
+                    .map(|p| p.keys().cloned().collect())
+                    .unwrap_or_default();
+                win_lock()
+                    .lock()
+                    .ok()
+                    .map(|map| {
+                        map.iter()
+                            .filter(|(label, st)| {
+                                should_destroy_idle_toast(
+                                    st.want_visible,
+                                    st.cloaked,
+                                    pending_labels.contains(*label),
+                                    st.last_hidden_at.map(|t| t.elapsed()),
+                                )
+                            })
+                            .map(|(label, _)| label.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+
+            for label in candidates {
+                let Some(win) = handle.get_webview_window(&label) else {
+                    clear_label_tracking(&label);
+                    continue;
+                };
+                let target = win.clone();
+                let label_owned = label.clone();
+                let _ = win.run_on_main_thread(move || {
+                    let still_idle = {
+                        let has_pending = pending_payloads()
+                            .lock()
+                            .ok()
+                            .is_some_and(|p| p.contains_key(&label_owned));
+                        win_lock().lock().ok().is_some_and(|map| {
+                            map.get(&label_owned).is_some_and(|st| {
+                                should_destroy_idle_toast(
+                                    st.want_visible,
+                                    st.cloaked,
+                                    has_pending,
+                                    st.last_hidden_at.map(|t| t.elapsed()),
+                                )
+                            })
+                        })
+                    };
+                    if still_idle {
+                        clear_label_tracking(&label_owned);
+                        let _ = target.hide();
+                        let _ = target.destroy();
+                        crate::memory_saver::trim_soon();
+                    }
+                });
+            }
+        }
+    });
 }
 
 pub fn close_all(app: &AppHandle) {
@@ -225,6 +307,7 @@ pub fn hide_media_toast_window(app: AppHandle, label: String, generation: u64) {
         }
         state.want_visible = false;
         state.cloaked = false;
+        state.last_hidden_at = Some(Instant::now());
     }
 
     if let Some(win) = app.get_webview_window(&label) {
@@ -243,7 +326,16 @@ pub fn hide_media_toast_window(app: AppHandle, label: String, generation: u64) {
                 );
             }
         }
+        crate::memory_saver::set_window_low_memory(&win, true);
     }
+}
+
+pub(super) fn mark_hidden_now(label: &str) {
+    let mut map = win_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let entry = map.entry(label.to_string()).or_default();
+    entry.want_visible = false;
+    entry.cloaked = false;
+    entry.last_hidden_at = Some(Instant::now());
 }
 
 #[tauri::command]
@@ -274,7 +366,15 @@ pub fn media_toast_ready(app: AppHandle, window: tauri::Window) {
                     pending.position,
                     pending.payload,
                 );
+                return;
             }
+            mark_hidden_now(&label);
+            crate::memory_saver::set_window_low_memory(&win, true);
         }
+        return;
+    }
+    mark_hidden_now(&label);
+    if let Some(win) = app.get_webview_window(&label) {
+        crate::memory_saver::set_window_low_memory(&win, true);
     }
 }

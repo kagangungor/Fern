@@ -75,7 +75,11 @@ fn build_args(gpu_disabled: bool, multi_monitor_all: bool) -> String {
     let mut args = if multi_monitor_all {
         BASE_ARGS.replacen("--renderer-process-limit=1", "--renderer-process-limit=3", 1)
     } else {
-        String::from(BASE_ARGS)
+        BASE_ARGS.replacen(
+            "--renderer-process-limit=1",
+            "--process-per-site --renderer-process-limit=1",
+            1,
+        )
     };
     if gpu_disabled {
         args.push_str(DISABLE_GPU_ARGS);
@@ -119,6 +123,15 @@ mod tests {
     #[test]
     fn feature_list_is_a_single_flag() {
         assert_eq!(BASE_ARGS.matches("--disable-features=").count(), 1);
+    }
+
+    #[test]
+    fn process_per_site_is_enabled_only_when_not_multi_monitor_all() {
+        assert!(!BASE_ARGS.contains("--process-per-site"));
+        assert!(build_args(false, false).contains("--process-per-site"));
+        assert!(build_args(true, false).contains("--process-per-site"));
+        assert!(!build_args(false, true).contains("--process-per-site"));
+        assert!(!build_args(true, true).contains("--process-per-site"));
     }
 
     #[test]

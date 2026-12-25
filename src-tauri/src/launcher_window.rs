@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub const LAUNCHER: &str = "launcher";
 const LAUNCHER_LOGICAL_WIDTH: f64 = 728.0;
 const LAUNCHER_LOGICAL_HEIGHT: f64 = 576.0;
-const IDLE_DESTROY_SECS: u64 = 300; // 5 minutes when Memory Saver is enabled
+const IDLE_DESTROY_SECS: u64 = 300; // 5 minutes hidden before freeing WebView2 memory
 
 static CREATING: AtomicBool = AtomicBool::new(false);
 static PENDING_SHOW: AtomicBool = AtomicBool::new(false);
@@ -87,6 +87,10 @@ fn clear_hidden_timer() {
     }
 }
 
+fn should_destroy_idle_launcher(hidden_elapsed: Option<Duration>) -> bool {
+    hidden_elapsed.is_some_and(|d| d >= Duration::from_secs(IDLE_DESTROY_SECS))
+}
+
 fn start_idle_trim_loop(app: &AppHandle) {
     if TRIM_LOOP_STARTED.swap(true, Ordering::SeqCst) {
         return;
@@ -95,24 +99,19 @@ fn start_idle_trim_loop(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(30)).await;
-            let mem_saver = crate::utils::get_setting_str(&handle, "fern-memory-saver")
-                .as_deref()
-                == Some("true");
-            if !mem_saver {
-                continue;
+            if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+                return;
             }
-            let expired = LAST_HIDDEN
-                .lock()
-                .ok()
-                .and_then(|g| *g)
-                .is_some_and(|t| t.elapsed() >= Duration::from_secs(IDLE_DESTROY_SECS));
-            if expired {
+            let elapsed = LAST_HIDDEN.lock().ok().and_then(|g| g.map(|t| t.elapsed()));
+            if should_destroy_idle_launcher(elapsed) {
                 if let Some(win) = handle.get_webview_window(LAUNCHER) {
-                    if !win.is_visible().unwrap_or(false) {
+                    if !win.is_visible().unwrap_or(false) && !PENDING_SHOW.load(Ordering::SeqCst) {
                         clear_hidden_timer();
                         let target = win.clone();
                         let _ = win.run_on_main_thread(move || {
-                            if !target.is_visible().unwrap_or(false) {
+                            if !target.is_visible().unwrap_or(false)
+                                && !PENDING_SHOW.load(Ordering::SeqCst)
+                            {
                                 let _ = target.destroy();
                                 crate::memory_saver::trim_soon();
                             }
@@ -180,6 +179,7 @@ fn force_foreground(hwnd: HWND) -> bool {
 
 fn present(win: &WebviewWindow) {
     clear_hidden_timer();
+    crate::memory_saver::set_window_low_memory(win, false);
     let target = win.clone();
     // Always run Win32 show/focus calls on the window's owning main thread, outside any
     // WebView2 IPC callback or background thread, to avoid COM re-entrancy / SendMessage deadlocks.
@@ -278,6 +278,7 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
                     }
                     mark_hidden_now();
                     let _ = target.hide();
+                    crate::memory_saver::set_window_low_memory(&target, true);
                     let _ = target.emit("launcher-closed", ());
                 });
             }
@@ -288,6 +289,7 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
             let target = win_for_events.clone();
             let _ = win_for_events.run_on_main_thread(move || {
                 let _ = target.hide();
+                crate::memory_saver::set_window_low_memory(&target, true);
                 let _ = target.emit("launcher-closed", ());
             });
         }
@@ -351,6 +353,7 @@ pub fn hide(app: &AppHandle) {
         let _ = win.run_on_main_thread(move || {
             if target.is_visible().unwrap_or(false) {
                 let _ = target.hide();
+                crate::memory_saver::set_window_low_memory(&target, true);
                 let _ = target.emit("launcher-closed", ());
             }
         });
@@ -400,8 +403,17 @@ pub async fn launcher_ready(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_launcher_position, is_keymenu_syscommand};
+    use super::{compute_launcher_position, is_keymenu_syscommand, should_destroy_idle_launcher, IDLE_DESTROY_SECS};
+    use std::time::Duration;
     use windows::Win32::UI::WindowsAndMessaging::{SC_CLOSE, SC_KEYMENU};
+
+    #[test]
+    fn idle_destroy_triggers_at_or_after_threshold_regardless_of_memory_saver() {
+        assert!(!should_destroy_idle_launcher(None));
+        assert!(!should_destroy_idle_launcher(Some(Duration::from_secs(IDLE_DESTROY_SECS - 1))));
+        assert!(should_destroy_idle_launcher(Some(Duration::from_secs(IDLE_DESTROY_SECS))));
+        assert!(should_destroy_idle_launcher(Some(Duration::from_secs(IDLE_DESTROY_SECS + 60))));
+    }
 
     #[test]
     fn centers_horizontally_and_places_near_upper_fifth() {

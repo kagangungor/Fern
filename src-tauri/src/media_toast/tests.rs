@@ -260,3 +260,19 @@ fn source_app_display_name_formats_common_sources() {
     assert_eq!(source_app_display_name("308046B0AF4A39CB"), "");
     assert_eq!(source_app_display_name(""), "");
 }
+
+#[test]
+fn idle_toast_destroy_requires_hidden_uncloaked_no_pending_and_elapsed_threshold() {
+    use super::lifecycle::should_destroy_idle_toast;
+    use super::state::IDLE_DESTROY_SECS;
+    use std::time::Duration;
+
+    let ready = Some(Duration::from_secs(IDLE_DESTROY_SECS));
+    assert!(should_destroy_idle_toast(false, false, false, ready));
+    assert!(should_destroy_idle_toast(false, false, false, Some(Duration::from_secs(IDLE_DESTROY_SECS + 30))));
+    assert!(!should_destroy_idle_toast(false, false, false, None));
+    assert!(!should_destroy_idle_toast(false, false, false, Some(Duration::from_secs(IDLE_DESTROY_SECS - 1))));
+    assert!(!should_destroy_idle_toast(true, false, false, ready));
+    assert!(!should_destroy_idle_toast(false, true, false, ready));
+    assert!(!should_destroy_idle_toast(false, false, true, ready));
+}

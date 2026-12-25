@@ -118,10 +118,19 @@ pub fn set_window_low_memory(window: &tauri::WebviewWindow, low: bool) {
     });
 }
 
+fn keeps_own_low_memory_while_hidden(label: &str) -> bool {
+    label == "overlay"
+        || label == crate::launcher_window::LAUNCHER
+        || crate::media_toast::is_media_toast_label(label)
+}
+
 /// Asks WebView2 itself to give back what it can, which goes further than trimming from outside.
 fn set_webviews_low_memory(app: &AppHandle, low: bool) {
     use tauri::Manager;
-    for (_, window) in app.webview_windows() {
+    for (label, window) in app.webview_windows() {
+        if !low && keeps_own_low_memory_while_hidden(&label) && !window.is_visible().unwrap_or(true) {
+            continue;
+        }
         set_window_low_memory(&window, low);
     }
 }
@@ -417,6 +426,17 @@ mod tests {
             (6, 99, "msedgewebview2.exe".to_string()),
         ];
         assert_eq!(trim_targets(1, &processes), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn hidden_self_managed_windows_stay_low_memory_until_shown() {
+        assert!(keeps_own_low_memory_while_hidden("overlay"));
+        assert!(keeps_own_low_memory_while_hidden("launcher"));
+        assert!(keeps_own_low_memory_while_hidden("media-toast"));
+        assert!(keeps_own_low_memory_while_hidden("media-toast--____DISPLAY2"));
+        assert!(!keeps_own_low_memory_while_hidden("main"));
+        assert!(!keeps_own_low_memory_while_hidden("dock"));
+        assert!(!keeps_own_low_memory_while_hidden("settings"));
     }
 
     #[test]

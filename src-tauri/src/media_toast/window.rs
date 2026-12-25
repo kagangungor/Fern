@@ -89,7 +89,9 @@ fn build_toast_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, Str
     window.on_window_event(move |event| match event {
         tauri::WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
+            super::lifecycle::mark_hidden_now(&label_for_events);
             let _ = win_for_close.hide();
+            crate::memory_saver::set_window_low_memory(&win_for_close, true);
         }
         tauri::WindowEvent::Destroyed => {
             clear_label_tracking(&label_for_events);
@@ -98,6 +100,7 @@ fn build_toast_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, Str
     });
 
     crate::services::watch_webview_process(app, &window);
+    super::lifecycle::start_idle_trim_loop(app);
     Ok(window)
 }
 
@@ -197,6 +200,7 @@ pub(super) fn reveal_ready_window(
         let entry = map.entry(label.to_string()).or_default();
         entry.generation = generation;
         entry.want_visible = true;
+        entry.last_hidden_at = None;
 
         // SAFETY: `hwnd` comes from a live `WebviewWindow`; `IsWindowVisible` validates the handle.
         let visible_now = unsafe {
