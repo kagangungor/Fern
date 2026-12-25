@@ -89,14 +89,14 @@ pub fn format_picked_program_name(stem: Option<&str>) -> String {
 }
 
 #[tauri::command]
-pub async fn pick_program(app: AppHandle) -> Result<Option<(String, String)>, String> {
+pub async fn pick_program(app: AppHandle, window: tauri::Window) -> Result<Option<(String, String)>, String> {
     let mut dialog = app
         .dialog()
         .file()
         .set_title("Choose a program")
         .add_filter("Programs", &["exe", "lnk", "bat", "cmd", "url"]);
-    if let Some(dock) = app.get_webview_window("dock") {
-        dialog = dialog.set_parent(&dock);
+    if let Some(parent) = app.get_webview_window(window.label()) {
+        dialog = dialog.set_parent(&parent);
     }
     let Some(path) = dialog.blocking_pick_file() else {
         return Ok(None);

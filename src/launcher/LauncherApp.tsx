@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { Search, X } from "lucide-react";
+import { applyBackdrop } from "../backdrop";
+import { useLiveGlass } from "../hooks/useLiveGlass";
 import { localizeAppName, useT } from "../i18n";
 import { LauncherFooter } from "./components/LauncherFooter";
 import { LauncherRow, type ActivateOpts } from "./components/LauncherRow";
@@ -31,6 +33,7 @@ export function LauncherApp() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -85,6 +88,13 @@ export function LauncherApp() {
       setConfirmId(null);
     },
   });
+
+  useLiveGlass({ hostRef: cardRef, scale: 1, shown: true, fullscreen: false });
+
+  // Each opening can be on another monitor, with its own wallpaper and place on it
+  useEffect(() => {
+    if (openSeq > 0) void applyBackdrop(document.documentElement, localStorage.getItem("fern-theme-style") || "solid");
+  }, [openSeq]);
 
   // Animate card on open without remounting the input element
   useEffect(() => {
@@ -403,6 +413,7 @@ export function LauncherApp() {
   return (
     <div className="launcher-root" onMouseDown={handleRootMouseDown}>
       <motion.div
+        ref={cardRef}
         className="launcher-card"
         role="dialog"
         aria-label="Fern Quick Launcher"

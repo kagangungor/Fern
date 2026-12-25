@@ -35,6 +35,7 @@ mod memory_saver;
 mod direct_flip;
 mod webview_args;
 mod window_region;
+mod live_glass;
 mod buds;
 mod usb;
 mod jack;
@@ -179,6 +180,8 @@ fn main() {
             open_calendar_window,
             close_calendar_window,
             window_region::set_window_regions,
+            live_glass::set_live_glass,
+            dock_page_gone,
             open_tray_window,
             open_tray_at_cursor,
             open_tray_from_button,
@@ -216,6 +219,8 @@ fn main() {
             open_app,
             launch_new_instance,
             launch_as_admin,
+            open_start_tool,
+            get_default_app_choices,
             open_file_location,
             update_dock_rect,
             update_notch_rect,
@@ -379,6 +384,11 @@ fn main() {
             ai::ai_warm,
             ai::ai_open_console
         ])
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                release_page(webview.label());
+            }
+        })
         .setup(|app| {
             init_taskbar_marker(app.handle());
             // Crash-recovery: if a previous session was force-killed while the native

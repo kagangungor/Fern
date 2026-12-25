@@ -233,6 +233,7 @@ pub fn set_keep_awake(enabled: bool) {
 enum PowerAction {
     Lock,
     Sleep,
+    SignOut,
     Restart,
     Shutdown,
 }
@@ -241,6 +242,7 @@ fn parse_power_action(action: &str) -> Result<PowerAction, String> {
     match action.trim().to_ascii_lowercase().as_str() {
         "lock" => Ok(PowerAction::Lock),
         "sleep" => Ok(PowerAction::Sleep),
+        "signout" => Ok(PowerAction::SignOut),
         "restart" => Ok(PowerAction::Restart),
         "shutdown" => Ok(PowerAction::Shutdown),
         _ => Err(format!("Unknown power action: {action}")),
@@ -249,6 +251,7 @@ fn parse_power_action(action: &str) -> Result<PowerAction, String> {
 
 fn power_shutdown_args(action: PowerAction) -> Option<&'static [&'static str]> {
     match action {
+        PowerAction::SignOut => Some(&["/l"]),
         PowerAction::Restart => Some(&["/r", "/t", "0"]),
         PowerAction::Shutdown => Some(&["/s", "/t", "0"]),
         PowerAction::Lock | PowerAction::Sleep => None,
@@ -274,7 +277,7 @@ pub fn system_power_action(handle: AppHandle, action: String) -> Result<(), Stri
                 Err("SetSuspendState failed".to_string())
             }
         }
-        PowerAction::Restart | PowerAction::Shutdown => {
+        PowerAction::SignOut | PowerAction::Restart | PowerAction::Shutdown => {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -778,11 +781,13 @@ mod metrics_tests {
         assert_eq!(parse_power_action("SLEEP").unwrap(), PowerAction::Sleep);
         assert_eq!(parse_power_action(" restart ").unwrap(), PowerAction::Restart);
         assert_eq!(parse_power_action("shutdown").unwrap(), PowerAction::Shutdown);
+        assert_eq!(parse_power_action("signout").unwrap(), PowerAction::SignOut);
         assert!(parse_power_action("hibernate").is_err());
         assert!(parse_power_action("").is_err());
 
         assert_eq!(power_shutdown_args(PowerAction::Lock), None);
         assert_eq!(power_shutdown_args(PowerAction::Sleep), None);
+        assert_eq!(power_shutdown_args(PowerAction::SignOut), Some(&["/l"][..]));
         assert_eq!(power_shutdown_args(PowerAction::Restart), Some(&["/r", "/t", "0"][..]));
         assert_eq!(power_shutdown_args(PowerAction::Shutdown), Some(&["/s", "/t", "0"][..]));
     }

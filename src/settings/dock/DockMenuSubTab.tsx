@@ -1,6 +1,9 @@
 import { SettingGroup } from "../SettingGroup";
 import { SettingRow } from "../SettingRow";
+import { START_MENU_ITEMS } from "../../dock/startMenu";
 import { useT } from "../../i18n";
+import { DefaultAppRow } from "./DefaultAppRow";
+import type { AppChoice } from "./defaultApps";
 
 export interface DockMenuSubTabProps {
   dockShowEndTask: boolean;
@@ -10,6 +13,13 @@ export interface DockMenuSubTabProps {
   resetDockMenuDefaults: () => void;
   dockMenuItems: string[];
   toggleDockMenuItem: (id: string) => void;
+  dockStartMenuItems: string[];
+  toggleDockStartMenuItem: (id: string) => void;
+  fileManager: string;
+  changeFileManager: (value: string) => void;
+  terminalApp: string;
+  changeTerminalApp: (value: string) => void;
+  defaultAppChoices: { file_managers: AppChoice[]; terminals: AppChoice[] };
   hiddenApps: string[];
   handleUnhideApp: (id: string) => void;
 }
@@ -22,6 +32,13 @@ export function DockMenuSubTab({
   resetDockMenuDefaults,
   dockMenuItems,
   toggleDockMenuItem,
+  dockStartMenuItems,
+  toggleDockStartMenuItem,
+  fileManager,
+  changeFileManager,
+  terminalApp,
+  changeTerminalApp,
+  defaultAppChoices,
   hiddenApps,
   handleUnhideApp,
 }: DockMenuSubTabProps) {
@@ -126,6 +143,48 @@ export function DockMenuSubTab({
             {t("dock.menuItems.resetBtn")}
           </button>
         </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup id="dock-start-menu-items" title={t("dock.section.startMenuItems")}>
+        {START_MENU_ITEMS.map(({ id, labelKey, group }, i) => (
+          <SettingRow
+            key={id}
+            label={t(labelKey)}
+            desc={
+              group === "tools" ? t("dock.startMenu.inTools") : group === "power" ? t("dock.startMenu.power.desc") : undefined
+            }
+            divider={i < START_MENU_ITEMS.length - 1}
+          >
+            <label className="toggle-switch">
+              <input
+                type="checkbox"
+                checked={dockStartMenuItems.includes(id)}
+                onChange={() => toggleDockStartMenuItem(id)}
+              />
+              <span className="slider"></span>
+            </label>
+          </SettingRow>
+        ))}
+      </SettingGroup>
+
+      <SettingGroup id="dock-default-apps" title={t("dock.section.defaultApps")}>
+        <DefaultAppRow
+          label={t("dock.fileManager")}
+          desc={t("dock.fileManager.desc")}
+          defaultLabel={t("dock.fileManager.default")}
+          value={fileManager}
+          choices={defaultAppChoices.file_managers}
+          onChange={changeFileManager}
+        />
+        <DefaultAppRow
+          label={t("dock.terminal")}
+          desc={t("dock.terminal.desc")}
+          defaultLabel={t("dock.terminal.default")}
+          value={terminalApp}
+          choices={defaultAppChoices.terminals}
+          onChange={changeTerminalApp}
+          divider={false}
+        />
       </SettingGroup>
 
       <SettingGroup id="dock-hidden-apps" title={t("dock.hiddenApps")}>

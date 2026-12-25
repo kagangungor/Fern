@@ -10,6 +10,7 @@ import { DockBehaviorSubTab } from "./dock/DockBehaviorSubTab";
 import { DockItemsSubTab, type DriveInfo } from "./dock/DockItemsSubTab";
 import { DockStyleSubTab } from "./dock/DockStyleSubTab";
 import { DockMenuSubTab } from "./dock/DockMenuSubTab";
+import type { AppChoice } from "./dock/defaultApps";
 
 export interface DockTabProps {
   activeSubTab?: string;
@@ -70,6 +71,13 @@ export interface DockTabProps {
   toggleDockStripDarkPlate: () => void;
   dockMenuItems: string[];
   toggleDockMenuItem: (id: string) => void;
+  dockStartMenuItems: string[];
+  toggleDockStartMenuItem: (id: string) => void;
+  fileManager: string;
+  changeFileManager: (value: string) => void;
+  terminalApp: string;
+  changeTerminalApp: (value: string) => void;
+  defaultAppChoices: { file_managers: AppChoice[]; terminals: AppChoice[] };
   monitors: MonitorInfo[];
   dockMonitorMode: MonitorMode;
   setDockMonitorModeValue: (mode: MonitorMode) => void;
@@ -139,6 +147,13 @@ export function DockTab({
   toggleDockStripDarkPlate,
   dockMenuItems,
   toggleDockMenuItem,
+  dockStartMenuItems,
+  toggleDockStartMenuItem,
+  fileManager,
+  changeFileManager,
+  terminalApp,
+  changeTerminalApp,
+  defaultAppChoices,
   monitors,
   dockMonitorMode,
   setDockMonitorModeValue,
@@ -251,6 +266,13 @@ export function DockTab({
           resetDockMenuDefaults={resetDockMenuDefaults}
           dockMenuItems={dockMenuItems}
           toggleDockMenuItem={toggleDockMenuItem}
+          dockStartMenuItems={dockStartMenuItems}
+          toggleDockStartMenuItem={toggleDockStartMenuItem}
+          fileManager={fileManager}
+          changeFileManager={changeFileManager}
+          terminalApp={terminalApp}
+          changeTerminalApp={changeTerminalApp}
+          defaultAppChoices={defaultAppChoices}
           hiddenApps={hiddenApps}
           handleUnhideApp={handleUnhideApp}
         />

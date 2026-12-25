@@ -313,6 +313,7 @@ pub(crate) fn is_elevatable_file(path: &Path) -> bool {
 
 #[tauri::command]
 pub fn open_file_path(
+    app: tauri::AppHandle,
     path: String,
     reveal_in_folder: bool,
     run_as_admin: Option<bool>,
@@ -322,6 +323,14 @@ pub fn open_file_path(
         return Err("Path does not exist".to_string());
     }
     if reveal_in_folder {
+        if crate::commands::has_picked_file_manager(&app) {
+            let app_handle = app.clone();
+            let target = path.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::commands::show_in_picked_file_manager(&app_handle, &target);
+            });
+            return Ok(());
+        }
         Command::new("explorer.exe")
             .raw_arg(format!("/select,\"{}\"", path.replace('"', "")))
             .spawn()

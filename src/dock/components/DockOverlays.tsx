@@ -11,6 +11,7 @@ interface DockOverlaysProps {
   scale: number;
   dockMode: string;
   menuItems: string[];
+  startMenuItems: string[];
   showEndTask: boolean;
   nativeMenuEnabled: boolean;
   customIcons: Record<string, string>;
@@ -55,6 +56,7 @@ export function DockOverlays({
   scale,
   dockMode,
   menuItems,
+  startMenuItems,
   showEndTask,
   nativeMenuEnabled,
   customIcons,
@@ -103,6 +105,7 @@ export function DockOverlays({
             scale={scale}
             dockMode={dockMode}
             menuItems={menuItems}
+            startMenuItems={startMenuItems}
             showEndTask={showEndTask}
             nativeMenuEnabled={nativeMenuEnabled}
             hasCustomIcon={Boolean(
@@ -174,6 +177,12 @@ export function DockOverlays({
             }}
             onOpenTaskManager={() => {
               invoke('open_app', { appName: 'taskmgr' }).catch(() => {});
+            }}
+            onOpenStartTool={(id) => {
+              invoke('open_start_tool', { id }).catch(() => {});
+            }}
+            onPowerAction={(action) => {
+              invoke('system_power_action', { action }).catch(() => {});
             }}
             onRestartFern={() => {
               invoke('restart_fern').catch(() => {});

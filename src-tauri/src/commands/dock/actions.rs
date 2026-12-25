@@ -3,7 +3,9 @@ use windows::Win32::Foundation::HWND;
 
 use super::super::icons::is_aumid_path;
 use super::super::windows::{send_win_chord, toggle_start_menu};
+use super::default_apps::{file_manager, show_in_folder_args, supports_recycle_bin_uri};
 use super::launch::{launch_path, launch_path_inner, pwa_launch_target};
+use super::start_tools::{start, Launch};
 
 #[derive(serde::Serialize)]
 pub struct DockDrive {
@@ -45,7 +47,7 @@ fn get_drives_blocking() -> Vec<DockDrive> {
 }
 
 #[tauri::command]
-pub async fn open_dock_extra(target: String) -> Result<(), String> {
+pub async fn open_dock_extra(app: AppHandle, window: tauri::Window, target: String) -> Result<(), String> {
     let path = if target == "recycle" {
         "shell:RecycleBinFolder".to_string()
     } else if target.len() == 1 && target.as_bytes()[0].is_ascii_uppercase() {
@@ -56,13 +58,35 @@ pub async fn open_dock_extra(target: String) -> Result<(), String> {
     if crate::commands::is_start_menu_open() {
         let _ = tauri::async_runtime::spawn_blocking(crate::commands::dismiss_start_menu_if_open).await;
     }
+    if let Some(file) = file_manager(&app) {
+        if target != "recycle" || supports_recycle_bin_uri(&file) {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                take_foreground(&window);
+                start(&Launch { file, args: Some(path), elevate: false });
+            })
+            .await;
+            return Ok(());
+        }
+    }
     std::process::Command::new("explorer.exe").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+pub(crate) fn has_picked_file_manager(app: &AppHandle) -> bool {
+    file_manager(app).is_some()
+}
+
+/// Shows a file in the file manager picked in Settings. False when none is picked, Windows File Explorer is meant then.
+pub(crate) fn show_in_picked_file_manager(app: &AppHandle, target: &str) -> bool {
+    let Some(file) = file_manager(app) else { return false };
+    let args = Some(show_in_folder_args(&file, target));
+    start(&Launch { file, args, elevate: false });
+    true
 }
 
 // The dock never activates on click, so a UAC prompt requested by a background process
 // can open minimized on the hidden Windows taskbar. Taking foreground first lets Windows
 // present the elevation dialog on screen.
-fn take_foreground(window: &tauri::Window) {
+pub(super) fn take_foreground(window: &tauri::Window) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT};
     let Ok(hwnd) = window.hwnd() else { return };
     // SAFETY: Passes a valid 1-element `INPUT` slice with matching `cbSize == size_of::<INPUT>()`.
@@ -246,14 +270,20 @@ pub(crate) fn resolve_file_location_path(app_path: &str, hwnd: Option<isize>) ->
     None
 }
 
-/// Opens Windows Explorer with the app's executable (or shortcut target) selected.
+/// Opens the file manager with the app's executable (or shortcut target) selected.
 #[tauri::command]
-pub async fn open_file_location(app_path: String, hwnd: Option<isize>) -> bool {
+pub async fn open_file_location(app: AppHandle, window: tauri::Window, app_path: String, hwnd: Option<isize>) -> bool {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(target) = resolve_file_location_path(&app_path, hwnd) else {
             return false;
         };
         crate::commands::dismiss_start_menu_if_open();
+        if file_manager(&app).is_some() {
+            take_foreground(&window);
+        }
+        if show_in_picked_file_manager(&app, &target) {
+            return true;
+        }
         use std::os::windows::process::CommandExt;
         let sanitized = target.replace('"', "");
         std::process::Command::new("explorer.exe")

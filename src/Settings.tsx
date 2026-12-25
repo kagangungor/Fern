@@ -456,6 +456,13 @@ function SettingsApp() {
               toggleDockStripDarkPlate={settings.toggleDockStripDarkPlate}
               dockMenuItems={settings.dockMenuItems}
               toggleDockMenuItem={settings.toggleDockMenuItem}
+              dockStartMenuItems={settings.dockStartMenuItems}
+              toggleDockStartMenuItem={settings.toggleDockStartMenuItem}
+              fileManager={settings.fileManager}
+              changeFileManager={settings.changeFileManager}
+              terminalApp={settings.terminalApp}
+              changeTerminalApp={settings.changeTerminalApp}
+              defaultAppChoices={settings.defaultAppChoices}
             />
           )}
           {activeTab === "launcher" && <LauncherTab />}

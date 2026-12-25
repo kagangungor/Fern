@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   Activity,
@@ -7,34 +7,54 @@ import {
   Calendar,
   ChevronRight,
   CirclePlus,
+  Cog,
+  Cpu,
   ExternalLink,
   EyeOff,
+  Folder,
   FolderOpen,
   HardDrive,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
+  Lock,
+  LogOut,
+  Monitor,
+  Moon,
+  Network,
   OctagonX,
   Pencil,
   Pin,
   PinOff,
+  Play,
   Power,
   RefreshCw,
   RotateCcw,
+  RotateCw,
+  ScrollText,
+  Server,
   Settings,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Terminal,
   Trash2,
   Upload,
+  Wrench,
   X,
+  Zap,
+  type LucideIcon,
 } from 'lucide-react';
 import { useT } from '../i18n';
+import { START_MENU_ITEMS, type StartMenuItem } from './startMenu';
 import type { AppInfo } from './types';
 import {
   canOpenFileLocation,
   canOpenNewInstance,
   canRunAsAdmin,
   computeMenuPosition,
+  fitsAboveDock,
   shouldFlipSubmenuLeft,
 } from './contextMenuHelpers';
 
@@ -59,6 +79,7 @@ export interface DockContextMenuProps {
   scale: number;
   dockMode: string;
   menuItems: string[];
+  startMenuItems: string[];
   showEndTask: boolean;
   nativeMenuEnabled: boolean;
   hasCustomIcon: boolean;
@@ -86,6 +107,8 @@ export interface DockContextMenuProps {
   onOpenCalendar: () => void;
   onOpenSettings: () => void;
   onOpenTaskManager: () => void;
+  onOpenStartTool: (id: string) => void;
+  onPowerAction: (action: string) => void;
   onRestartFern: () => void;
   onClearIconCache: () => void;
   onQuitFern: () => void;
@@ -95,15 +118,44 @@ export interface DockContextMenuProps {
   onEjectDrive: (letter: string) => void;
 }
 
-type SubmenuId = 'customize' | 'fern';
+type SubmenuId = 'customize' | 'fern' | 'tools' | 'power';
 
 const ICON_PROPS = { size: 15, strokeWidth: 1.8, 'aria-hidden': true as const, className: 'fern-ctx-ico' };
+
+const START_ICONS: Record<string, LucideIcon> = {
+  apps: LayoutGrid,
+  system: Monitor,
+  powersettings: Zap,
+  devmgmt: Cpu,
+  ncpa: Network,
+  diskmgmt: HardDrive,
+  compmgmt: Server,
+  eventvwr: ScrollText,
+  services: Cog,
+  control: SlidersHorizontal,
+  terminal: Terminal,
+  terminaladmin: ShieldCheck,
+  taskmgr: Activity,
+  winsettings: Settings,
+  explorer: Folder,
+  run: Play,
+};
+
+// Everything but the lock asks for a second click, as in the notch.
+const POWER_ITEMS: { id: string; labelKey: string; Icon: LucideIcon; confirm: boolean; danger?: boolean }[] = [
+  { id: 'lock', labelKey: 'cc.power.lock', Icon: Lock, confirm: false },
+  { id: 'sleep', labelKey: 'cc.power.sleep', Icon: Moon, confirm: true },
+  { id: 'signout', labelKey: 'startmenu.signOut', Icon: LogOut, confirm: true },
+  { id: 'restart', labelKey: 'cc.power.restart', Icon: RotateCw, confirm: true },
+  { id: 'shutdown', labelKey: 'cc.power.shutdown', Icon: Power, confirm: true, danger: true },
+];
 
 export function DockContextMenu({
   contextMenu,
   scale,
   dockMode,
   menuItems,
+  startMenuItems,
   showEndTask,
   nativeMenuEnabled,
   hasCustomIcon,
@@ -131,6 +183,8 @@ export function DockContextMenu({
   onOpenCalendar,
   onOpenSettings,
   onOpenTaskManager,
+  onOpenStartTool,
+  onPowerAction,
   onRestartFern,
   onClearIconCache,
   onQuitFern,
@@ -148,6 +202,8 @@ export function DockContextMenu({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [activeSubmenu, setActiveSubmenu] = useState<SubmenuId | null>(null);
   const [flipSubmenuLeft, setFlipSubmenuLeft] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [confirmPower, setConfirmPower] = useState<string | null>(null);
 
   const clearSubTimers = () => {
     if (openSubTimerRef.current) {
@@ -162,11 +218,17 @@ export function DockContextMenu({
 
   useEffect(() => {
     setActiveSubmenu(null);
+    setCompact(false);
+    setConfirmPower(null);
     lastSentRectRef.current = null;
     clearSubTimers();
   }, [contextMenu]);
 
   useEffect(() => () => clearSubTimers(), []);
+
+  useEffect(() => {
+    if (activeSubmenu !== 'power') setConfirmPower(null);
+  }, [activeSubmenu]);
 
   const openSubmenuNow = (id: SubmenuId) => {
     clearSubTimers();
@@ -220,8 +282,10 @@ export function DockContextMenu({
         viewportWidth: window.innerWidth,
       });
       setFlipSubmenuLeft((prev) => (prev === shouldFlip ? prev : shouldFlip));
+      // At a large UI scale a long menu doesn't fit above the dock, tighter rows do
+      if (!fitsAboveDock(el.offsetHeight * scale, contextMenu.y)) setCompact(true);
     }
-  }, [contextMenu, scale, activeSubmenu, menuItems, dockMode, hasCustomIcon]);
+  }, [contextMenu, scale, activeSubmenu, menuItems, startMenuItems, dockMode, hasCustomIcon, compact]);
 
   useEffect(() => {
     const syncRect = () => {
@@ -369,6 +433,31 @@ export function DockContextMenu({
     viewportWidth: window.innerWidth,
   });
 
+  // Where the menus sit in the window, for the wallpaper copy behind them (see surfaces.css). Taken from
+  // the layout, since the opening animation moves what is on screen.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    const place = (el: HTMLElement, x: number, y: number) => {
+      el.style.setProperty('--menu-x', `${x}px`);
+      el.style.setProperty('--menu-y', `${y}px`);
+    };
+    let x = left / scale;
+    let y = top / scale;
+    place(menu, x, y);
+    const submenu = menu.querySelector<HTMLElement>('.fern-ctx-submenu.open');
+    if (!submenu) return;
+    submenu.style.bottom = '';
+    for (let el: HTMLElement | null = submenu; el && el !== menu; el = el.offsetParent as HTMLElement | null) {
+      x += el.offsetLeft;
+      y += el.offsetTop;
+    }
+    // A tall submenu near the top of the menu would run out of the window
+    const above = 8 / scale - y;
+    if (above > 0) submenu.style.bottom = `${parseFloat(getComputedStyle(submenu).bottom) - above}px`;
+    place(submenu, x, y + Math.max(0, above));
+  });
+
   const renderDockModeBlock = () => {
     if (!menuItems.includes('dockmode')) return null;
     const modes: Array<{ id: 'fixed' | 'smart' | 'peek'; label: string }> = [
@@ -399,13 +488,13 @@ export function DockContextMenu({
     );
   };
 
-  const renderFernItems = () => {
-    const showCalendar = menuItems.includes('calendar');
-    const showSettings = menuItems.includes('settings');
-    const showTaskmgr = menuItems.includes('taskmgr');
-    const showRestart = menuItems.includes('restart');
-    const showClearIcons = menuItems.includes('clearicons');
-    const showQuit = menuItems.includes('quit');
+  const renderFernItems = (items = menuItems) => {
+    const showCalendar = items.includes('calendar');
+    const showSettings = items.includes('settings');
+    const showTaskmgr = items.includes('taskmgr');
+    const showRestart = items.includes('restart');
+    const showClearIcons = items.includes('clearicons');
+    const showQuit = items.includes('quit');
 
     const hasNavGroup = showCalendar || showSettings || showTaskmgr;
     const hasMaintGroup = showRestart || showClearIcons;
@@ -514,122 +603,180 @@ export function DockContextMenu({
     );
   };
 
-  const renderFernSubmenuItem = () => {
-    const isOpen = activeSubmenu === 'fern';
+  const renderSubmenuItem = (id: SubmenuId, icon: React.ReactNode, label: string, children: React.ReactNode) => {
+    const isOpen = activeSubmenu === id;
     return (
       <div
         role="menuitem"
         tabIndex={0}
-        data-submenu-id="fern"
+        data-submenu-id={id}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         className={`fern-ctx-item has-submenu${isOpen ? ' submenu-open' : ''}`}
-        onMouseEnter={() => scheduleOpenSubmenu('fern')}
+        onMouseEnter={() => scheduleOpenSubmenu(id)}
         onMouseLeave={scheduleCloseSubmenu}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('.fern-ctx-submenu')) return;
           e.stopPropagation();
           if (isOpen) closeSubmenuNow();
-          else openSubmenuNow('fern');
+          else openSubmenuNow(id);
         }}
       >
-        <img src="/fern.png" alt="" className="fern-ctx-brand-ico" draggable={false} />
-        <span className="fern-ctx-label">{t('dockmenu.fern')}</span>
+        {icon}
+        <span className="fern-ctx-label">{label}</span>
         <ChevronRight size={14} strokeWidth={2} aria-hidden="true" className="fern-ctx-chevron" />
         {isOpen && (
           <div
             role="menu"
             className={`fern-ctx-menu fern-ctx-submenu open${flipSubmenuLeft ? ' flip-left' : ''}`}
-            onMouseEnter={() => openSubmenuNow('fern')}
+            onMouseEnter={() => openSubmenuNow(id)}
             onMouseLeave={scheduleCloseSubmenu}
             onClick={(e) => e.stopPropagation()}
           >
-            {renderFernItems()}
+            {children}
           </div>
         )}
       </div>
     );
   };
 
-  const renderCustomizeSubmenuItem = (app: AppInfo) => {
-    const isOpen = activeSubmenu === 'customize';
-    return (
-      <div
-        role="menuitem"
-        tabIndex={0}
-        data-submenu-id="customize"
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        className={`fern-ctx-item has-submenu${isOpen ? ' submenu-open' : ''}`}
-        onMouseEnter={() => scheduleOpenSubmenu('customize')}
-        onMouseLeave={scheduleCloseSubmenu}
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest('.fern-ctx-submenu')) return;
-          e.stopPropagation();
-          if (isOpen) closeSubmenuNow();
-          else openSubmenuNow('customize');
-        }}
-      >
-        <SlidersHorizontal {...ICON_PROPS} />
-        <span className="fern-ctx-label">{t('dockmenu.customize')}</span>
-        <ChevronRight size={14} strokeWidth={2} aria-hidden="true" className="fern-ctx-chevron" />
-        {isOpen && (
-          <div
-            role="menu"
-            className={`fern-ctx-menu fern-ctx-submenu open${flipSubmenuLeft ? ' flip-left' : ''}`}
-            onMouseEnter={() => openSubmenuNow('customize')}
-            onMouseLeave={scheduleCloseSubmenu}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {app.is_pinned && (
-              <>
-                <button
-                  type="button"
-                  className="fern-ctx-item"
-                  onClick={() => onRenameApp(app)}
-                >
-                  <Pencil {...ICON_PROPS} />
-                  <span className="fern-ctx-label">{t('dockmenu.rename')}</span>
-                </button>
-                <button
-                  type="button"
-                  className="fern-ctx-item"
-                  onClick={() => onChangeIcon(app)}
-                >
-                  <ImageIcon {...ICON_PROPS} />
-                  <span className="fern-ctx-label">{t('dockmenu.changeIcon')}</span>
-                </button>
-                {hasCustomIcon && (
-                  <button
-                    type="button"
-                    className="fern-ctx-item"
-                    onClick={() => {
-                      onResetIcon(app);
-                      onClose();
-                    }}
-                  >
-                    <RotateCcw {...ICON_PROPS} />
-                    <span className="fern-ctx-label">{t('dockmenu.resetIcon')}</span>
-                  </button>
-                )}
-                <div className="fern-ctx-divider" />
-              </>
-            )}
+  const renderFernSubmenuItem = (items = menuItems) =>
+    renderSubmenuItem(
+      'fern',
+      <img src="/fern.png" alt="" className="fern-ctx-brand-ico" draggable={false} />,
+      t('dockmenu.fern'),
+      renderFernItems(items),
+    );
+
+  const renderCustomizeSubmenuItem = (app: AppInfo) =>
+    renderSubmenuItem(
+      'customize',
+      <SlidersHorizontal {...ICON_PROPS} />,
+      t('dockmenu.customize'),
+      <>
+        {app.is_pinned && (
+          <>
             <button
               type="button"
               className="fern-ctx-item"
-              onClick={() => {
-                onHideApp(app);
-                onClose();
-              }}
+              onClick={() => onRenameApp(app)}
             >
-              <EyeOff {...ICON_PROPS} />
-              <span className="fern-ctx-label">{t('dockmenu.hideApp')}</span>
+              <Pencil {...ICON_PROPS} />
+              <span className="fern-ctx-label">{t('dockmenu.rename')}</span>
             </button>
-          </div>
+            <button
+              type="button"
+              className="fern-ctx-item"
+              onClick={() => onChangeIcon(app)}
+            >
+              <ImageIcon {...ICON_PROPS} />
+              <span className="fern-ctx-label">{t('dockmenu.changeIcon')}</span>
+            </button>
+            {hasCustomIcon && (
+              <button
+                type="button"
+                className="fern-ctx-item"
+                onClick={() => {
+                  onResetIcon(app);
+                  onClose();
+                }}
+              >
+                <RotateCcw {...ICON_PROPS} />
+                <span className="fern-ctx-label">{t('dockmenu.resetIcon')}</span>
+              </button>
+            )}
+            <div className="fern-ctx-divider" />
+          </>
         )}
-      </div>
+        <button
+          type="button"
+          className="fern-ctx-item"
+          onClick={() => {
+            onHideApp(app);
+            onClose();
+          }}
+        >
+          <EyeOff {...ICON_PROPS} />
+          <span className="fern-ctx-label">{t('dockmenu.hideApp')}</span>
+        </button>
+      </>,
     );
+
+  const renderStartItem = ({ id, labelKey }: StartMenuItem) => {
+    const Icon = START_ICONS[id];
+    return (
+      <button
+        key={id}
+        type="button"
+        className="fern-ctx-item"
+        onClick={() => {
+          if (id === 'taskmgr') onOpenTaskManager();
+          else onOpenStartTool(id);
+          onClose();
+        }}
+      >
+        <Icon {...ICON_PROPS} />
+        <span className="fern-ctx-label">{t(labelKey)}</span>
+      </button>
+    );
+  };
+
+  const renderPowerItems = () =>
+    POWER_ITEMS.map(({ id, labelKey, Icon, confirm, danger }) => {
+      const awaiting = confirmPower === id;
+      return (
+        <button
+          key={id}
+          type="button"
+          className={`fern-ctx-item${danger || awaiting ? ' danger' : ''}`}
+          onClick={() => {
+            if (confirm && !awaiting) {
+              setConfirmPower(id);
+              return;
+            }
+            onPowerAction(id);
+            onClose();
+          }}
+        >
+          <Icon {...ICON_PROPS} />
+          <span className="fern-ctx-label">{awaiting ? `${t(labelKey)}?` : t(labelKey)}</span>
+          {awaiting && <span className="fern-ctx-hint">{t('cc.power.confirm')}</span>}
+        </button>
+      );
+    });
+
+  const renderStartMenu = () => {
+    const shown = START_MENU_ITEMS.filter((item) => startMenuItems.includes(item.id));
+    const of = (group: StartMenuItem['group']) => shown.filter((item) => item.group === group);
+    const tools = of('tools');
+    // Task Manager is already in this menu
+    const fernItems = startMenuItems.includes('taskmgr') ? menuItems.filter((id) => id !== 'taskmgr') : menuItems;
+    const blocks = [
+      [
+        ...of('windows').map(renderStartItem),
+        ...(tools.length > 0
+          ? [
+              <Fragment key="tools">
+                {renderSubmenuItem('tools', <Wrench {...ICON_PROPS} />, t('startmenu.tools'), tools.map(renderStartItem))}
+              </Fragment>,
+            ]
+          : []),
+      ],
+      of('daily').map(renderStartItem),
+      of('files').map(renderStartItem),
+      [<Fragment key="fern">{renderFernSubmenuItem(fernItems)}</Fragment>],
+      of('power').map(({ id, labelKey }) => (
+        <Fragment key={id}>
+          {renderSubmenuItem('power', <Power {...ICON_PROPS} />, t(labelKey), renderPowerItems())}
+        </Fragment>
+      )),
+    ].filter((block) => block.length > 0);
+    return blocks.map((block, i) => (
+      <Fragment key={i}>
+        {i > 0 && <div className="fern-ctx-divider" />}
+        {block}
+      </Fragment>
+    ));
   };
 
   const renderContent = () => {
@@ -723,6 +870,20 @@ export function DockContextMenu({
             <span className="fern-ctx-header-title">Fern Dock</span>
           </div>
           {renderFernItems()}
+        </>
+      );
+    }
+
+    if (app.path === 'start' && startMenuItems.length > 0) {
+      return (
+        <>
+          <div className="fern-ctx-header">
+            <div className="fern-ctx-header-icon brand">
+              <img src="/fern.png" alt="" draggable={false} />
+            </div>
+            <span className="fern-ctx-header-title">{t('dockmenu.start')}</span>
+          </div>
+          {renderStartMenu()}
         </>
       );
     }
@@ -865,7 +1026,7 @@ export function DockContextMenu({
               onClick={() => onCloseWindow(app)}
             >
               <X {...ICON_PROPS} />
-              <span className="fern-ctx-label">{t('dockmenu.closeWindow')}</span>
+              <span className="fern-ctx-label">{t((app.all_hwnds?.length ?? 0) > 1 ? 'dockmenu.closeAllWindows' : 'dockmenu.closeWindow')}</span>
             </button>
             {showEndTask && (
               <button
@@ -896,7 +1057,7 @@ export function DockContextMenu({
       <motion.div
         ref={menuRef}
         role="menu"
-        className="fern-ctx-menu"
+        className={`fern-ctx-menu${compact ? ' compact' : ''}`}
         style={{ zoom: scale, transformOrigin: 'bottom center' }}
         initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.97 }}
         animate={reducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}

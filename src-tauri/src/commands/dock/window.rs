@@ -19,6 +19,29 @@ pub async fn set_dock_dragging(dragging: bool) {
     crate::state::DOCK_IS_DRAGGING.store(dragging, Ordering::Relaxed);
 }
 
+/// Forgets what a window's page last reported. A page that reloads or crashes can't take back its open
+/// menu, its hit box or its glass, and the window would keep the lower half of the screen from getting
+/// clicks. Runs on the main thread, for the glass.
+pub fn release_page(label: &str) {
+    crate::live_glass::detach(label);
+    if !crate::state::is_dock_label(label) {
+        return;
+    }
+    crate::state::set_window_menu_state(label, false, None);
+    crate::state::DOCK_IS_DRAGGING.store(false, Ordering::Relaxed);
+    crate::state::set_flag(crate::state::dock_hovered(), label, false);
+    if let Ok(mut m) = crate::state::dock_rects().lock() {
+        m.remove(label);
+    }
+    crate::services::request_cursor_recheck();
+}
+
+// Not async: commands like this run on the main thread.
+#[tauri::command]
+pub fn dock_page_gone(window: Window) {
+    release_page(window.label());
+}
+
 #[tauri::command]
 pub async fn update_dock_rect(
     window: Window,

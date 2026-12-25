@@ -7,6 +7,7 @@ import './devices/devices.css';
 import './components/QuickPanel.css';
 import { useConnectedDevices } from './hooks/useConnectedDevices';
 import { useRestState } from './hooks/useRestState';
+import { useLiveGlass } from './hooks/useLiveGlass';
 import { initTheme } from './theme';
 import { SurfaceShape } from './components/SurfaceShape';
 import { PrivacyAura } from './components/PrivacyAura';
@@ -426,6 +427,20 @@ function App() {
   const maxHalfShift = Math.max(0, (viewportWidth / (settings.scale || 1) - pillWidth) / 2 - 8);
   const desiredOffset = settings.notchOffset / (settings.scale || 1);
   const clampedOffset = Math.max(-maxHalfShift, Math.min(maxHalfShift, desiredOffset));
+
+  const notchSurface = {
+    edge: 'top' as const,
+    flare: notchFlare,
+    radius: isCalendarMode ? 28 : 18,
+    edgeRadius: 18,
+  };
+  useLiveGlass({
+    hostRef: fernRef,
+    surface: notchSurface,
+    scale: settings.scale,
+    shown: isNotchWindow && settings.notchEnabled && bridge.isReady && bridge.isVisible,
+    fullscreen: bridge.isFullscreen,
+  });
 
   useNotchRectSync({
     fernRef,
@@ -861,10 +876,10 @@ function App() {
           </AnimatePresence>
 
           <SurfaceShape
-            edge="top"
-            flare={notchFlare}
-            radius={isCalendarMode ? 28 : 18}
-            edgeRadius={18}
+            edge={notchSurface.edge}
+            flare={notchSurface.flare}
+            radius={notchSurface.radius}
+            edgeRadius={notchSurface.edgeRadius}
           >
             <AnimatePresence>
               {media.isMusicMode &&

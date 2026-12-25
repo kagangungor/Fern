@@ -117,6 +117,7 @@ const Dock = memo(function Dock() {
     showEndTask,
     nativeMenuEnabled,
     menuItems,
+    startMenuItems,
     scale,
     refreshDockMode,
     loadInitialSettings,
@@ -187,6 +188,7 @@ const Dock = memo(function Dock() {
   dismissPreviewRef.current = dismissPreview;
 
   const {
+    surface,
     trayOpen,
     isReady,
     isImpacted,
@@ -697,9 +699,9 @@ const Dock = memo(function Dock() {
         >
           <SurfaceShape
             edge="bottom"
-            flare={isExpanded && !isHidden && !floating ? 13 : 0}
-            radius={isImpacted || isExpanded ? 18 : 17}
-            edgeRadius={(isImpacted || isExpanded) && !isHidden ? (floating ? 18 : 0) : 17}
+            flare={surface.flare}
+            radius={surface.radius}
+            edgeRadius={surface.edgeRadius}
           />
           <AnimatePresence>
             {isExpanded && (
@@ -814,6 +816,7 @@ const Dock = memo(function Dock() {
         scale={scale}
         dockMode={dockMode}
         menuItems={menuItems}
+        startMenuItems={startMenuItems}
         showEndTask={showEndTask}
         nativeMenuEnabled={nativeMenuEnabled}
         customIcons={customIcons}

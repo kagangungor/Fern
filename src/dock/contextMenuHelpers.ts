@@ -189,6 +189,11 @@ export function computeMenuPosition({
   return { left, top };
 }
 
+/** Whether a menu of this height fits between the window's top and the dock (see computeMenuPosition). */
+export function fitsAboveDock(menuHeight: number, anchorY: number, margin = 8, gap = 10): boolean {
+  return menuHeight <= anchorY - gap - margin;
+}
+
 export function shouldFlipSubmenuLeft({
   menuRight,
   submenuWidth,

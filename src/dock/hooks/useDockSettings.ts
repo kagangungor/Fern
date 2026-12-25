@@ -10,6 +10,7 @@ import {
   resolveDockDisplayName,
 } from '../../dockHelpers';
 import { isBrowserHost, itemKey, parseDrives, parseMenuItems } from '../identity';
+import { parseStartMenuItems } from '../startMenu';
 import type { AppInfo } from '../types';
 
 interface UseDockSettingsOptions {
@@ -103,6 +104,9 @@ export function useDockSettings({
   const [menuItems, setMenuItems] = useState<string[]>(() =>
     parseMenuItems(localStorage.getItem('fern-dock-menu-items')),
   );
+  const [startMenuItems, setStartMenuItems] = useState<string[]>(() =>
+    parseStartMenuItems(localStorage.getItem('fern-dock-start-menu-items')),
+  );
   const [scale, setScale] = useState(() =>
     parseFloat(localStorage.getItem('fern-scale') || '1.0'),
   );
@@ -162,6 +166,7 @@ export function useDockSettings({
 
     const menuItemsVal = getVal('fern-dock-menu-items');
     setMenuItems(parseMenuItems(menuItemsVal));
+    setStartMenuItems(parseStartMenuItems(getVal('fern-dock-start-menu-items')));
 
     const scaleVal = getVal('fern-scale');
     if (scaleVal !== null) setScale(parseFloat(scaleVal));
@@ -215,6 +220,7 @@ export function useDockSettings({
     'fern-dock-show-end-task': (v) => setShowEndTask(v !== false && v !== 'false'),
     'fern-dock-native-menu': (v) => setNativeMenuEnabled(v === true || v === 'true'),
     'fern-dock-menu-items': (v) => setMenuItems(parseMenuItems(v)),
+    'fern-dock-start-menu-items': (v) => setStartMenuItems(parseStartMenuItems(v)),
     'fern-dock-names': (v) => setDockNames(parseDockNames(v)),
     'fern-dock-split-profiles': onSplitProfilesChanged,
     'fern-scale': setScale,
@@ -283,6 +289,7 @@ export function useDockSettings({
     showEndTask,
     nativeMenuEnabled,
     menuItems,
+    startMenuItems,
     scale,
     refreshDockMode,
     loadInitialSettings,

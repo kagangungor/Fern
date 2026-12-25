@@ -5,6 +5,7 @@ import {
   canOpenNewInstance,
   canRunAsAdmin,
   computeMenuPosition,
+  fitsAboveDock,
   isSingleInstanceApp,
   shouldFlipSubmenuLeft,
 } from './contextMenuHelpers';
@@ -132,5 +133,16 @@ describe('contextMenuHelpers', () => {
         viewportWidth: 1920,
       })
     ).toBe(false);
+  });
+});
+
+describe('fitsAboveDock', () => {
+  test('is false exactly when the menu would be pushed down onto the dock', () => {
+    const top = (menuHeight: number) =>
+      computeMenuPosition({ anchorX: 500, anchorY: 520, menuWidth: 224, menuHeight, viewportWidth: 1920 }).top;
+    expect(fitsAboveDock(502, 520)).toBe(true);
+    expect(top(502) + 502).toBe(510);
+    expect(fitsAboveDock(503, 520)).toBe(false);
+    expect(top(503) + 503).toBeGreaterThan(510);
   });
 });

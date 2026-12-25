@@ -171,7 +171,12 @@ pub fn destroy_monitor_window(app: &AppHandle, label: &str) {
         if let Ok(hwnd) = win.hwnd() {
             crate::services::unregister_appbar_native(hwnd);
         }
-        let _ = win.destroy();
+        let owned = label.to_string();
+        let target = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            crate::commands::release_page(&owned);
+            let _ = target.destroy();
+        });
     }
     clear_window_state(label);
 }

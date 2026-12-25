@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { useLiveGlass } from '../../hooks/useLiveGlass';
 import { createRegionSender, dockBand, fullWindow } from '../../windowRegion';
 import { appIdentity, isBrowserHost } from '../identity';
 import { sameJson } from '../dockItems';
@@ -142,6 +143,12 @@ export function useDockWindowBridge({
   // Adaptive mode (fixed dock): stretch to a full-width taskbar while a window is maximized.
   const isAdaptive = dockAdaptive && dockMode === 'fixed' && isMaximized && isExpanded && !isHidden;
   const gap = isAdaptive ? 0 : floatGap;
+  const surface = {
+    edge: 'bottom' as const,
+    flare: isExpanded && !isHidden && gap <= 0 ? 13 : 0,
+    radius: isImpacted || isExpanded ? 18 : 17,
+    edgeRadius: (isImpacted || isExpanded) && !isHidden ? (gap > 0 ? 18 : 0) : 17,
+  };
 
   useEffect(() => {
     let cleared = false;
@@ -506,7 +513,25 @@ export function useDockWindowBridge({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  useLiveGlass({
+    hostRef: dockRef,
+    surface,
+    scale,
+    shown: isExpanded,
+    fullscreen: isFullscreen,
+    menus: '.fern-ctx-menu',
+  });
+
+  // Also runs when a render error takes the whole dock down.
+  useEffect(
+    () => () => {
+      invoke('dock_page_gone').catch(() => {});
+    },
+    [],
+  );
+
   return {
+    surface,
     trayOpen,
     isReady,
     isImpacted,

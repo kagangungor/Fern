@@ -61,6 +61,10 @@ body,
     transparent
   );
 
+  /* Its place in the window, for the wallpaper copy behind it (see surfaces.css) */
+  --menu-x: calc((100vw - 640px) / 2);
+  --menu-y: 28px;
+
   width: 100%;
   max-width: 640px;
   border-radius: 18px;

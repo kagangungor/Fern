@@ -373,10 +373,11 @@ export async function applyTheme(
   ]);
 }
 
-// `backdrop`: this window draws the notch or dock, which show the wallpaper in the glass styles.
+// `backdrop`: this window draws the notch, dock or launcher, which show the wallpaper in the glass styles.
+// `zoomed`: false where the UI scale doesn't apply, like the launcher.
 // `isSettings`: Settings window keeps its own clean fixed appearance and ignores theme style changes
-export function initTheme(options: { backdrop?: boolean; isSettings?: boolean } = {}) {
-  if (options.backdrop) enableBackdrop();
+export function initTheme(options: { backdrop?: boolean; zoomed?: boolean; isSettings?: boolean } = {}) {
+  if (options.backdrop) enableBackdrop(options.zoomed);
   if (options.isSettings) isSettingsWindow = true;
   const syncMode = localStorage.getItem('fern-theme-mode') || 'dark';
   const legacyBrightness = localStorage.getItem('fern-theme-brightness');

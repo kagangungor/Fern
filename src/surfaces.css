@@ -136,7 +136,7 @@
         linear-gradient(0deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%);
 }
 
-/* ── Wallpaper backdrop (Frosted and Liquid on the notch and dock) ──
+/* ── Wallpaper backdrop (Frosted and Liquid on the notch, the dock, its menus and the launcher) ──
    backdrop.ts loads a pre-blurred copy of the wallpaper and sets --backdrop-*; it is drawn inside
    the fill layer, lined up with the screen, so the glass shows what is actually behind it. The
    x position is relative to the centre, so the flares leave it unchanged. */
@@ -196,6 +196,39 @@
         linear-gradient(0deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 30px),
         linear-gradient(var(--glass-tint), var(--glass-tint)),
         var(--backdrop-image);
+}
+
+/* Menus and the launcher give their own place in the window. They hold more text, so their tint is never as thin as the bar's. */
+:root.has-backdrop:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .launcher-card) {
+    --glass-tint: rgb(from var(--fern-bg-panel, rgba(16, 16, 20, 0.9)) r g b / clamp(0.62, alpha, 0.74));
+    background-color: transparent;
+    background-image: var(--menu-sheen), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--backdrop-image);
+    background-size: auto, auto, var(--backdrop-size);
+    /* Also under the border, or the bare wallpaper shows there as a bright line */
+    background-origin: border-box;
+    background-repeat: repeat, no-repeat, no-repeat;
+    background-position: 0 0, 0 0, calc(var(--backdrop-left) - var(--menu-x)) calc(var(--backdrop-top) - var(--menu-y));
+}
+
+:root.has-backdrop.style-frosted :is(.fern-ctx-menu, .launcher-card) {
+    --menu-sheen: var(--surface-grain);
+}
+
+:root.has-backdrop.style-liquid :is(.fern-ctx-menu, .launcher-card) {
+    --menu-sheen: radial-gradient(120% 140% at 50% -15%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 55%);
+}
+
+/* ── Live glass (Frosted and Liquid on the notch, the dock, its menus and the launcher, wallpaper copy off) ──
+   live_glass.rs draws a blur of what is really behind the window under this layer, so the tint is
+   as thin as over the wallpaper copy. */
+
+:root.has-live-glass:is(.style-frosted, .style-liquid) :is(.fern, .dock) > .surface-fill {
+    background-color: color-mix(in srgb, var(--notch-bg, var(--fern-bg, rgba(0, 0, 0, 0.8))) 62%, transparent);
+}
+
+/* Menus and the launcher hold more text, so their tint never gets as thin as the bar's */
+:root.has-live-glass:is(.style-frosted, .style-liquid) :is(.fern-ctx-menu, .launcher-card) {
+    background-color: rgb(from var(--fern-bg-panel, rgba(16, 16, 20, 0.9)) r g b / clamp(0.62, alpha, 0.74));
 }
 
 /* In glass styles, skip the dark scrim so the glow tints the frosted/liquid backdrop directly */

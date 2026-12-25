@@ -112,6 +112,7 @@ fn start_idle_trim_loop(app: &AppHandle) {
                             if !target.is_visible().unwrap_or(false)
                                 && !PENDING_SHOW.load(Ordering::SeqCst)
                             {
+                                crate::live_glass::detach(LAUNCHER);
                                 let _ = target.destroy();
                                 crate::memory_saver::trim_soon();
                             }
