@@ -69,6 +69,7 @@ export function useNotchSystemMetrics({
     !settingsLegacyMode && !!lanStatus?.connected && !(wifiStatus?.enabled && wifiStatus.connected);
   const [batterySaverEnabled, setBatterySaverEnabled] = useState(false);
   const [keepAwakeActive, setKeepAwakeActive] = useState(false);
+  const [nightLightActive, setNightLightActive] = useState(false);
   const [currentBrightness, setCurrentBrightness] = useState(50);
   const [dndActive, setDndActive] = useState(false);
 
@@ -208,11 +209,12 @@ export function useNotchSystemMetrics({
     };
   }, [refreshWifiStatus]);
 
-  // Keep Wi-Fi and brightness fresh while the command center is open (keyboard toggle, Windows quick settings).
+  // Keep Wi-Fi, brightness, and Night Light fresh while the command center is open (keyboard toggle, Windows quick settings).
   useEffect(() => {
     if (fernMode !== 'command-center') return;
     void refreshWifiStatus();
     invoke<number>('get_brightness').then(setCurrentBrightness).catch(() => {});
+    invoke<boolean>('get_night_light_state').then(setNightLightActive).catch(() => {});
     const interval = setInterval(() => void refreshWifiStatus(), 5000);
     return () => clearInterval(interval);
   }, [fernMode, refreshWifiStatus]);
@@ -222,6 +224,7 @@ export function useNotchSystemMetrics({
     invoke<boolean>('get_bluetooth_state').then(setBluetoothEnabled).catch(() => {});
     invoke<boolean>('get_battery_saver_state').then(setBatterySaverEnabled).catch(() => {});
     invoke<boolean>('get_keep_awake_state').then(setKeepAwakeActive).catch(() => {});
+    invoke<boolean>('get_night_light_state').then(setNightLightActive).catch(() => {});
     invoke<boolean>('has_battery')
       .then((present) => {
         if ((window as any).__fernFakeBattery) return;
@@ -427,6 +430,23 @@ export function useNotchSystemMetrics({
     invoke('set_keep_awake', { enabled: next }).catch(() => {});
   }, [keepAwakeActive]);
 
+  const toggleNightLight = useCallback(async () => {
+    const next = !nightLightActive;
+    setNightLightActive(next);
+    try {
+      const actual = await invoke<boolean>('set_night_light_state', { enabled: next });
+      setNightLightActive(actual);
+    } catch {
+      setNightLightActive(!next);
+    }
+  }, [nightLightActive]);
+
+  const handleNightLightRightClick = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    invoke('open_night_light_settings').catch(() => {});
+  }, []);
+
   const openSettingsWindow = useCallback(async () => {
     try {
       await invoke('open_settings_window');
@@ -492,6 +512,9 @@ export function useNotchSystemMetrics({
     batterySaverEnabled,
     keepAwakeActive,
     toggleKeepAwake,
+    nightLightActive,
+    toggleNightLight,
+    handleNightLightRightClick,
     currentBrightness,
     setCurrentBrightness,
     dndActive,

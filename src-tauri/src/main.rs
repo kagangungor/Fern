@@ -43,6 +43,7 @@ mod jack;
 mod bluetooth;
 mod battery;
 mod dock_extras;
+mod night_light;
 mod launchers;
 mod privacy_hud;
 mod app_audio;
@@ -340,6 +341,9 @@ fn main() {
             open_battery_saver_settings,
             get_keep_awake_state,
             set_keep_awake,
+            get_night_light_state,
+            set_night_light_state,
+            open_night_light_settings,
             system_power_action,
             get_system_accent_color,
             get_monitors,

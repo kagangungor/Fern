@@ -519,10 +519,8 @@ export function useNotchSettings({ windowLabel, tourSignalRef }: UseNotchSetting
     [dockMode, tourSignalRef],
   );
 
-  const toggleNotchModeSetting = useCallback(
-    async (e: React.MouseEvent) => {
-      e.stopPropagation();
-      const nextMode = notchMode === 'fixed' ? 'smart' : notchMode === 'smart' ? 'peek' : 'fixed';
+  const selectNotchMode = useCallback(
+    async (nextMode: 'fixed' | 'smart' | 'peek') => {
       setNotchMode(nextMode);
       tourSignalRef.current('mode');
       localStorage.setItem('fern-notch-mode', nextMode);
@@ -534,7 +532,16 @@ export function useNotchSettings({ windowLabel, tourSignalRef }: UseNotchSetting
         console.error('Failed to change notch mode:', err);
       }
     },
-    [notchMode, tourSignalRef],
+    [tourSignalRef],
+  );
+
+  const toggleNotchModeSetting = useCallback(
+    async (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const nextMode = notchMode === 'fixed' ? 'smart' : notchMode === 'smart' ? 'peek' : 'fixed';
+      await selectNotchMode(nextMode);
+    },
+    [notchMode, selectNotchMode],
   );
 
   return {
@@ -599,6 +606,7 @@ export function useNotchSettings({ windowLabel, tourSignalRef }: UseNotchSetting
     isLyricsOpen,
     setIsLyricsOpen,
     toggleDockModeSetting,
+    selectNotchMode,
     toggleNotchModeSetting,
   };
 }

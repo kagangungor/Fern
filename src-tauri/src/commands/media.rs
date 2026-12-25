@@ -88,29 +88,87 @@ pub async fn app_media_control(app_id: String, action: String) -> Result<(), Str
     .map_err(|e| e.to_string())
 }
 
+/// Extracts candidate process image stems (lowercase, without `.exe`) from an SMTC `SourceAppUserModelId`.
+fn candidate_process_names(app_id: &str) -> Vec<String> {
+    let trimmed = app_id.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+
+    let mut names: Vec<String> = Vec::new();
+    let mut push_unique = |raw: &str| {
+        let cleaned = raw
+            .trim()
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let stem = cleaned.strip_suffix(".exe").unwrap_or(&cleaned).trim();
+        if !stem.is_empty() && !matches!(stem, "app" | "application" | "main") && !names.iter().any(|n| n == stem) {
+            names.push(stem.to_string());
+        }
+    };
+
+    // UWP AUMID: `Publisher.AppName_hash!EntryId` (e.g. `SpotifyAB.SpotifyMusic_... !Spotify`)
+    if let Some((pkg, entry)) = trimmed.split_once('!') {
+        push_unique(entry);
+        let pkg_base = pkg.split('_').next().unwrap_or(pkg);
+        if let Some((_, app_part)) = pkg_base.rsplit_once('.') {
+            push_unique(app_part);
+            if let Some(stripped) = app_part.to_ascii_lowercase().strip_suffix("win") {
+                push_unique(stripped);
+            }
+        }
+        push_unique(pkg_base);
+    } else {
+        // Win32 / browser IDs (e.g. `Spotify.exe`, `MSEdge`, `Chrome.FXY...`, `C:\...\vlc.exe`)
+        let leaf = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed);
+        push_unique(leaf);
+        if let Some((first, _)) = leaf.split_once('.') {
+            push_unique(first);
+        }
+    }
+
+    names
+}
+
 #[tauri::command(async)]
-pub fn open_media_source_app() {
-    // SAFETY: `h_app_id` is a valid NUL-terminated `HSTRING`, `hwnd` is validated before Win32 calls, and `data` stays alive on the stack across synchronous `EnumWindows`.
+pub fn open_media_source_app(source_id: Option<String>) {
+    let _com = crate::utils::ComGuard::sta();
+    // SAFETY: `h_app_id` / `wide_target` are live NUL-terminated UTF-16 buffers, `hwnd` is validated before Win32 calls, and `data` stays alive on the stack across synchronous `EnumWindows`.
     unsafe {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
-        use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE, IsIconic, IsWindowVisible, FindWindowW, EnumWindows, GetWindowThreadProcessId};
         use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, FindWindowW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+            SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOWNORMAL,
+        };
 
-        let mgr = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()) {
-            Ok(m) => m,
-            Err(_) => return,
-        };
-        let session = match mgr.GetCurrentSession() {
-            Ok(s) => s,
-            Err(_) => return,
-        };
-        let app_id = match session.SourceAppUserModelId() {
-            Ok(id) => id.to_string(),
-            Err(_) => return,
-        };
-        if app_id.is_empty() { return; }
+        let explicit_id = source_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let selected_id = crate::services::SELECTED_MEDIA_SOURCE
+            .lock()
+            .ok()
+            .and_then(|s| s.clone());
 
-        // First try: FindWindow with the AppUserModelId directly (works for UWP)
+        let app_id = explicit_id
+            .or(selected_id)
+            .or_else(|| {
+                let mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+                    .and_then(|op| op.join())
+                    .ok()?;
+                let session = mgr.GetCurrentSession().ok()?;
+                session.SourceAppUserModelId().ok().map(|id| id.to_string())
+            })
+            .unwrap_or_default();
+
+        if app_id.is_empty() {
+            return;
+        }
+
+        // First try: FindWindow with the AppUserModelId directly
         let h_app_id = windows::core::HSTRING::from(&app_id);
         if let Ok(hwnd) = FindWindowW(None, windows::core::PCWSTR(h_app_id.as_ptr())) {
             if !hwnd.is_invalid() {
@@ -122,10 +180,13 @@ pub fn open_media_source_app() {
             }
         }
 
-        // Second try: find window by process name extracted from app_id
-        let process_name = app_id.split('.').next().unwrap_or(&app_id).to_lowercase();
+        // Second try: find visible top-level window matching any candidate process name
+        let candidates = candidate_process_names(&app_id);
 
-        struct EnumData { process_name: String, found_hwnd: Option<HWND> }
+        struct EnumData {
+            candidates: Vec<String>,
+            found_hwnd: Option<HWND>,
+        }
 
         // SAFETY: Invoked synchronously by `EnumWindows` with `lparam` pointing to the caller's live stack `EnumData` and a valid `HWND`.
         unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
@@ -135,11 +196,18 @@ pub fn open_media_source_app() {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == 0 { return windows::core::BOOL(1); }
+            if pid == 0 {
+                return windows::core::BOOL(1);
+            }
 
             if let Some(path) = crate::utils::query_process_image_path(pid) {
-                let file_name = path.rsplit('\\').next().unwrap_or("").to_lowercase().replace(".exe", "");
-                if file_name == data.process_name {
+                let file_name = path
+                    .rsplit('\\')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let stem = file_name.strip_suffix(".exe").unwrap_or(&file_name);
+                if data.candidates.iter().any(|c| c == stem) {
                     data.found_hwnd = Some(hwnd);
                     return windows::core::BOOL(0);
                 }
@@ -147,17 +215,60 @@ pub fn open_media_source_app() {
             windows::core::BOOL(1)
         }
 
-        let mut data = EnumData { process_name, found_hwnd: None };
-        // SAFETY: `data` outlives the synchronous `EnumWindows` call and is only accessed by `enum_callback` on this thread.
-        let callback: unsafe extern "system" fn(HWND, LPARAM) -> windows::core::BOOL = enum_callback;
-        let _ = EnumWindows(Some(callback), LPARAM(&mut data as *mut EnumData as isize));
+        if !candidates.is_empty() {
+            let mut data = EnumData {
+                candidates,
+                found_hwnd: None,
+            };
+            let callback: unsafe extern "system" fn(HWND, LPARAM) -> windows::core::BOOL = enum_callback;
+            let _ = EnumWindows(Some(callback), LPARAM(&mut data as *mut EnumData as isize));
 
-        if let Some(hwnd) = data.found_hwnd {
-            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
+            if let Some(hwnd) = data.found_hwnd {
+                if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                let _ = SetForegroundWindow(hwnd);
+                return;
             }
-            let _ = SetForegroundWindow(hwnd);
         }
+
+        // Third try: UWP / Store apps (minimized or hosted in ApplicationFrameHost) open/focus cleanly via AppsFolder
+        if app_id.contains('!') {
+            let target = format!("shell:AppsFolder\\{app_id}");
+            let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+            let wide_target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+            let _ = ShellExecuteW(
+                None,
+                windows::core::PCWSTR(wide_open.as_ptr()),
+                windows::core::PCWSTR(wide_target.as_ptr()),
+                None,
+                None,
+                SW_SHOWNORMAL,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::candidate_process_names;
+
+    #[test]
+    fn candidate_process_names_handles_win32_browsers_and_uwp() {
+        assert_eq!(candidate_process_names("Spotify.exe"), vec!["spotify"]);
+        assert_eq!(
+            candidate_process_names("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"),
+            vec!["spotify", "spotifymusic", "spotifyab.spotifymusic"]
+        );
+        assert_eq!(
+            candidate_process_names("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"),
+            vec!["applemusicwin", "applemusic", "appleinc.applemusicwin"]
+        );
+        assert_eq!(candidate_process_names("MSEdge"), vec!["msedge"]);
+        assert_eq!(
+            candidate_process_names("Chrome.FXY5Y2A6473WAQIG6DR72LISH4"),
+            vec!["chrome.fxy5y2a6473waqig6dr72lish4", "chrome"]
+        );
     }
 }
 

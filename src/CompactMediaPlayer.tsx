@@ -44,6 +44,7 @@ interface CompactMediaPlayerProps {
   onAnimatePrev: () => void;
   onAnimateNext: () => void;
   onLayoutChange: (layout: 'classic' | 'compact') => void;
+  onOpenSourceApp?: () => void;
   lyrics: LyricsPayload | null;
   lyricsLoading: boolean;
   lyricsEnabled?: boolean;
@@ -134,6 +135,7 @@ export function CompactMediaPlayer({
   onAnimatePrev,
   onAnimateNext,
   onLayoutChange,
+  onOpenSourceApp,
   lyrics,
   lyricsLoading,
   lyricsEnabled = true,
@@ -205,7 +207,22 @@ export function CompactMediaPlayer({
           </AnimatePresence>
         </div>
         <div className="cmp-track">
-          <TitleMarquee title={mediaInfo.title} />
+          {onOpenSourceApp ? (
+            <button
+              type="button"
+              className="media-title-btn"
+              title={t("media.openPlayer")}
+              aria-label={t("media.openPlayer")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenSourceApp();
+              }}
+            >
+              <TitleMarquee title={mediaInfo.title} />
+            </button>
+          ) : (
+            <TitleMarquee title={mediaInfo.title} />
+          )}
           <span className="cmp-artist">{mediaInfo.artist}</span>
         </div>
         {lyricsEnabled && onLyricsToggle && (

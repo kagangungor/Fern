@@ -157,7 +157,7 @@ export function useNotchNavigation({
 
   const handleWheel = (e: React.WheelEvent) => {
     if (fernMode === 'command-center' && (showConnections || ccView !== 'main')) return;
-    if (fernMode === 'devices') return;
+    if (fernMode === 'devices' || fernMode === 'menu') return;
     const target = e.target as HTMLElement;
     if (
       target.closest(
@@ -280,7 +280,7 @@ export function useNotchNavigation({
         if (Array.isArray(list)) setAgentSessions(list);
       })
       .catch(() => {});
-    if (!tourActive && fernMode !== 'ai' && !shouldPreserveModeOnHover(fernMode)) {
+    if (!tourActive && fernMode !== 'ai' && fernMode !== 'menu' && !shouldPreserveModeOnHover(fernMode)) {
       const available = availableNotchModes(false);
       const remembered = settingsRememberMode
         ? (rememberedModeRef.current ?? readRememberedPanel(available))
@@ -324,7 +324,8 @@ export function useNotchNavigation({
       fernMode === 'calendar' ||
       fernMode === 'status' ||
       fernMode === 'shelf' ||
-      fernMode === 'agent'
+      fernMode === 'agent' ||
+      fernMode === 'menu'
     ) {
       if (fernMode === 'agent') notifyAgentPanelCollapsed();
       setUserPickedAgentSession(false);

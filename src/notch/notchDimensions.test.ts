@@ -120,6 +120,7 @@ describe("computeNotchWidth", () => {
       ),
     ).toBe(330);
     expect(computeNotchWidth(baseWidthInput({ fernMode: "devices" }))).toBe(350);
+    expect(computeNotchWidth(baseWidthInput({ fernMode: "menu" }))).toBe(244);
   });
 
   test("handles hovered music layout widths with and without lyrics", () => {
@@ -231,6 +232,7 @@ describe("computeNotchHeight", () => {
     expect(computeNotchHeight(baseHeightInput({ fernMode: "shelf", shelfItemsCount: 0 }))).toBe(96);
     expect(computeNotchHeight(baseHeightInput({ fernMode: "shelf", shelfItemsCount: 2 }))).toBe(176);
     expect(computeNotchHeight(baseHeightInput({ fernMode: "devices" }))).toBe(320);
+    expect(computeNotchHeight(baseHeightInput({ fernMode: "menu" }))).toBe(176);
     expect(
       computeNotchHeight(
         baseHeightInput({

@@ -17,6 +17,7 @@ import {
   EthernetIcon,
   KeepAwakeIcon,
   MoonIcon,
+  NightLightIcon,
   NotchIcon,
   PowerIcon,
   ReloadIcon,
@@ -53,6 +54,7 @@ interface NotchCommandCenterProps {
   dockMode: string;
   notchMode: string;
   dndActive: boolean;
+  nightLightActive: boolean;
   batterySaverEnabled: boolean;
   keepAwakeActive: boolean;
   displayVolume: number;
@@ -64,6 +66,8 @@ interface NotchCommandCenterProps {
   onBluetoothRightClick: (e: React.MouseEvent) => void;
   onToggleNotchMode: (e: React.MouseEvent) => void;
   onToggleDnd: () => void;
+  onToggleNightLight: () => void;
+  onNightLightRightClick: (e: React.MouseEvent) => void;
   onToggleKeepAwake: () => void;
   onOpenBatterySaverSettings: () => void;
   onOpenSettingsWindow: () => void;
@@ -93,6 +97,7 @@ export function NotchCommandCenter({
   dockMode,
   notchMode,
   dndActive,
+  nightLightActive,
   batterySaverEnabled,
   keepAwakeActive,
   displayVolume,
@@ -104,6 +109,8 @@ export function NotchCommandCenter({
   onBluetoothRightClick,
   onToggleNotchMode,
   onToggleDnd,
+  onToggleNightLight,
+  onNightLightRightClick,
   onToggleKeepAwake,
   onOpenBatterySaverSettings,
   onOpenSettingsWindow,
@@ -389,6 +396,20 @@ export function NotchCommandCenter({
             }}
           >
             <MoonIcon />
+          </button>
+          <button
+            className={`cc-circular-btn ${nightLightActive ? 'active' : ''}`}
+            style={ccStyle('buttons', 'night-light')}
+            aria-label={t(nightLightActive ? 'cc.nightLightOn' : 'cc.nightLight')}
+            aria-pressed={nightLightActive}
+            {...tip(t(nightLightActive ? 'cc.nightLightOn' : 'cc.nightLight'))}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleNightLight();
+            }}
+            onContextMenu={onNightLightRightClick}
+          >
+            <NightLightIcon />
           </button>
           <button
             className={`cc-circular-btn ${batterySaverEnabled ? 'active' : ''}`}

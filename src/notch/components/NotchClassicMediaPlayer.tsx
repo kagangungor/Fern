@@ -31,6 +31,7 @@ interface NotchClassicMediaPlayerProps {
   nextFront: ReturnType<typeof useAnimation>;
   nextBack: ReturnType<typeof useAnimation>;
   onSwitchToCompact: () => void;
+  onOpenSourceApp?: () => void;
   onToggleLyrics: () => void;
   onAnimatePrev: () => void;
   onTogglePlayPause: () => void;
@@ -56,6 +57,7 @@ export function NotchClassicMediaPlayer({
   nextFront,
   nextBack,
   onSwitchToCompact,
+  onOpenSourceApp,
   onToggleLyrics,
   onAnimatePrev,
   onTogglePlayPause,
@@ -108,7 +110,22 @@ export function NotchClassicMediaPlayer({
         <div className="metadata-controls-section-middle">
           <div className="track-header-row">
             <div className="track-info-middle">
-              <TitleMarquee title={mediaInfo.title} />
+              {onOpenSourceApp ? (
+                <button
+                  type="button"
+                  className="media-title-btn"
+                  title={t('media.openPlayer')}
+                  aria-label={t('media.openPlayer')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenSourceApp();
+                  }}
+                >
+                  <TitleMarquee title={mediaInfo.title} />
+                </button>
+              ) : (
+                <TitleMarquee title={mediaInfo.title} />
+              )}
               <span className="premium-artist">{mediaInfo.artist}</span>
             </div>
             <div className="header-visualizer-wrap">

@@ -13,7 +13,8 @@ export type FernMode =
   | 'ai'
   | 'device'
   | 'devices'
-  | 'agent';
+  | 'agent'
+  | 'menu';
 
 export interface NotchWidthInput {
   fernMode: FernMode;
@@ -101,6 +102,7 @@ export function computeNotchWidth(input: NotchWidthInput): number {
 
   if (fernMode === 'device' && deviceAlert) return 330;
   if (fernMode === 'devices') return 350;
+  if (fernMode === 'menu') return 244;
   const hasNet = statusWidgets.left.includes('net') || statusWidgets.right.includes('net');
   const netExtra = hasNet ? 45 : 0;
   const totalWidgets = statusWidgets.left.length + statusWidgets.right.length;
@@ -244,6 +246,7 @@ export function computeNotchHeight(input: NotchHeightInput): number {
   }
   if (fernMode === 'device' && deviceAlert) return 76;
   if (fernMode === 'devices') return 320;
+  if (fernMode === 'menu') return 176;
   if (fernMode === 'ai') return aiSizeMode === 'chat' ? 360 : aiSizeMode === 'tall' ? 236 : 214;
   if (fernMode === 'shelf') return shelfItemsCount === 0 ? 96 : 176;
   if (fernMode === 'calendar') {

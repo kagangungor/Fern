@@ -229,6 +229,25 @@ pub fn set_keep_awake(enabled: bool) {
     }
 }
 
+#[tauri::command]
+pub async fn get_night_light_state() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(crate::night_light::get_state)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_night_light_state(enabled: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::night_light::set_state(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_night_light_settings() {
+    crate::night_light::open_settings();
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PowerAction {
     Lock,

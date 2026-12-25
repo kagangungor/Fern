@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import './App.css';
 import './surfaces.css';
@@ -32,6 +33,7 @@ import {
 import { NotchClassicMediaPlayer } from './notch/components/NotchClassicMediaPlayer';
 import { NotchMainRow } from './notch/components/NotchMainRow';
 import { NotchCommandCenter, type CcView } from './notch/components/NotchCommandCenter';
+import { NotchContextMenu } from './notch/components/NotchContextMenu';
 import { NotchDeviceAlert } from './notch/components/NotchDeviceAlert';
 import { NotchSecondaryPanels } from './notch/components/NotchSecondaryPanels';
 import { useNotchSettings } from './notch/hooks/useNotchSettings';
@@ -465,6 +467,22 @@ function App() {
     compactVolumeExpanded: media.compactVolumeExpanded,
   });
 
+  const openMediaPlayer = useCallback(() => {
+    invoke('open_media_source_app').catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (fernMode !== 'menu') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        collapseNotchRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fernMode]);
+
   return (
     <div className="screen" style={{ overflow: 'hidden' }}>
       {/* Screen Corners (Top) */}
@@ -536,6 +554,19 @@ function App() {
           }}
           onClick={(e) => {
             e.stopPropagation();
+          }}
+          onContextMenu={(e) => {
+            if (e.defaultPrevented || tourAgents.tourActive) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (fernMode === 'menu') {
+              nav.collapseNotch();
+              return;
+            }
+            clearTimeout(nav.shelfCollapseTimer.current);
+            clearTimeout(keyboardCloseTimer.current);
+            setIsHovered(true);
+            setFernMode('menu');
           }}
           onHoverStart={() => {
             clearTimeout(nav.shelfCollapseTimer.current);
@@ -646,6 +677,7 @@ function App() {
                             localStorage.setItem('fern-notch-lyrics-open', String(open));
                           }}
                           canSeekLyrics={settings.settingsLyricsSeekEnabled}
+                          onOpenSourceApp={openMediaPlayer}
                           onLayoutChange={(layout) => {
                             settings.setMediaLayout(layout);
                             localStorage.setItem('fern-media-layout', layout);
@@ -682,6 +714,7 @@ function App() {
                               }),
                             );
                           }}
+                          onOpenSourceApp={openMediaPlayer}
                           onToggleLyrics={() => {
                             const next = !settings.isLyricsOpen;
                             settings.setIsLyricsOpen(next);
@@ -698,7 +731,7 @@ function App() {
                   ) : (
                     <NotchMainRow
                       t={t}
-                      hiddenForDeviceAlert={fernMode === 'device' || alerts.deviceAlertOnScreen}
+                      hiddenForDeviceAlert={fernMode === 'device' || fernMode === 'menu' || alerts.deviceAlertOnScreen}
                       showPowerPulse={metrics.showPowerPulse}
                       showLowBatteryPulse={metrics.showLowBatteryPulse}
                       showUpdatePulse={bridge.showUpdatePulse}
@@ -790,6 +823,7 @@ function App() {
                         dockMode={settings.dockMode}
                         notchMode={settings.notchMode}
                         dndActive={metrics.dndActive}
+                        nightLightActive={metrics.nightLightActive}
                         batterySaverEnabled={metrics.batterySaverEnabled}
                         keepAwakeActive={metrics.keepAwakeActive}
                         displayVolume={metrics.displayVolume}
@@ -801,6 +835,8 @@ function App() {
                         onBluetoothRightClick={metrics.handleBluetoothRightClick}
                         onToggleNotchMode={settings.toggleNotchModeSetting}
                         onToggleDnd={() => metrics.setDndActive((prev) => !prev)}
+                        onToggleNightLight={metrics.toggleNightLight}
+                        onNightLightRightClick={metrics.handleNightLightRightClick}
                         onToggleKeepAwake={metrics.toggleKeepAwake}
                         onOpenBatterySaverSettings={metrics.openBatterySaverSettings}
                         onOpenSettingsWindow={metrics.openSettingsWindow}
@@ -808,6 +844,19 @@ function App() {
                         onVolumeWheel={metrics.handleVolumeWheel}
                         onBrightnessChange={metrics.handleBrightnessChange}
                         onBrightnessWheel={metrics.handleBrightnessWheel}
+                      />
+                    )}
+                  </AnimatePresence>
+
+                  {/* Notch right-click menu */}
+                  <AnimatePresence>
+                    {fernMode === 'menu' && (
+                      <NotchContextMenu
+                        t={t}
+                        notchMode={settings.notchMode}
+                        onSelectNotchMode={settings.selectNotchMode}
+                        onOpenSettings={metrics.openSettingsWindow}
+                        onClose={nav.collapseNotch}
                       />
                     )}
                   </AnimatePresence>

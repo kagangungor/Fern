@@ -56,11 +56,13 @@ describe("panelOrder", () => {
     expect(resolveInitialHoverPanel(["command-center", "status"], "calendar")).toBe("command-center");
   });
 
-  test("Control Center layout includes keep-awake and power by default and preserves custom layouts", () => {
+  test("Control Center layout includes night-light, keep-awake and power by default and preserves custom layouts", () => {
+    expect(CC_BUTTONS).toContain("night-light");
     expect(CC_BUTTONS).toContain("keep-awake");
     expect(CC_BUTTONS).toContain("power");
+    expect(resolveCcLayout({}).buttons).toContain("night-light");
     expect(resolveCcLayout({}).buttons).toContain("keep-awake");
     expect(resolveCcLayout({}).buttons).toContain("power");
-    expect(parseCcLayout('{"buttons":["dnd","keep-awake","power","invalid"]}').buttons).toEqual(["dnd", "keep-awake", "power"]);
+    expect(parseCcLayout('{"buttons":["dnd","night-light","keep-awake","power","invalid"]}').buttons).toEqual(["dnd", "night-light", "keep-awake", "power"]);
   });
 });

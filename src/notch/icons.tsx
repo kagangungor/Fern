@@ -9,6 +9,7 @@ import {
   BatteryCharging,
   Coffee,
   Power,
+  SunMoon,
 } from "lucide-react";
 
 // Simple SVG icons
@@ -180,4 +181,8 @@ export function KeepAwakeIcon() {
 
 export function PowerIcon() {
   return <Power size={15} strokeWidth={2} />;
+}
+
+export function NightLightIcon() {
+  return <SunMoon size={16} strokeWidth={2} />;
 }
