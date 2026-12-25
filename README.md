@@ -204,6 +204,12 @@ bun run tauri dev
 - [ ] **GPU Usage & Compact System Widget** — Add GPU utilization (with optional temperature and VRAM) to the notch Status widgets, sampled only while visible to keep zero overhead in fullscreen games
 - [ ] **Notch Image Converter & Compressor** — Drag images onto the notch to convert between PDF, JPG, PNG, WebP, and ICO, combine multiple images into a single PDF, resize by percentage, and apply three-tier compression in the background
 
+### Dock & Shell
+- [ ] **Dock Layout Themes** — Optional looks beside the current dock, which stays the default: a full-width unified bar, three separate islands, and a left-aligned layout, with a clock, network, volume, and battery area and optional window titles
+- [ ] **Built-in Hidden Icons Panel** — Experimental tray panel of Fern's own (off by default), with the current Windows flyout kept as a fallback
+- [ ] **Notification Panel** — List and clear Windows notifications from Fern's own panel
+- [ ] **Built-in Start Menu** — Fern's own Start menu, built on the Quick Launcher's search
+
 ### Platform & Polish
 - [ ] **Linux Support** — Native Linux builds (AppImage & `.deb`) with X11/GTK desktop integration and hardware controls (`nmcli`, `bluetoothctl`, `pactl`, `playerctl`)
 - [ ] **Per-Monitor Dock App Filtering** — Optional setting (off by default) so each monitor's dock lists only the running apps on that monitor
