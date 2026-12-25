@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
@@ -188,14 +189,17 @@ export function ControlCenterConfig({ value, onChange, onReset, customized }: Pr
         )}
         {customized && <button className="panel-order-reset" onClick={onReset}><RotateCcw size={12} />{t("notch.panelOrder.reset")}</button>}
       </div>
-      <DragOverlay>
-        {activeItem && activeId ? (
-          <div className="widget-pill widget-pill--dragging">
-            <activeItem.icon size={12} strokeWidth={2} />
-            <span>{t(`cc.layout.${activeId}`)}</span>
-          </div>
-        ) : null}
-      </DragOverlay>
+      {createPortal(
+        <DragOverlay zIndex={9999}>
+          {activeItem && activeId ? (
+            <div className="widget-pill widget-pill--dragging">
+              <activeItem.icon size={12} strokeWidth={2} />
+              <span>{t(`cc.layout.${activeId}`)}</span>
+            </div>
+          ) : null}
+        </DragOverlay>,
+        document.body
+      )}
     </DndContext>
   );
 }

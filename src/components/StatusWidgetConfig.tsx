@@ -1,13 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  closestCenter,
+  pointerWithin,
   useSensor,
   useSensors,
   useDroppable,
   useDraggable,
   rectIntersection,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -179,6 +183,7 @@ function DropZone({
   return (
     <div
       ref={setNodeRef}
+      id={id}
       className={`widget-config-zone ${isOver ? "widget-config-zone--over" : ""}`}
     >
       <span className="widget-config-side">{side === "left" ? t("widgets.left") : t("widgets.right")}</span>
@@ -362,10 +367,29 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
 
   const activeDef = activeId ? WIDGET_DEFS.find((w) => w.id === activeId) : null;
 
+  const collisionDetection: CollisionDetection = (args) => {
+    const pointerHits = pointerWithin(args);
+    const chipHit = pointerHits.find((hit) => !String(hit.id).startsWith("zone-"));
+    if (chipHit) return [chipHit];
+
+    if (pointerHits.length > 0) {
+      const zoneId = String(pointerHits[0].id);
+      const side = zoneId === "zone-left" ? "left" : zoneId === "zone-right" ? "right" : null;
+      if (side && config[side].length > 0) {
+        const zoneChips = args.droppableContainers.filter((c) => config[side].includes(String(c.id)));
+        const nearest = closestCenter({ ...args, droppableContainers: zoneChips });
+        if (nearest.length > 0) return nearest;
+      }
+      return pointerHits;
+    }
+
+    return rectIntersection(args);
+  };
+
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={rectIntersection}
+      collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
@@ -400,14 +424,17 @@ export function StatusWidgetConfig({ value, onChange, hasBattery = true }: Statu
         )}
       </div>
 
-      <DragOverlay>
-        {activeDef ? (
-          <div className="widget-pill widget-pill--dragging">
-            <activeDef.icon size={12} strokeWidth={2} style={{ color: activeDef.color }} />
-            <span>{t(`widgets.${activeDef.id}`)}</span>
-          </div>
-        ) : null}
-      </DragOverlay>
+      {createPortal(
+        <DragOverlay zIndex={9999}>
+          {activeDef ? (
+            <div className="widget-pill widget-pill--dragging">
+              <activeDef.icon size={12} strokeWidth={2} style={{ color: activeDef.color }} />
+              <span>{t(`widgets.${activeDef.id}`)}</span>
+            </div>
+          ) : null}
+        </DragOverlay>,
+        document.body
+      )}
     </DndContext>
   );
 }
