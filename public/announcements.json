@@ -1,14 +1,14 @@
 [
   {
-    "id": "fern-2.5.0",
+    "id": "fern-2.6.0",
     "level": "info",
     "title": {
-      "en": "Fern 2.5.0 — Control Center Power & Keep-Awake, AI Screen Snipping & Core Reliability",
-      "tr": "Fern 2.5.0 — Kontrol Merkezi Güç ve Uyanık Tutma, AI Ekran Kırpma ve Çekirdek Kararlılık"
+      "en": "Fern 2.6.0 — Live Glass Blur, Dock Start Menu & Jump Lists, 5-Day Weather & Keyboard Widget",
+      "tr": "Fern 2.6.0 — Canlı Cam Bulanıklığı, Dock Başlat Menüsü ve Jump Lists, 5 Günlük Hava Durumu ve Klavye Dili"
     },
     "body": {
-      "en": "Added a Keep-Awake toggle and Power menu to Control Center with fixed layout drag-and-drop, plus interactive screen region snipping in Fernie AI chat with updated Claude model presets. Also moved the global keyboard hook to a dedicated thread to prevent input lag, offloaded blocking audio/drive/recycle bin/SMTC calls to background threads with timeouts, added atomic backup recovery for Dock pins and calendars, fixed CalDAV time zones and recurrence, filtered virtual adapters from network speed, and added updater stall detection.",
-      "tr": "Kontrol Merkezi'ne Uyanık Tutma (Keep-Awake) anahtarı ile Güç menüsü eklendi ve sürükle-bırak düzenleme düzeltildi; Fernie AI sohbetine etkileşimli ekran bölgesi kırpma eklendi ve Claude model ön ayarları güncellendi. Ayrıca tuş gecikmesini önlemek için genel klavye kancası ayrı iş parçacığına taşındı, bloklayan ses/sürücü/geri dönüşüm kutusu/medya komutları arka plana alındı, Dock sabitleri ve takvimler için atomik yedek kurtarma eklendi, CalDAV saat dilimi ile tekrar desteği düzeltildi, ağ hızı yalnızca fiziksel arayüzlerle sınırlandı ve güncelleyiciye donma koruması eklendi."
+      "en": "Introduced Live Glass blur across the Notch, Dock, overlays, popups, Media Toast, and secondary windows, plus a Dock Start button menu with default app shortcuts and app Jump Lists. The Notch gains a 5-day weather forecast, keyboard language widget, Night Light toggle, right-click menu, click-to-open media player, and drift-free timer. Also reduced idle RAM usage, bundled Inter fonts locally, hardened diagnostics/calendar/uninstaller security, matched Bluetooth devices by MAC address, fixed per-monitor mode overrides, and added UAC-free per-user updates with startup retries.",
+      "tr": "Notch, Dock, overlay'ler, açılır menüler, Medya Bildirimi ve yardımcı pencerelere Canlı Cam (Live Glass) bulanıklığı; Dock'a ise varsayılan uygulama kısayollarıyla Başlat menüsü ve uygulama Jump List desteği eklendi. Notch'a 5 günlük hava durumu tahmini, klavye dili widget'ı, Gece Işığı anahtarı, sağ tık menüsü, tıklayarak medya oynatıcıyı açma ve sapmasız zamanlayıcı geldi. Ayrıca boşta RAM tüketimi azaltıldı, Inter yazı tipleri yerel olarak paketlendi, teşhis/takvim/kaldırıcı güvenliği güçlendirildi, Bluetooth cihazları MAC adresiyle eşleştirildi, monitör bazlı mod ayarları düzeltildi ve kullanıcı bazlı kurulumlara UAC istemeyen, başlangıçta yeniden deneyen güncelleme desteği eklendi."
     }
   }
 ]
