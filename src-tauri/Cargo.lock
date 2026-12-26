@@ -1368,7 +1368,7 @@ dependencies = [
 
 [[package]]
 name = "fern"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "base64 0.22.1",
  "cfb 0.14.0",
