@@ -11,6 +11,8 @@ use tauri_plugin_updater::{UpdaterBuilder, UpdaterExt};
 const CHECK_INTERVAL_SECS: i64 = 3 * 60 * 60;
 /// Upper bound of the per-check jitter added to periodic checks so clients don't align.
 const PERIODIC_JITTER_MAX_SECS: u64 = 5 * 60;
+/// Short retry backoff when the startup update check fails (e.g. network not ready after boot).
+const STARTUP_RETRY_DELAYS_SECS: [u64; 4] = [30, 120, 300, 900];
 /// Network timeout for a single manifest request (allows TCP SYN retries on slow routes).
 const CHECK_TIMEOUT_SECS: u64 = 60;
 /// A release must be at least this old before auto-update installs it, so a
@@ -266,6 +268,58 @@ fn install_needs_unavailable_elevation() -> bool {
     crate::uninstall_registry::install_scope(&dir) == Some(true) && !crate::native_uninstall::is_elevated()
 }
 
+fn should_run_without_uac(is_all_users: Option<bool>, payload: &[u8]) -> bool {
+    is_all_users == Some(false) && payload.starts_with(b"MZ")
+}
+
+fn prepare_for_update_exit(app: &AppHandle) {
+    crate::state::SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    crate::commands::unregister_all_appbars(app);
+    crate::utils::set_taskbar_visibility(true, true);
+    crate::state::NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
+    let _ = app.emit("auto-update-status", serde_json::json!({ "status": "installing" }));
+    app.cleanup_before_exit();
+}
+
+/// Runs a signed per-user NSIS updater with `__COMPAT_LAYER=RunAsInvoker` so Windows does not
+/// prompt for UAC when updating a "Just me" install built with `installMode: "both"`.
+#[cfg(windows)]
+fn install_per_user_nsis_without_uac(
+    app: &AppHandle,
+    bytes: &[u8],
+    version: &str,
+    install_dir: &std::path::Path,
+) -> Result<(), String> {
+    let safe_ver: String = version
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .collect();
+    let installer_path = std::env::temp_dir().join(format!(
+        "fern-update-{safe_ver}-{}.exe",
+        std::process::id()
+    ));
+    std::fs::write(&installer_path, bytes).map_err(|e| format!("failed to write updater: {e}"))?;
+
+    let args = [
+        "/S".to_string(),
+        "/UPDATE".to_string(),
+        "/CURRENTUSER".to_string(),
+        format!("/D={}", install_dir.display()),
+    ];
+
+    std::process::Command::new(&installer_path)
+        .env("__COMPAT_LAYER", "RunAsInvoker")
+        .args(&args)
+        .spawn()
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&installer_path);
+            format!("failed to launch per-user updater: {e}")
+        })?;
+
+    prepare_for_update_exit(app);
+    std::process::exit(0);
+}
+
 /// Runs `work` until it finishes, or returns `None` once `progress` stands still for `limit`.
 async fn until_stalled<T>(work: impl std::future::Future<Output = T>, progress: &AtomicU64, limit: Duration) -> Option<T> {
     let mut work = std::pin::pin!(work);
@@ -291,12 +345,7 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .await
         .installer_args(installer_scope_args())
         .on_before_exit(move || {
-            crate::state::SHUTTING_DOWN.store(true, Ordering::SeqCst);
-            crate::commands::unregister_all_appbars(&hook_handle);
-            crate::utils::set_taskbar_visibility(true, true);
-            crate::state::NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
-            let _ = hook_handle.emit("auto-update-status", serde_json::json!({ "status": "installing" }));
-            hook_handle.cleanup_before_exit();
+            prepare_for_update_exit(&hook_handle);
         })
         .build()
         .map_err(|e| e.to_string())?;
@@ -339,6 +388,16 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
     state.last_install_version = update.version.clone();
     write_state(app, &state);
 
+    #[cfg(windows)]
+    {
+        if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+            let scope = crate::uninstall_registry::install_scope(&dir);
+            if should_run_without_uac(scope, &installer) {
+                return install_per_user_nsis_without_uac(app, &installer, &update.version, &dir);
+            }
+        }
+    }
+
     update.install(installer).map_err(|e| e.to_string())?;
 
     // Windows: `install` launches the installer and exits inside
@@ -358,11 +417,33 @@ fn next_periodic_delay(seed: u64) -> Duration {
     Duration::from_secs(CHECK_INTERVAL_SECS as u64 + jitter)
 }
 
+fn startup_retry_delay(attempt: usize) -> Option<Duration> {
+    STARTUP_RETRY_DELAYS_SECS
+        .get(attempt)
+        .copied()
+        .map(Duration::from_secs)
+}
+
 /// Startup entry point: runs the startup check (with auto-install when eligible),
-/// then silently polls for new versions every `CHECK_INTERVAL_SECS` without
-/// forcing mid-session installs or showing a "checking" HUD.
+/// retries shortly if the network wasn't ready at boot, then silently polls for
+/// new versions every `CHECK_INTERVAL_SECS`.
 pub async fn run_startup_and_periodic_checks(app: AppHandle) {
-    run_startup_check(&app).await;
+    let mut checked_ok = run_startup_check(&app, true).await;
+    let mut retry_attempt = 0usize;
+    while !checked_ok {
+        let Some(delay) = startup_retry_delay(retry_attempt) else {
+            break;
+        };
+        retry_attempt += 1;
+        tokio::time::sleep(delay).await;
+        if crate::state::SHUTTING_DOWN.load(Ordering::Relaxed) {
+            return;
+        }
+        if UPDATE_BUSY.load(Ordering::Relaxed) {
+            continue;
+        }
+        checked_ok = run_startup_check(&app, false).await;
+    }
 
     let pid = std::process::id() as u64;
     let mut tick: u64 = 0;
@@ -387,10 +468,11 @@ pub async fn run_startup_and_periodic_checks(app: AppHandle) {
 
 /// Startup check: always checks so the UI can show an update badge, and
 /// auto-installs only when the user enabled it and the release has aged.
-pub async fn run_startup_check(app: &AppHandle) {
+/// Returns `true` when the network check succeeded (even if no update is available).
+pub async fn run_startup_check(app: &AppHandle, show_checking_hud: bool) -> bool {
     let auto_update = crate::utils::get_setting_str(app, "fern-auto-update").as_deref() == Some("true");
 
-    if auto_update {
+    if auto_update && show_checking_hud {
         let _ = app.emit("auto-update-status", serde_json::json!({ "status": "checking" }));
     }
 
@@ -399,20 +481,20 @@ pub async fn run_startup_check(app: &AppHandle) {
     let result = match check(app, false).await {
         Ok(result) => result,
         Err(_) => {
-            if auto_update {
+            if auto_update && show_checking_hud {
                 let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
             }
-            return;
+            return false;
         }
     };
 
     let _ = app.emit("update-available", &result);
 
     if !result.available {
-        if auto_update {
+        if auto_update && show_checking_hud {
             let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
         }
-        return;
+        return true;
     }
 
     let state = read_state(app);
@@ -434,9 +516,10 @@ pub async fn run_startup_check(app: &AppHandle) {
         if install(app).await.is_err() {
             let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
         }
-    } else if auto_update {
+    } else if auto_update && show_checking_hud {
         let _ = app.emit("auto-update-status", serde_json::json!({ "status": "done" }));
     }
+    true
 }
 
 #[tauri::command]
@@ -496,8 +579,9 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        days_from_civil, is_installed_dir, next_periodic_delay, parse_rfc3339_utc, until_stalled,
-        CHECK_INTERVAL_SECS, PERIODIC_JITTER_MAX_SECS,
+        days_from_civil, is_installed_dir, next_periodic_delay, parse_rfc3339_utc,
+        should_run_without_uac, startup_retry_delay, until_stalled, CHECK_INTERVAL_SECS,
+        PERIODIC_JITTER_MAX_SECS,
     };
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
@@ -557,6 +641,23 @@ mod tests {
         assert_eq!(parse_rfc3339_utc("2026-09-13T18:14:46+02:00"), None);
         assert_eq!(parse_rfc3339_utc("not-a-date"), None);
         assert_eq!(parse_rfc3339_utc("2026-13-40T99:99:99Z"), None);
+    }
+
+    #[test]
+    fn startup_retry_backs_off_then_stops() {
+        assert_eq!(startup_retry_delay(0), Some(Duration::from_secs(30)));
+        assert_eq!(startup_retry_delay(1), Some(Duration::from_secs(120)));
+        assert_eq!(startup_retry_delay(2), Some(Duration::from_secs(300)));
+        assert_eq!(startup_retry_delay(3), Some(Duration::from_secs(900)));
+        assert_eq!(startup_retry_delay(4), None);
+    }
+
+    #[test]
+    fn uac_bypass_applies_only_to_per_user_pe_installers() {
+        assert!(should_run_without_uac(Some(false), b"MZ\x90\x00"));
+        assert!(!should_run_without_uac(Some(true), b"MZ\x90\x00"));
+        assert!(!should_run_without_uac(None, b"MZ\x90\x00"));
+        assert!(!should_run_without_uac(Some(false), b"PK\x03\x04"));
     }
 
     #[test]
