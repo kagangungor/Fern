@@ -12,6 +12,7 @@ import { useStopwatch } from '../../hooks/useStopwatch';
 import { dateLocale } from '../../i18n';
 import { formatNotchDate, type NotchDateFormat } from '../../notchDate';
 import type { FernMode } from '../notchDimensions';
+import { computeRemainingSeconds, computeTimerEndAt } from '../timerClock';
 import { formatLocalClock, getTimerChimeCtx, msUntilNextMinute, playTimerChime } from '../utils';
 
 interface UseNotchTimerAndClockOptions {
@@ -60,7 +61,7 @@ export function useNotchTimerAndClock({
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [isCompactTimerVisible, setIsCompactTimerVisible] = useState(false);
   const [isTimerFinished, setIsTimerFinished] = useState(false);
-  const timerIntervalRef = useRef<any>(null);
+  const timerEndAtRef = useRef<number | null>(null);
 
   const formatTimerTime = (totalSeconds: number) => {
     const mins = Math.floor(Math.abs(totalSeconds) / 60);
@@ -71,23 +72,36 @@ export function useNotchTimerAndClock({
   const startTimerSeconds = (seconds: number) => {
     // Unlock audio on this click so the chime can play later.
     getTimerChimeCtx();
-    setTimerTotalSeconds(seconds);
-    setTimerSeconds(seconds);
-    setIsTimerRunning(true);
+    const safeSeconds = Math.max(0, Math.round(seconds));
+    timerEndAtRef.current = safeSeconds > 0 ? computeTimerEndAt(Date.now(), safeSeconds) : null;
+    setTimerTotalSeconds(safeSeconds);
+    setTimerSeconds(safeSeconds);
+    setIsTimerRunning(safeSeconds > 0);
     setIsTimerFinished(false);
   };
 
   const toggleTimer = () => {
-    if (!isTimerRunning) {
-      getTimerChimeCtx();
-      if (timerTotalSeconds === 0 && timerSeconds > 0) {
-        setTimerTotalSeconds(timerSeconds);
+    if (isTimerRunning) {
+      if (timerEndAtRef.current !== null) {
+        const remaining = computeRemainingSeconds(timerEndAtRef.current, Date.now());
+        setTimerSeconds(remaining);
+        timerEndAtRef.current = null;
       }
+      setIsTimerRunning(false);
+      return;
     }
-    setIsTimerRunning(!isTimerRunning);
+    if (timerSeconds <= 0) return;
+    getTimerChimeCtx();
+    if (timerTotalSeconds === 0) {
+      setTimerTotalSeconds(timerSeconds);
+    }
+    timerEndAtRef.current = computeTimerEndAt(Date.now(), timerSeconds);
+    setIsTimerRunning(true);
+    setIsTimerFinished(false);
   };
 
   const resetTimer = () => {
+    timerEndAtRef.current = null;
     setIsTimerRunning(false);
     setTimerSeconds(0);
     setTimerTotalSeconds(0);
@@ -117,18 +131,34 @@ export function useNotchTimerAndClock({
   }, [settingsStopwatchEnabled]);
 
   useEffect(() => {
-    if (isTimerRunning && timerSeconds > 0) {
-      timerIntervalRef.current = setInterval(() => {
-        setTimerSeconds((s) => s - 1);
-      }, 1000);
-    } else if (isTimerRunning && timerSeconds === 0) {
-      setIsTimerRunning(false);
-      setIsTimerFinished(true);
+    if (!isTimerRunning) return;
+    if (timerEndAtRef.current === null && timerSeconds > 0) {
+      timerEndAtRef.current = computeTimerEndAt(Date.now(), timerSeconds);
     }
-    return () => {
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    const syncRemaining = () => {
+      const endAt = timerEndAtRef.current;
+      if (endAt === null) return;
+      const remaining = computeRemainingSeconds(endAt, Date.now());
+      if (remaining <= 0) {
+        timerEndAtRef.current = null;
+        setTimerSeconds(0);
+        setIsTimerRunning(false);
+        setIsTimerFinished(true);
+      } else {
+        setTimerSeconds((prev) => (prev === remaining ? prev : remaining));
+      }
     };
-  }, [isTimerRunning, timerSeconds === 0]);
+    syncRemaining();
+    const interval = setInterval(syncRemaining, 250);
+    const onVis = () => {
+      if (!document.hidden) syncRemaining();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [isTimerRunning]);
 
   // On finish: chime, and peek the notch.
   const prevTimerFinishedRef = useRef(false);
