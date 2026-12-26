@@ -10,6 +10,7 @@ use windows_collections::IIterable;
 
 pub(super) const PROP_CONNECTED: &str = "System.Devices.Aep.IsConnected";
 pub(super) const PROP_CONTAINER: &str = "System.Devices.Aep.ContainerId";
+pub(super) const PROP_ADDRESS: &str = "System.Devices.Aep.DeviceAddress";
 /// The battery level Windows shows in Settings, on the device's PnP nodes.
 pub(super) const PROP_BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 /// How long Windows waits for the user to answer a pairing prompt.
@@ -19,6 +20,8 @@ pub(super) const PAIRING_ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 pub struct BtDevice {
     pub id: String,
     pub name: String,
+    #[serde(skip)]
+    pub(super) address: Option<String>,
     /// "audio", "phone", "computer", "keyboard", "mouse", "gamepad",
     /// "wearable" or "other".
     pub kind: &'static str,
@@ -30,6 +33,37 @@ pub struct BtDevice {
     pub battery: Option<u8>,
     /// Bloom can connect and disconnect it (headphones and speakers).
     pub can_connect: bool,
+}
+
+/// Normalizes a Bluetooth MAC address (e.g. `aa:bb:cc:dd:ee:ff` or `AA-BB-CC-DD-EE-FF`)
+/// to 12 lowercase hex digits.
+pub(super) fn normalize_bt_address(raw: &str) -> Option<String> {
+    let hex: String = raw
+        .chars()
+        .filter(|c| *c != ':' && *c != '-' && !c.is_whitespace())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    (hex.len() == 12 && hex.chars().all(|c| c.is_ascii_hexdigit())).then_some(hex)
+}
+
+/// Extracts the remote Bluetooth MAC address from a Windows AEP ID like
+/// `Bluetooth#Bluetooth<local>-<remote>` or `BluetoothLE#BluetoothLE<local>-<remote>`.
+pub(super) fn device_address_from_id(id: &str) -> Option<String> {
+    let (_, remote) = id.rsplit_once('-')?;
+    normalize_bt_address(remote)
+}
+
+/// Two endpoints refer to the same physical device when their IDs match, or when both carry a
+/// Bluetooth address and those addresses match. Name fallback is only used when an endpoint lacks
+/// an address so two distinct devices sharing a name are never merged or mixed up.
+pub(super) fn same_device(a: &BtDevice, b: &BtDevice) -> bool {
+    if a.id == b.id {
+        return true;
+    }
+    match (&a.address, &b.address) {
+        (Some(addr_a), Some(addr_b)) => addr_a == addr_b,
+        _ => a.name == b.name,
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -52,7 +86,7 @@ pub(super) fn connection_changes(before: &[BtDevice], after: &[BtDevice]) -> Vec
             let old = previous
                 .get(device.id.as_str())
                 .copied()
-                .or_else(|| before.iter().find(|old| old.name == device.name))?;
+                .or_else(|| before.iter().find(|old| same_device(old, device)))?;
             let was_connected = old.connected;
             (was_connected != device.connected).then(|| BtConnectionEvent {
                 id: device.id.clone(),

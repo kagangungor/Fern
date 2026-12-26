@@ -12,8 +12,8 @@ use windows::Foundation::TypedEventHandler;
 
 use super::devices::{list_sync, CONTAINERS};
 use super::types::{
-    com_init, connection_changes, find_all, props, selectors, BtBatteryEvent, BtBudsEvent,
-    BtDevice, PROP_CONNECTED, PROP_CONTAINER,
+    com_init, connection_changes, device_address_from_id, find_all, props, selectors,
+    BtBatteryEvent, BtBudsEvent, BtDevice, PROP_CONNECTED, PROP_CONTAINER,
 };
 
 // ── Watching ─────────────────────────────────────────────────────────────────
@@ -28,13 +28,20 @@ pub(super) fn emit<S: Serialize + Clone>(event: &str, payload: S) {
     }
 }
 
-/// The battery level of a connected device, found by id or, as its id can
-/// switch between its classic and LE endpoints, by name.
+/// The battery level of a connected device, found by id, by Bluetooth address when
+/// the id switched between classic and LE endpoints, or by name only when no address is known.
 pub(super) fn connected_battery(devices: &[BtDevice], id: &str, name: &str) -> Option<u8> {
+    let target_addr = device_address_from_id(id);
     devices
         .iter()
         .find(|d| d.id == id)
-        .or_else(|| devices.iter().find(|d| d.name == name))
+        .or_else(|| {
+            if let Some(addr) = target_addr.as_deref() {
+                devices.iter().find(|d| d.address.as_deref() == Some(addr))
+            } else {
+                devices.iter().find(|d| d.name == name)
+            }
+        })
         .filter(|d| d.connected)
         .and_then(|d| d.battery)
 }
@@ -55,17 +62,22 @@ fn follow_up_battery(id: String, name: String) {
     });
 }
 
-/// When each device's buds were last read, by name.
+/// When each device's buds were last read, keyed by address (or id if unavailable).
 static BUDS_READ: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 /// How soon a device's buds can be read again for Battery hub.
 const BUDS_REFRESH: Duration = Duration::from_secs(90);
 
+fn buds_cache_key(id: &str) -> String {
+    device_address_from_id(id).unwrap_or_else(|| id.to_string())
+}
+
 /// Whether a device's buds were read too recently to read again.
-fn buds_read_recently(name: &str) -> bool {
+fn buds_read_recently(id: &str) -> bool {
+    let key = buds_cache_key(id);
     BUDS_READ
         .lock()
         .ok()
-        .and_then(|read| read.as_ref()?.get(name).copied())
+        .and_then(|read| read.as_ref()?.get(&key).copied())
         .is_some_and(|at| at.elapsed() < BUDS_REFRESH)
 }
 
@@ -77,7 +89,7 @@ pub async fn bluetooth_refresh_buds() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
         com_init();
         for device in list_sync() {
-            if device.connected && device.kind == "audio" && !buds_read_recently(&device.name) {
+            if device.connected && device.kind == "audio" && !buds_read_recently(&device.id) {
                 follow_up_buds(device.id, device.name);
             }
         }
@@ -90,9 +102,10 @@ pub async fn bluetooth_refresh_buds() -> Result<(), String> {
 /// connected, if it's earbuds that report them, and sends it as
 /// `bluetooth-buds`.
 fn follow_up_buds(id: String, name: String) {
+    let key = buds_cache_key(&id);
     if let Ok(mut read) = BUDS_READ.lock() {
         read.get_or_insert_with(HashMap::new)
-            .insert(name.clone(), Instant::now());
+            .insert(key, Instant::now());
     }
     std::thread::spawn(move || {
         com_init();

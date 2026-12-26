@@ -15,8 +15,8 @@ use windows::Win32::System::Com::StructuredStorage::PropVariantToGUID;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, STGM_READ};
 
 use super::types::{
-    battery_level, com_init, device_type, find_all, prop, selectors, BtDevice, PROP_CONNECTED,
-    PROP_CONTAINER,
+    battery_level, com_init, device_address_from_id, device_type, find_all, normalize_bt_address,
+    prop, same_device, selectors, BtDevice, PROP_ADDRESS, PROP_CONNECTED, PROP_CONTAINER,
 };
 
 fn audio_filters() -> HashMap<GUID, Vec<String>> {
@@ -112,17 +112,22 @@ pub(super) fn list_sync() -> Vec<BtDevice> {
     for selector in selectors(true) {
         for info in find_all(
             &selector,
-            &[PROP_CONNECTED, PROP_CONTAINER],
+            &[PROP_CONNECTED, PROP_CONTAINER, PROP_ADDRESS],
             DeviceInformationKind::AssociationEndpoint,
         ) {
             let Ok(id) = info.Id() else { continue };
+            let id_str = id.to_string();
             let name = info.Name().map(|n| n.to_string()).unwrap_or_default();
             let connected = prop::<bool>(&info, PROP_CONNECTED).unwrap_or(false);
             let container = prop::<GUID>(&info, PROP_CONTAINER);
+            let address = prop::<HSTRING>(&info, PROP_ADDRESS)
+                .and_then(|s| normalize_bt_address(&s.to_string()))
+                .or_else(|| device_address_from_id(&id_str));
             let (kind, form) = device_type(&id);
             let device = BtDevice {
-                id: id.to_string(),
+                id: id_str,
                 name,
+                address,
                 kind,
                 form,
                 connected,
@@ -138,6 +143,8 @@ pub(super) fn list_sync() -> Vec<BtDevice> {
                         .entry(container)
                         .and_modify(|existing| {
                             existing.connected |= device.connected;
+                            existing.can_connect |= device.can_connect;
+                            existing.address = existing.address.take().or(device.address.clone());
                             existing.form = existing.form.or(device.form);
                             if existing.kind == "other" {
                                 existing.kind = device.kind;
@@ -163,27 +170,7 @@ pub(super) fn list_sync() -> Vec<BtDevice> {
         .chain(unknown_container)
         .filter(|d| !d.name.is_empty())
         .collect();
-    // Windows can file a device's classic and LE links under different
-    // containers (phones do this), so entries with the same name are one device.
-    let mut merged: Vec<BtDevice> = Vec::with_capacity(devices.len());
-    for device in devices {
-        match merged.iter_mut().find(|d| d.name == device.name) {
-            Some(existing) => {
-                existing.connected |= device.connected;
-                existing.can_connect |= device.can_connect;
-                existing.battery = existing.battery.or(device.battery);
-                existing.form = existing.form.or(device.form);
-                // Keep the entry whose type is known, as it's the one Windows
-                // describes fully.
-                if existing.kind == "other" && device.kind != "other" {
-                    existing.id = device.id;
-                    existing.kind = device.kind;
-                }
-            }
-            None => merged.push(device),
-        }
-    }
-    let mut devices = merged;
+    let mut devices = merge_devices(devices);
     devices.sort_by(|a, b| {
         b.connected
             .cmp(&a.connected)
@@ -194,6 +181,32 @@ pub(super) fn list_sync() -> Vec<BtDevice> {
         *cache = Some(containers);
     }
     devices
+}
+
+/// Windows can file a device's classic and LE links under different containers
+/// (phones do this). Merge only entries that share the same physical device identity
+/// (MAC address when present), never distinct devices that happen to share a name.
+pub(super) fn merge_devices(devices: Vec<BtDevice>) -> Vec<BtDevice> {
+    let mut merged: Vec<BtDevice> = Vec::with_capacity(devices.len());
+    for device in devices {
+        match merged.iter_mut().find(|d| same_device(d, &device)) {
+            Some(existing) => {
+                existing.connected |= device.connected;
+                existing.can_connect |= device.can_connect;
+                existing.battery = existing.battery.or(device.battery);
+                existing.form = existing.form.or(device.form);
+                existing.address = existing.address.take().or(device.address);
+                // Keep the entry whose type is known, as it's the one Windows
+                // describes fully.
+                if existing.kind == "other" && device.kind != "other" {
+                    existing.id = device.id;
+                    existing.kind = device.kind;
+                }
+            }
+            None => merged.push(device),
+        }
+    }
+    merged
 }
 
 #[tauri::command]
