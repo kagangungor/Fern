@@ -32,11 +32,11 @@
 | --- | --- |
 | **Notch & Media** | Spring-animated island with **Live Synchronized Lyrics** (click any line to seek), album-art theming, multi-session switching, an optional click-through **Media Track Toast** with custom skip hotkeys, a drag-to-arrange **Control Center**, Calendar (`Day / Week / Month / Agenda`, local events & Tasks/To-Do panel, plus `.ics` & CalDAV sync), Timer, Stopwatch, Dual Clock, and a persistent File Shelf. |
 | **Quick Launcher** | Built-in, PowerToys-free Spotlight search (`Alt+Space`) for apps (with custom aliases and Run as Administrator), running windows, files (with optional Everything IPC integration), live math calculations, web/URL search, system tools, and bilingual Fern quick commands. |
-| **Notch AI Chat & Agents** | Chat with **Claude**, **ChatGPT**, or **Gemini** (via encrypted API keys or local Claude/Codex/Gemini CLIs) right from the notch with live model discovery, an in-chat model switcher, screenshot/image attachments, stoppable streaming, and automatic fallback. **Fernie** also tracks multiple concurrent **Claude Code** & AI agent sessions with audio cues and inline **Allow / Deny** prompts. |
+| **Notch AI Chat & Agents** | Chat with **Claude**, **ChatGPT**, or **Gemini** (via encrypted API keys or local Claude/Codex/Gemini CLIs) right from the notch with live model discovery, an in-chat model switcher, interactive screen snipping and image attachments, stoppable streaming, and automatic fallback. **Fernie** also tracks multiple concurrent **Claude Code** & AI agent sessions with audio cues and inline **Allow / Deny** prompts. |
 | **Hardware & Audio** | Live **split battery levels** (left bud, right bud, case) for AirPods, Beats, Google Fast Pair earbuds, and Samsung Galaxy Buds, plus USB & 3.5mm jack alerts with custom vector art. Scroll any running **Dock icon** to adjust that app's volume in real time with a floating mini-HUD. |
 | **Privacy & Meetings** | **Privacy Aura** glows around the notch whenever your camera or microphone is active, paired with a system-wide **Mic Mute hotkey** (`Ctrl+F1` by default) that works across Zoom, Teams, Meet, and Discord. |
-| **Taskbar Replacement Dock** | Mirrors your pinned apps and order with real icons, **browser profile splitting**, live **DWM window previews**, attention badges, drag-and-drop hover focus, `Win+1..9` switching, native Windows tray flyout, a customizable right-click menu (app tasks and recent files, `Open File Location`, `Run as Administrator`, `End Task`, quick Dock Mode switcher, and optional native Windows menu via `Shift+Right-Click`), Show Desktop corner, drives/Recycle Bin, and built-in **Quick Launcher** (or optional Windows Search, PowerToys Run, Raycast, Flow Launcher, Everything, Listary). |
-| **Glass, Themes & Performance** | **Solid**, **Frosted Glass**, **Liquid Glass** (with blurred wallpaper & cursor Edge Shine), and **Material You** styles, plus optional **Windows Accent Sync**. **Fullscreen Direct-Flip Protection** (zero FPS/input-lag overhead in games), on-demand searchable Settings and Calendar windows, **Memory Saver**, multi-monitor rules, English & Turkish UI, and live-reloaded `settings.json`. |
+| **Taskbar Replacement Dock** | Mirrors your pinned apps and order with real icons, **browser profile splitting**, live **DWM window previews**, attention badges, drag-and-drop hover focus, `Win+1..9` switching, native Windows tray flyout, a customizable **Start button right-click menu** (Windows system tools, power actions, and custom default Terminal / File Manager), a customizable app right-click menu (**Jump Lists** for app tasks and recent files, `Open File Location`, `Run as Administrator`, `End Task`, quick Dock Mode switcher, and optional native Windows menu via `Shift+Right-Click`), Show Desktop corner, drives/Recycle Bin, and built-in **Quick Launcher** (or optional Windows Search, PowerToys Run, Raycast, Flow Launcher, Everything, Listary). |
+| **Glass, Themes & Performance** | **Solid**, **Frosted Glass**, **Liquid Glass** (with blurred wallpaper or real-time **Live Glass** blur across the notch, dock, overlays, popups, Media Toast, and secondary windows, plus cursor Edge Shine), and **Material You** styles, plus optional **Windows Accent Sync**. **Fullscreen Direct-Flip Protection** (zero FPS/input-lag overhead in games), on-demand idle-unloaded secondary windows, **Memory Saver**, multi-monitor rules, locally bundled fonts, English & Turkish UI, and live-reloaded `settings.json`. |
 
 <div align="center">
 <table>
@@ -87,7 +87,7 @@ Scroll or swipe on the notch to cycle through panels (customizable order in **Se
 | **Connected Devices** | Live battery readouts and dynamic SVG cards for Bluetooth earbuds (individual left/right/case levels), headsets, and USB peripherals. |
 | **Calendar** | Day, week, month, and agenda views with built-in local events, a Tasks/To-Do panel, and optional `.ics` / `webcal://` or CalDAV sync (credentials stored in Windows Credential Manager), plus timer and stopwatch. |
 | **Shelf** | Drop files or text onto the notch to keep them handy and drag them into any app later. |
-| **AI Chat** | Ask Claude, ChatGPT, or Gemini directly from the notch (using DPAPI/keyring-encrypted API keys or local Claude, Codex, and Gemini CLIs) with live model discovery, an in-chat model switcher, screenshot/image attachments, and streamed responses with isolated per-provider history. |
+| **AI Chat** | Ask Claude, ChatGPT, or Gemini directly from the notch (using DPAPI/keyring-encrypted API keys or local Claude, Codex, and Gemini CLIs) with live model discovery, an in-chat model switcher, interactive screen snipping and image attachments, and streamed responses with isolated per-provider history. |
 | **Agent Companion** | Fernie mascot status card tracking one or multiple concurrent agent sessions with tool details, click-to-focus window jumping, and **Allow / Deny** buttons for interactive prompts. |
 
 <div align="center">
@@ -114,11 +114,12 @@ In **Smart** and **Peek**, **Fullscreen Direct-Flip Protection** (enabled by def
 | --- | --- |
 | **Quick Launcher** | `Alt+Space` (customizable under **Settings › Quick Launcher**) |
 | **Per-app volume** | Scroll mouse wheel over any running Dock icon (`Middle-click` to mute) |
-| **Previous / Next track** | Customizable global shortcuts under **Settings › Notch › Media** (pairs with **Media Track Toast**) |
-| **Native Windows menu** | `Shift+Right-Click` on a Dock app icon (or enable in **Settings › Dock › Menu**) |
-| **Toggle microphone** | `Ctrl+F1` (customizable under **Settings › Notch › Meeting & Privacy**) |
-| **Toggle notch** | Customizable global shortcut under **Settings › Notch › Keyboard Shortcuts** |
-| **Open Notch AI Chat** | Customizable global shortcut under **Settings › Notch** |
+| **Previous / Next track** | Customizable global shortcuts under **Settings › Overlays › Media Toast** (works even when Media Track Toast is disabled) |
+| **Start button tools menu** | `Right-Click` on the Dock Start button (customizable under **Settings › Dock › Menu & Hidden**) |
+| **Native Windows menu** | `Shift+Right-Click` on a Dock app icon (or enable in **Settings › Dock › Menu & Hidden**) |
+| **Toggle microphone** | `Ctrl+F1` (customizable under **Settings › Notch › Widgets & Shortcuts**) |
+| **Toggle notch** | Customizable global shortcut under **Settings › Notch › Widgets & Shortcuts** |
+| **Open Notch AI Chat** | Customizable global shortcut under **Settings › Notch › Widgets & Shortcuts** |
 | **Switch or launch pinned apps** | `Win+1` .. `Win+9` |
 | **Drag file to open window** | Drag any file over a Dock icon and hold briefly (`450 ms`) to bring it to front |
 
@@ -127,7 +128,7 @@ In **Smart** and **Peek**, **Fullscreen Direct-Flip Protection** (enabled by def
 
 <br />
 
-When **Claude Code & AI agents** is enabled in **Settings › Notch**, Fern automatically configures Claude Code hooks and starts an authenticated loopback HTTP server described in `%APPDATA%\com.kagangungor.fern\agent.json` (`port` and `token`).
+When **Claude Code & AI agents** is enabled in **Settings › AI & Connections › AI Agent & Fernie**, Fern automatically configures Claude Code hooks and starts an authenticated loopback HTTP server described in `%APPDATA%\com.kagangungor.fern\agent.json` (`port` and `token`).
 
 - `POST /activity` — Push states (`working`, `tool`, `needs_input`, `done`, `error`, `clear`) with optional `name`, `project`, `detail`, and `window` HWND.
 - `POST /ask` — Display an interactive **Allow / Deny** prompt inside the notch and wait for the user's decision.
@@ -159,7 +160,7 @@ Start Fern again — it restores the taskbar on launch even after a crash. Unins
 
 <br />
 
-Fern loads secondary windows (Settings, Calendar) on demand, and you can enable **Memory Saver** under **Settings › General** to trim working sets and slow background checks while idle or locked. When **Show On** is set to **All Monitors**, each extra display runs its own notch and dock WebViews — switching to **Primary Monitor** reduces memory usage further.
+Fern loads secondary windows (Settings, Calendar, Quick Launcher, Media Toast) on demand and automatically destroys hidden ones while idle, sharing a single renderer on single-monitor setups. You can also enable **Memory Saver** under **Settings › General** to trim working sets and slow background checks while idle or locked. When **Show On** is set to **All Monitors**, each extra display runs its own notch and dock WebViews — switching to **Primary Monitor** reduces memory usage further.
 
 </details>
 
@@ -177,7 +178,7 @@ External monitors are controlled over DDC/CI. Enable DDC/CI in your monitor's on
 
 <br />
 
-Open **Settings › Diagnostics › Copy Diagnostics** and paste the output into a [bug report](https://github.com/kagangungor/Fern/issues/new/choose). It includes your app version, monitor layout, and recent logs.
+Open **Settings › About › Diagnostics › Copy Diagnostics** and paste the output into a [bug report](https://github.com/kagangungor/Fern/issues/new/choose). It includes your app version, monitor layout, and recent logs (with secrets and credentials automatically redacted).
 
 </details>
 
