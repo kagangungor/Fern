@@ -270,9 +270,7 @@ export function useDockSettings({
 
   const handleChangeDockMode = useCallback((mode: 'fixed' | 'smart' | 'peek') => {
     setDockMode(mode);
-    localStorage.setItem('fern-dock-mode', mode);
-    invoke('save_setting', { key: 'fern-dock-mode', value: mode }).catch(console.error);
-    invoke('change_dock_mode', { mode }).catch(console.error);
+    invoke('set_dock_mode_for_window', { mode }).catch(console.error);
   }, []);
 
   return {

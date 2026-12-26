@@ -5,13 +5,15 @@ use tauri_plugin_dialog::DialogExt;
 use super::dock::change_dock_mode;
 use super::notch::change_notch_mode;
 
-fn re_register_appbars(app: &AppHandle, settings: &HashMap<String, serde_json::Value>) {
-    let notch_fixed = settings.get("fern-notch-mode").map(|v| v.as_str() == Some("fixed")).unwrap_or(true);
-    let dock_fixed = settings.get("fern-dock-mode").map(|v| v.as_str() == Some("fixed")).unwrap_or(false);
+fn re_register_appbars(app: &AppHandle) {
     for (label, win) in app.webview_windows() {
-        if crate::state::is_notch_label(&label) && notch_fixed {
-            crate::services::register_appbar(win);
-        } else if crate::state::is_dock_label(&label) && dock_fixed {
+        if crate::state::is_notch_label(&label) {
+            if crate::monitors::resolve_mode_for_label(app, crate::types::WindowKind::Notch, &label) == "fixed" {
+                crate::services::register_appbar(win);
+            }
+        } else if crate::state::is_dock_label(&label)
+            && crate::monitors::resolve_mode_for_label(app, crate::types::WindowKind::Dock, &label) == "fixed"
+        {
             crate::services::register_dock_appbar(win);
         }
     }
@@ -44,7 +46,7 @@ fn apply_setting_side_effects(
     }
 
     if changed_keys.contains(&"fern-scale") {
-        re_register_appbars(app, settings);
+        re_register_appbars(app);
     }
 
     if changed_keys.contains(&"fern-dock-reserve-space") {

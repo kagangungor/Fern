@@ -507,11 +507,8 @@ export function useNotchSettings({ windowLabel, tourSignalRef }: UseNotchSetting
       const nextMode = dockMode === 'fixed' ? 'smart' : dockMode === 'smart' ? 'peek' : 'fixed';
       setDockMode(nextMode);
       tourSignalRef.current('mode');
-      localStorage.setItem('fern-dock-mode', nextMode);
-
-      invoke('save_setting', { key: 'fern-dock-mode', value: nextMode }).catch(console.error);
       try {
-        await invoke('change_dock_mode', { mode: nextMode });
+        await invoke('set_dock_mode_for_window', { mode: nextMode });
       } catch (err) {
         console.error('Failed to change dock mode:', err);
       }
@@ -523,11 +520,8 @@ export function useNotchSettings({ windowLabel, tourSignalRef }: UseNotchSetting
     async (nextMode: 'fixed' | 'smart' | 'peek') => {
       setNotchMode(nextMode);
       tourSignalRef.current('mode');
-      localStorage.setItem('fern-notch-mode', nextMode);
-      invoke('save_setting', { key: 'fern-notch-mode', value: nextMode }).catch(console.error);
       try {
         await invoke('set_notch_mode_for_window', { mode: nextMode });
-        await invoke('change_notch_mode', { mode: nextMode });
       } catch (err) {
         console.error('Failed to change notch mode:', err);
       }

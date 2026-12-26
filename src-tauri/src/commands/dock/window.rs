@@ -92,8 +92,13 @@ pub async fn init_dock(app: AppHandle, mode: String) {
 
     wait_for_splash().await;
 
+    let effective_mode = if crate::monitors::is_per_monitor_active(&app, crate::types::WindowKind::Dock) {
+        crate::monitors::resolve_mode_for_label(&app, crate::types::WindowKind::Dock, "dock")
+    } else {
+        mode
+    };
     if let Some(dock_win) = app.get_webview_window("dock") {
-        init_dock_window(&app, dock_win, &mode).await;
+        init_dock_window(&app, dock_win, &effective_mode).await;
     }
     crate::on_demand_windows::refresh_backdrops(&app);
     crate::startup::mark("dock shown");
@@ -174,8 +179,7 @@ pub fn spawn_dock_startup_watchdog(app: AppHandle) {
             crate::diagnostics::log(&format!(
                 "startup: dock watchdog recovering dock (visible={visible}, outer_x={outer_x:?})"
             ));
-            let saved_mode = crate::utils::get_setting_str(&app, "fern-dock-mode")
-                .unwrap_or_else(|| "smart".to_string());
+            let saved_mode = crate::monitors::resolve_mode_for_label(&app, crate::types::WindowKind::Dock, "dock");
             init_dock(app, saved_mode).await;
         }
     });
@@ -240,9 +244,8 @@ pub async fn init_dock_window(app: &AppHandle, dock_win: tauri::WebviewWindow, m
 pub async fn toggle_dock(app: AppHandle, enable: bool) {
     if let Some(dock_win) = app.get_webview_window("dock") {
         if enable {
-            // Saved dock mode, smart on a fresh install.
-            let saved_mode = crate::utils::get_setting_str(&app, "fern-dock-mode")
-                .unwrap_or_else(|| "smart".to_string());
+            // Resolved dock mode (respecting per-monitor overrides when active).
+            let saved_mode = crate::monitors::resolve_mode_for_label(&app, crate::types::WindowKind::Dock, "dock");
             init_dock(app.clone(), saved_mode).await;
         } else {
             let _ = dock_win.hide();
