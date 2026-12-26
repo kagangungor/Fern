@@ -196,8 +196,8 @@ export function useNotchNavigation({
 
     const currentIndex = (wheelModes as readonly string[]).indexOf(fernMode);
     if (currentIndex === -1) {
-      if (fernMode === 'agent' && availableModes[0]) {
-        notifyAgentPanelCollapsed();
+      if ((fernMode === 'agent' || fernMode === 'weather') && availableModes[0]) {
+        if (fernMode === 'agent') notifyAgentPanelCollapsed();
         setFernMode(availableModes[0]);
       }
       return;
@@ -230,6 +230,17 @@ export function useNotchNavigation({
         return settingsMusicModeEnabled && mediaInfo.has_media && isPlaying ? 'music' : 'status';
       }
       return 'calendar';
+    });
+  };
+
+  const toggleWeatherMode = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (fernModeRef.current === 'agent') notifyAgentPanelCollapsed();
+    setFernMode((prev) => {
+      if (prev === 'weather') {
+        return settingsMusicModeEnabled && mediaInfo.has_media && isPlaying ? 'music' : 'status';
+      }
+      return 'weather';
     });
   };
 
@@ -323,6 +334,7 @@ export function useNotchNavigation({
       fernMode === 'command-center' ||
       fernMode === 'calendar' ||
       fernMode === 'status' ||
+      fernMode === 'weather' ||
       fernMode === 'shelf' ||
       fernMode === 'agent' ||
       fernMode === 'menu'
@@ -387,6 +399,7 @@ export function useNotchNavigation({
     deferShelfCollapse,
     handleWheel,
     toggleCalendarMode,
+    toggleWeatherMode,
     expandNotch,
     collapseNotch,
   };

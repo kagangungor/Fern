@@ -34,6 +34,7 @@ import { NotchClassicMediaPlayer } from './notch/components/NotchClassicMediaPla
 import { NotchMainRow } from './notch/components/NotchMainRow';
 import { NotchCommandCenter, type CcView } from './notch/components/NotchCommandCenter';
 import { NotchContextMenu } from './notch/components/NotchContextMenu';
+import { NotchWeatherForecast } from './notch/components/NotchWeatherForecast';
 import { NotchDeviceAlert } from './notch/components/NotchDeviceAlert';
 import { NotchSecondaryPanels } from './notch/components/NotchSecondaryPanels';
 import { useNotchSettings } from './notch/hooks/useNotchSettings';
@@ -130,6 +131,7 @@ function App() {
     rest,
     isReady: bridge.isReady,
     notchMode: settings.notchMode,
+    isFullscreen: bridge.isFullscreen,
     lowBatteryThreshold: settings.lowBatteryThreshold,
     statusWidgets: settings.statusWidgets,
     netWidgetMode: settings.netWidgetMode,
@@ -326,12 +328,13 @@ function App() {
   useEffect(() => {
     if (
       (fernMode === 'command-center' && !settings.panelControlCenter) ||
+      (fernMode === 'weather' && !settings.settingsWeatherEnabled) ||
       (fernMode === 'shelf' && !settings.panelShelf) ||
       (fernMode === 'ai' && !settings.panelAi)
     ) {
       setFernMode('status');
     }
-  }, [fernMode, settings.panelControlCenter, settings.panelShelf, settings.panelAi]);
+  }, [fernMode, settings.panelControlCenter, settings.settingsWeatherEnabled, settings.panelShelf, settings.panelAi]);
 
   useEffect(() => {
     setWidgetTip(null);
@@ -766,6 +769,7 @@ function App() {
                       ramUsage={metrics.ramUsage}
                       diskSpace={metrics.diskSpace}
                       pingMs={metrics.pingMs}
+                      keyboardLayout={metrics.keyboardLayout}
                       netWidgetMode={settings.netWidgetMode}
                       netUpSpeed={metrics.netUpSpeed}
                       netDownSpeed={metrics.netDownSpeed}
@@ -793,6 +797,8 @@ function App() {
                       camActive={camActive}
                       isMicMuted={bridge.isMicMuted}
                       tip={tip}
+                      isWeatherMode={fernMode === 'weather'}
+                      onToggleWeatherMode={nav.toggleWeatherMode}
                       onToggleCalendarMode={nav.toggleCalendarMode}
                       onTogglePlayPause={media.togglePlayPause}
                       onSkipNext={media.skipNext}
@@ -844,6 +850,21 @@ function App() {
                         onVolumeWheel={metrics.handleVolumeWheel}
                         onBrightnessChange={metrics.handleBrightnessChange}
                         onBrightnessWheel={metrics.handleBrightnessWheel}
+                      />
+                    )}
+                  </AnimatePresence>
+
+                  {/* Notch 5-day weather forecast */}
+                  <AnimatePresence>
+                    {fernMode === 'weather' && isHovered && (
+                      <NotchWeatherForecast
+                        t={t}
+                        forecast={weather.forecast}
+                        cityName={weather.cityName}
+                        weatherCondition={weather.weatherCondition}
+                        tempUnit={weather.tempUnit}
+                        tip={tip}
+                        onClose={() => nav.toggleWeatherMode()}
                       />
                     )}
                   </AnimatePresence>

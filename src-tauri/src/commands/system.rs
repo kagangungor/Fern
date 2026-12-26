@@ -575,6 +575,84 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
     Ok(result)
 }
 
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct KeyboardLayoutInfo {
+    pub code: String,
+    pub name: String,
+}
+
+/// The low 16 bits of an `HKL` are the language, the high ones pick the physical layout.
+fn lang_id_from_hkl(hkl_raw: isize) -> u32 {
+    (hkl_raw as usize & 0xFFFF) as u32
+}
+
+fn format_layout_code(iso: &str) -> Option<String> {
+    let code = iso.trim().to_ascii_uppercase();
+    (!code.is_empty()).then_some(code)
+}
+
+fn locale_string(lang_id: u32, lctype: u32) -> String {
+    let mut buf = [0u16; 128];
+    // SAFETY: `buf` is a valid stack buffer and its length is passed along with it.
+    let len = unsafe { windows::Win32::Globalization::GetLocaleInfoW(lang_id, lctype, Some(&mut buf)) };
+    // The returned length counts the terminating NUL.
+    String::from_utf16_lossy(&buf[..(len.max(1) - 1) as usize])
+}
+
+fn layout_info(lang_id: u32) -> Option<KeyboardLayoutInfo> {
+    use windows::Win32::Globalization::{
+        LOCALE_SENGLISHDISPLAYNAME, LOCALE_SISO639LANGNAME, LOCALE_SLOCALIZEDDISPLAYNAME,
+    };
+    if lang_id == 0 {
+        return None;
+    }
+    let code = format_layout_code(&locale_string(lang_id, LOCALE_SISO639LANGNAME))?;
+    let mut name = locale_string(lang_id, LOCALE_SLOCALIZEDDISPLAYNAME);
+    if name.is_empty() {
+        name = locale_string(lang_id, LOCALE_SENGLISHDISPLAYNAME);
+    }
+    Some(KeyboardLayoutInfo { code, name })
+}
+
+#[tauri::command]
+pub fn get_keyboard_layout() -> Option<KeyboardLayoutInfo> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
+    };
+    static LAST_EXTERNAL: std::sync::Mutex<Option<KeyboardLayoutInfo>> = std::sync::Mutex::new(None);
+
+    // SAFETY: `pid` and `gui` are valid stack out-parameters, `cbSize` is set to the exact struct size,
+    // and a null or stale window only makes `GetWindowThreadProcessId` return 0.
+    let (tid, own) = unsafe {
+        let mut pid = 0u32;
+        let fg_tid = GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        let mut gui = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let mut tid = 0;
+        // The focused window, not the foreground one: a UWP app's frame belongs to another process.
+        if GetGUIThreadInfo(0, &mut gui).is_ok() {
+            let hwnd = if gui.hwndFocus.is_invalid() { gui.hwndActive } else { gui.hwndFocus };
+            tid = GetWindowThreadProcessId(hwnd, None);
+        }
+        (if tid == 0 { fg_tid } else { tid }, pid == std::process::id())
+    };
+
+    let mut last = LAST_EXTERNAL.lock().unwrap_or_else(|e| e.into_inner());
+    if own && last.is_some() {
+        return last.clone();
+    }
+    if tid == 0 {
+        return None;
+    }
+    // SAFETY: `GetKeyboardLayout` takes a thread id by value and returns null for an unknown one.
+    let hkl = unsafe { GetKeyboardLayout(tid) };
+    let info = layout_info(lang_id_from_hkl(hkl.0 as isize));
+    if !own && info.is_some() {
+        *last = info.clone();
+    }
+    info
+}
+
 #[tauri::command]
 pub fn get_windows_accent_color() -> Option<String> {
     // SAFETY: Subkey/value names are static UTF-16 strings, output buffers match `value_size`, and every opened `HKEY` is closed with `RegCloseKey`.
@@ -718,6 +796,27 @@ mod metrics_tests {
         assert!(!is_physical_interface(0b0000_0010));
         assert!(!is_physical_interface(0b0000_0011));
         assert!(!is_physical_interface(0));
+    }
+
+    #[test]
+    fn keyboard_language_is_the_low_word_of_the_hkl() {
+        assert_eq!(lang_id_from_hkl(0x041F), 0x041F);
+        assert_eq!(lang_id_from_hkl(0x0409_0409), 0x0409);
+        assert_eq!(lang_id_from_hkl(0xF014_041Fu32 as i32 as isize), 0x041F);
+        assert_eq!(lang_id_from_hkl(0), 0);
+    }
+
+    #[test]
+    fn keyboard_layout_code_is_the_uppercase_language() {
+        assert_eq!(format_layout_code("tr").as_deref(), Some("TR"));
+        assert_eq!(format_layout_code(" en ").as_deref(), Some("EN"));
+        assert_eq!(format_layout_code(""), None);
+
+        let turkish = layout_info(0x041F).unwrap();
+        assert_eq!(turkish.code, "TR");
+        assert!(!turkish.name.is_empty());
+        assert_eq!(layout_info(0x0409).unwrap().code, "EN");
+        assert_eq!(layout_info(0), None);
     }
 
     #[test]

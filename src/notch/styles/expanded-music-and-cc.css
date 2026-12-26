@@ -926,3 +926,142 @@
     background: rgba(255, 69, 58, 0.16);
     color: #ff6961;
 }
+
+/* Notch 5-day weather forecast */
+.weather-forecast {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 2px 6px;
+    box-sizing: border-box;
+    color: var(--fern-text, #fff);
+}
+
+.weather-forecast-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+}
+
+.weather-forecast-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.68));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.weather-forecast-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+.weather-forecast-close:hover {
+    background: var(--fern-border, rgba(255, 255, 255, 0.1));
+    color: var(--fern-text, #fff);
+}
+
+.weather-forecast-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.weather-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 4px 6px;
+    border-radius: 10px;
+    background: var(--fern-group-bg, rgba(255, 255, 255, 0.05));
+    border: 1px solid transparent;
+    min-width: 0;
+    transition: background 0.14s ease;
+}
+
+.weather-day:hover {
+    background: var(--fern-border, rgba(255, 255, 255, 0.09));
+}
+
+.weather-day--today {
+    background: var(--fern-border, rgba(255, 255, 255, 0.1));
+    border-color: var(--fern-border, rgba(255, 255, 255, 0.14));
+}
+
+.weather-day-name {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.72));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    line-height: 1.2;
+}
+
+.weather-day--today .weather-day-name {
+    color: var(--fern-text, #fff);
+}
+
+.weather-day-icon {
+    color: var(--fern-text, #fff);
+    opacity: 0.92;
+    flex-shrink: 0;
+}
+
+.weather-day-temps {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.weather-day-high {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--fern-text, #fff);
+}
+
+.weather-day-low {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.55));
+}
+
+.weather-day-precip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 12px;
+    font-size: 9.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: #60a5fa;
+    line-height: 1;
+}
+
+.weather-forecast-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 82px;
+    font-size: 12px;
+    color: var(--fern-text-muted, rgba(255, 255, 255, 0.6));
+}

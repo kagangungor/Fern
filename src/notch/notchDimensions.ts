@@ -9,6 +9,7 @@ export type FernMode =
   | 'calendar'
   | 'command-center'
   | 'status'
+  | 'weather'
   | 'shelf'
   | 'ai'
   | 'device'
@@ -142,6 +143,9 @@ export function computeNotchWidth(input: NotchWidthInput): number {
   if (fernMode === 'command-center' && isHovered) {
     return Math.max(390 + dualClockExtra + privacyExtra, widgetsRowWidth);
   }
+  if (fernMode === 'weather' && isHovered) {
+    return Math.max(380, widgetsRowWidth);
+  }
   if (fernMode === 'status' && isHovered) {
     return widgetsRowWidth || 200 + dualClockExtra + privacyExtra;
   }
@@ -267,6 +271,7 @@ export function computeNotchHeight(input: NotchHeightInput): number {
       : 0;
     return 46 + tilesH + buttonsH + slidersH;
   }
+  if (fernMode === 'weather') return isHovered ? 162 : 36;
   if (fernMode === 'status') return 36;
   if (isMusicMode && isHovered) {
     const hasProgressBar = (mediaInfo.duration_ms ?? 0) > 0;

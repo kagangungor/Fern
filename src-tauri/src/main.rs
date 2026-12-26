@@ -356,6 +356,7 @@ fn main() {
             get_disk_space,
             get_network_speed,
             get_ping_ms,
+            get_keyboard_layout,
             get_running_processes,
             kill_process,
             export_settings,

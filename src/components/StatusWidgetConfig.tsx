@@ -30,6 +30,7 @@ import {
   Activity,
   HardDrive,
   ArrowUpDown,
+  Keyboard,
   X,
   ArrowLeftRight,
   ChevronUp,
@@ -60,6 +61,7 @@ const WIDGET_DEFS: WidgetDef[] = [
   { id: "disk", icon: HardDrive, color: "#38bdf8" },
   { id: "net", icon: ArrowUpDown, color: "#2dd4bf" },
   { id: "ping", icon: Activity, color: "#facc15" },
+  { id: "keyboard", icon: Keyboard, color: "#c084fc" },
 ];
 
 const DEFAULT_CONFIG: WidgetConfig = {

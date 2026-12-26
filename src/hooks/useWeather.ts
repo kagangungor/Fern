@@ -20,45 +20,23 @@ import {
   type LucideProps,
 } from "lucide-react";
 
-// WMO weather interpretation codes
-// https://open-meteo.com/en/docs#weathervariables
-const WMO_CODES: Record<number, string> = {
-  0: "Clear",
-  1: "Mostly Clear",
-  2: "Partly Cloudy",
-  3: "Overcast",
-  45: "Foggy",
-  48: "Foggy",
-  51: "Drizzle",
-  53: "Drizzle",
-  55: "Drizzle",
-  56: "Freezing Drizzle",
-  57: "Freezing Drizzle",
-  61: "Rainy",
-  63: "Rainy",
-  65: "Rainy",
-  66: "Freezing Rain",
-  67: "Freezing Rain",
-  71: "Snowy",
-  73: "Snowy",
-  75: "Snowy",
-  77: "Snowy",
-  80: "Rain Showers",
-  81: "Rain Showers",
-  82: "Rain Showers",
-  85: "Snow Showers",
-  86: "Snow Showers",
-  95: "Stormy",
-  96: "Stormy",
-  99: "Stormy",
-};
+import {
+  WMO_CODES,
+  parseCachedForecast,
+  parseDailyForecast,
+  type ForecastDay,
+} from "../weatherForecast";
 
 const REFRESH_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
+const FORECAST_CACHE_KEY = "fern-weather-cached-forecast";
+
+export type { ForecastDay };
 
 interface WeatherState {
   temperature: number | null;
   weatherCondition: string;
   weatherIcon: ComponentType<LucideProps>;
+  forecast: ForecastDay[];
 }
 
 interface ResolvedLocation {
@@ -67,7 +45,7 @@ interface ResolvedLocation {
   city?: string;
 }
 
-function getWeatherIcon(
+export function getWeatherIcon(
   condition: string,
   isDay = true,
 ): ComponentType<LucideProps> {
@@ -104,7 +82,7 @@ async function fetchWeatherForCoords(
 ): Promise<WeatherState> {
   const unitParam = unit === "fahrenheit" ? "&temperature_unit=fahrenheit" : "";
   const response = await fetch(
-    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,is_day&timezone=auto${unitParam}`,
+    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=5&timezone=auto${unitParam}`,
   );
 
   if (!response.ok) {
@@ -121,11 +99,13 @@ async function fetchWeatherForCoords(
   const code = data.current.weather_code;
   const condition = WMO_CODES[code] || "Unknown";
   const isDay = data.current.is_day === 1;
+  const forecast = parseDailyForecast(data.daily, 5);
 
   return {
     temperature: temp,
     weatherCondition: condition,
     weatherIcon: getWeatherIcon(condition, isDay),
+    forecast,
   };
 }
 
@@ -251,6 +231,9 @@ export function useWeather(enabled: boolean) {
   const [weatherIcon, setWeatherIcon] = useState<ComponentType<LucideProps>>(
     () => Thermometer,
   );
+  const [forecast, setForecast] = useState<ForecastDay[]>(() =>
+    parseCachedForecast(localStorage.getItem(FORECAST_CACHE_KEY)),
+  );
   const [cityName, setCityName] = useState<string>(
     () => localStorage.getItem("fern-weather-city") || "",
   );
@@ -281,6 +264,12 @@ export function useWeather(enabled: boolean) {
         setTemperature(result.temperature);
         setWeatherCondition(result.weatherCondition);
         setWeatherIcon(() => result.weatherIcon);
+        if (result.forecast.length > 0) {
+          setForecast(result.forecast);
+          try {
+            localStorage.setItem(FORECAST_CACHE_KEY, JSON.stringify(result.forecast));
+          } catch {}
+        }
         persistWeather(result.temperature, result.weatherCondition);
 
         // Update city name if resolved from IP geolocation
@@ -426,6 +415,7 @@ export function useWeather(enabled: boolean) {
     temperature,
     weatherCondition,
     weatherIcon,
+    forecast,
     cityName,
     tempUnit,
   };

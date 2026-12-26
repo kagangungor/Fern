@@ -7,6 +7,7 @@ import {
   Cpu,
   EthernetPort,
   HardDrive,
+  Keyboard,
   MemoryStick,
   MicOff,
   Wifi,
@@ -73,6 +74,7 @@ interface NotchMainRowProps {
   ramUsage: number;
   diskSpace: number;
   pingMs: number | null;
+  keyboardLayout: { code: string; name: string } | null;
   netWidgetMode: 'speed' | 'status';
   netUpSpeed: number;
   netDownSpeed: number;
@@ -100,6 +102,8 @@ interface NotchMainRowProps {
   camActive: boolean;
   isMicMuted: boolean;
   tip: (text: string | undefined) => WidgetTipAttrs;
+  isWeatherMode?: boolean;
+  onToggleWeatherMode?: (e: React.MouseEvent) => void;
   onToggleCalendarMode: (e: React.MouseEvent) => void;
   onTogglePlayPause: () => void;
   onSkipNext: () => void;
@@ -143,6 +147,7 @@ export function NotchMainRow({
   ramUsage,
   diskSpace,
   pingMs,
+  keyboardLayout,
   netWidgetMode,
   netUpSpeed,
   netDownSpeed,
@@ -170,6 +175,8 @@ export function NotchMainRow({
   camActive,
   isMicMuted,
   tip,
+  isWeatherMode,
+  onToggleWeatherMode,
   onToggleCalendarMode,
   onTogglePlayPause,
   onSkipNext,
@@ -186,9 +193,12 @@ export function NotchMainRow({
       case 'weather':
         if (!settingsWeatherEnabled || temperature === null) return null;
         return (
-          <div
-            className="passive-feature"
+          <button
+            type="button"
+            className={`passive-feature passive-feature--clickable${isWeatherMode ? ' passive-feature--active' : ''}`}
             key="weather"
+            aria-expanded={!!isWeatherMode}
+            onClick={(e) => onToggleWeatherMode?.(e)}
             {...tip(
               cityName
                 ? `${conditionLabel(weatherCondition)} — ${cityName}`
@@ -199,7 +209,7 @@ export function NotchMainRow({
             <span className="label">
               {temperature}°{tempUnit === 'fahrenheit' ? 'F' : 'C'}
             </span>
-          </div>
+          </button>
         );
       case 'battery':
         if (!hasBattery) return null;
@@ -243,6 +253,21 @@ export function NotchMainRow({
           <div className="passive-feature" key="ping" {...tip(t('widgets.ping.tip'))}>
             <Activity size={12} strokeWidth={2} />
             <span className="label">{pingMs === null ? '—' : `${pingMs}ms`}</span>
+          </div>
+        );
+      case 'keyboard':
+        return (
+          <div
+            className="passive-feature"
+            key="keyboard"
+            {...tip(
+              keyboardLayout?.name
+                ? `${t('widgets.keyboard.tip')}: ${keyboardLayout.name}`
+                : t('widgets.keyboard.tip'),
+            )}
+          >
+            <Keyboard size={12} strokeWidth={2} />
+            <span className="label">{keyboardLayout ? keyboardLayout.code : '—'}</span>
           </div>
         );
       case 'net': {

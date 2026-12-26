@@ -83,7 +83,7 @@ Scroll or swipe on the notch to cycle through panels (customizable order in **Se
 | --- | --- |
 | **Music** | Album art, dynamic cover tinting, playback controls, click the track title to open its player, visualizer, multi-app audio switcher, **Live Synchronized Lyrics** with click-to-seek, and an optional click-through **Media Track Toast** on track changes. |
 | **Control Center** | Wi-Fi, Bluetooth, Do Not Disturb, **Night Light**, Battery Saver, Keep Awake, Power actions, volume (with output switcher & per-app mixer), and brightness. Drag tiles, buttons, and sliders into your own layout. |
-| **Status** | Configurable left/right widgets: weather, battery (auto-hidden on desktops), CPU, RAM, disk, and network speed/status. Right-click the notch anytime for quick notch modes, Settings, restart, and quit. |
+| **Status** | Configurable left/right widgets: weather (click for a **5-day forecast**), battery (auto-hidden on desktops), CPU, RAM, disk, network speed/status, ping, and **keyboard language**. Right-click the notch anytime for quick notch modes, Settings, restart, and quit. |
 | **Connected Devices** | Live battery readouts and dynamic SVG cards for Bluetooth earbuds (individual left/right/case levels), headsets, and USB peripherals. |
 | **Calendar** | Day, week, month, and agenda views with built-in local events, a Tasks/To-Do panel, and optional `.ics` / `webcal://` or CalDAV sync (credentials stored in Windows Credential Manager), plus timer and stopwatch. |
 | **Shelf** | Drop files or text onto the notch to keep them handy and drag them into any app later. |
@@ -203,8 +203,6 @@ bun run tauri dev
 - [ ] **Pomodoro Cycle, Auto-DND & Timer Chip** — Full focus/break Pomodoro cycles (`25/5`, `50/10`, custom) with optional automatic Windows Do Not Disturb, quick phase controls (`+5 min` / skip break), and a compact countdown chip beside the collapsed notch clock
 - [ ] **GPU Usage & Compact System Widget** — Add GPU utilization (with optional temperature and VRAM) to the notch Status widgets, sampled only while visible to keep zero overhead in fullscreen games
 - [ ] **Notch Image Converter & Compressor** — Drag images onto the notch to convert between PDF, JPG, PNG, WebP, and ICO, combine multiple images into a single PDF, resize by percentage, and apply three-tier compression in the background
-- [ ] **5-Day Weather Forecast** — Click the weather widget in the notch to view today and the next four days
-- [ ] **Keyboard Language Widget** — Optional notch status widget showing the active Windows keyboard layout
 - [ ] **Multi-Account CalDAV & OpenCloud Discovery** — Connect multiple CalDAV accounts at once and auto-discover OpenCloud calendar endpoints
 
 ### Dock & Shell

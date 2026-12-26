@@ -8,10 +8,16 @@ import type { CcView } from '../components/NotchCommandCenter';
 import type { FernMode } from '../notchDimensions';
 import type { BatteryDetails, WifiStatus } from '../types';
 
+interface KeyboardLayoutInfo {
+  code: string;
+  name: string;
+}
+
 interface UseNotchSystemMetricsOptions {
   rest: RestState;
   isReady: boolean;
   notchMode: string;
+  isFullscreen: boolean;
   lowBatteryThreshold: number;
   statusWidgets: WidgetConfig;
   netWidgetMode: 'speed' | 'status';
@@ -27,6 +33,7 @@ export function useNotchSystemMetrics({
   rest,
   isReady,
   notchMode,
+  isFullscreen,
   lowBatteryThreshold,
   statusWidgets,
   netWidgetMode,
@@ -80,6 +87,7 @@ export function useNotchSystemMetrics({
   const [netUpSpeed, setNetUpSpeed] = useState(0);
   const [netDownSpeed, setNetDownSpeed] = useState(0);
   const [pingMs, setPingMs] = useState<number | null>(null);
+  const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayoutInfo | null>(null);
 
   useEffect(() => {
     if (
@@ -323,6 +331,40 @@ export function useNotchSystemMetrics({
     };
   }, [pingActive, rest]);
 
+  const keyboardActive =
+    statusWidgets.left.includes('keyboard') || statusWidgets.right.includes('keyboard');
+  // A fixed notch stays on screen over fullscreen apps, the others are out of sight there.
+  const keyboardPaused = isFullscreen && notchMode !== 'fixed';
+  useEffect(() => {
+    if (!keyboardActive) {
+      setKeyboardLayout(null);
+      return;
+    }
+    if (keyboardPaused) return;
+    const ms = restingInterval(1000, rest);
+    if (ms === null) return;
+    const readLayout = () => {
+      if (document.hidden) return;
+      invoke<KeyboardLayoutInfo | null>('get_keyboard_layout')
+        .then((next) =>
+          setKeyboardLayout((prev) =>
+            prev?.code === next?.code && prev?.name === next?.name ? prev : next,
+          ),
+        )
+        .catch(() => {});
+    };
+    readLayout();
+    const interval = setInterval(readLayout, ms);
+    const onVis = () => {
+      if (!document.hidden) readLayout();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [keyboardActive, keyboardPaused, rest]);
+
   // Listen for brightness changes and silent initial sync
   useEffect(() => {
     const unlistenChange = listen<{ brightness: number }>('brightness-change', (event) => {
@@ -525,6 +567,7 @@ export function useNotchSystemMetrics({
     netUpSpeed,
     netDownSpeed,
     pingMs,
+    keyboardLayout,
     handleVolumeChange,
     handleBrightnessChange,
     toggleWifi,

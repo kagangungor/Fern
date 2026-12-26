@@ -215,6 +215,14 @@ describe("computeNotchWidth", () => {
         }),
       ),
     ).toBe(380);
+    expect(
+      computeNotchWidth(
+        baseWidthInput({
+          fernMode: "weather",
+          isHovered: true,
+        }),
+      ),
+    ).toBe(380);
   });
 });
 
@@ -233,6 +241,8 @@ describe("computeNotchHeight", () => {
     expect(computeNotchHeight(baseHeightInput({ fernMode: "shelf", shelfItemsCount: 2 }))).toBe(176);
     expect(computeNotchHeight(baseHeightInput({ fernMode: "devices" }))).toBe(320);
     expect(computeNotchHeight(baseHeightInput({ fernMode: "menu" }))).toBe(176);
+    expect(computeNotchHeight(baseHeightInput({ fernMode: "weather", isHovered: true }))).toBe(162);
+    expect(computeNotchHeight(baseHeightInput({ fernMode: "weather", isHovered: false }))).toBe(36);
     expect(
       computeNotchHeight(
         baseHeightInput({
